@@ -34,10 +34,10 @@ locale. Una differenza oltre queste va scritta con la sua ragione, come chiede
 | Corpo del registro | 14 px | 13,5 pt | 14 px | 14 px | 15,5 pt | 15,5 pt | 15,5 pt |
 | Riga | 40 px | 40 pt | 40 px, 44 al tocco | 40 px | 44 pt | 44 pt | 44 pt |
 | Raggio controlli e piano | 10 e 16 | 8 e 12 | 4 e 8 | 6 e 10 | 12 e 18 | 12 e 18 | 12 e 18 |
-| Navigazione | Colonna a sinistra | Barra laterale | Navigazione a sinistra con tacca di selezione | Barra laterale | Barra laterale | Schede in basso | Chiuso: schede. Aperto: schede, due pagine |
+| Navigazione | Colonna a sinistra | Barra laterale | Navigazione a sinistra con tacca di selezione | Barra laterale | Schede in alto | Schede in basso | Chiuso: schede. Aperto: schede, elenco e scheda affiancati |
 | Cornice | Nessuna | Barra unificata, semafori | Barra del titolo, comandi a destra | Barra d'intestazione, titolo al centro | Nessuna | Barra di stato | Barra di stato |
-| Comando principale | In alto a destra del piano | Barra degli strumenti | In alto a destra del piano | Barra d'intestazione o in alto a destra | In alto a destra | Nella soglia, sopra le schede | Sulla pagina destra |
-| Anteprima dell'elenco | Colonna a destra | Ispettore | Colonna a destra | Colonna a destra | Colonna a destra | Assente: la riga apre la scheda | Pagina destra |
+| Comando principale | In alto a destra del piano | Barra degli strumenti | In alto a destra del piano | Barra d'intestazione o in alto a destra | In alto a destra | Nella soglia, sopra le schede | Nella soglia della scheda |
+| Anteprima dell'elenco | Colonna a destra | Ispettore | Colonna a destra | Colonna a destra | Colonna a destra | Assente: la riga apre la scheda | Assente: la riga apre la scheda accanto |
 | Trasparenza | Nessuna | Solo barra laterale e barra degli strumenti | Solo titolo e navigazione | Nessuna | Solo barre | Solo barre | Solo barre |
 
 Il banco mostra ognuna di queste colonne: menu "Piattaforma".
@@ -87,8 +87,9 @@ valgono qualunque essa sia.
 
 ### iPad
 
-- Larghezza regolare: barra laterale e piano, con le due colonne della scheda
-  affiancate in orizzontale e ravvicinate in verticale.
+- Le stesse quattro schede dell'iPhone, sempre visibili.
+- Larghezza regolare: in Pazienti elenco e scheda affiancati. La scheda mette
+  quadro e diario su due colonne quando misura almeno 680 punti.
 - Larghezza compatta (finestra stretta o affiancata): come iPhone.
 - Tastiera e puntatore: stesse scorciatoie del Mac, riga evidenziata al
   passaggio.
@@ -96,7 +97,11 @@ valgono qualunque essa sia.
 
 ### iPhone
 
-- Una colonna. Quattro schede: Pazienti, Agenda, Diario, Altro.
+- Una colonna. Quattro schede: Oggi, Pazienti, Da decidere, Impostazioni.
+- Oggi contiene l'agenda, il diario di tutti i pazienti e l'ingresso alle
+  visite senza rete. Da decidere elenca gli appunti ancora da registrare o da
+  verificare, dopo lo sblocco dell'archivio locale. L'analisi sta nelle
+  Impostazioni; le scale si compilano dalla scheda della persona.
 - Scheda: testata, sezioni a segmenti che scorrono, quadro, diario.
 - Scrittura: il diario sale sopra il quadro, la voce viva è la prima cosa
   sotto la testata; la soglia sta sopra la barra delle schede e non scorre.
@@ -107,31 +112,17 @@ valgono qualunque essa sia.
 **Implementazione 0.9.1**
 
 - Chiuso, l'app usa la navigazione compatta dell'iPhone.
-- Con il Duo aperto e la divisione verticale, Pazienti mostra l’elenco a
-  sinistra e l’anteprima a destra quando c’è spazio per entrambi. Dall'anteprima si apre la
-  scheda, con il quadro a sinistra e il diario a destra. Ogni regione ha la
-  sua testata di sistema. L’anteprima mostra identità, problemi, terapie
-  attive e ultima voce quando la scheda è disponibile. Le quattro
-  destinazioni condividono una fascia lungo il bordo inferiore, con due
-  comandi centrati in ogni regione.
-- Durante la scrittura, il quadro rimane consultabile accanto alla voce.
-  La soglia di registrazione resta nella regione del diario. Il paziente,
-  la sezione e il contenuto della bozza appartengono alla stessa sessione
-  di lavoro anche quando il dispositivo si apre o si chiude. Per registrare
-  occorre usare il comando nella soglia.
-- La composizione usa la size class e le dimensioni della scena. Lo SDK
-  restituisce la posizione della divisione anche quando la piega è piatta.
-  Le larghezze sono calcolate dai bordi della divisione nel contenitore
-  SwiftUI. Se manca lo spazio utile, si applica il layout adattivo ordinario.
+- Aperto, Pazienti affianca elenco e scheda con le colonne di sistema. È la
+  stessa vista usata su iPad: aprire o chiudere il telefono non la ricrea.
+- Persona aperta, sezione, testo della bozza e visita senza rete restano dove
+  sono quando il telefono si piega. Per registrare serve il comando nella
+  soglia.
+- Con il testo alle dimensioni di accessibilità resta una colonna sola.
 
 **Qualifica residua**
 
-Il collaudo di questa tranche riguarda le posture chiusa e completamente
-aperta nel simulatore di Xcode 27.3. Restano da progettare la postura
-parziale e appoggiata e una composizione dedicata per la divisione
-orizzontale. Restano da qualificare le occlusioni, le combinazioni di safe
-area, tastiera e testo accessibile con `ReservedRegion` e
-`ArrangementView`, e il funzionamento su Duo fisico.
+Il collaudo riguarda il simulatore di Xcode 27.3 nelle posizioni chiusa, aperta
+e piegata a metà. Resta da qualificare il funzionamento su Duo fisico.
 
 Fonti Apple: [Prepare your app for iPhone Duo](https://developer.apple.com/videos/play/tech-talks/111461/)
 e [Strike a pose with adaptive layouts on iPhone Duo](https://developer.apple.com/videos/play/tech-talks/111463/).
@@ -179,10 +170,10 @@ disposizione per classe di larghezza.
 | Terapie | `therapy-manager.tsx`, `treatment-reasoning-panel.tsx` | `PairedPatientTherapiesSection` | Tabella con comandi di riga, concluse, proposte | Nome e posologia, comandi nel dettaglio |
 | Misure | `observation-manager.tsx` | `PairedPatientClinicalSections` | Tabella e andamento della misura scelta | Tabella, poi andamento |
 | Documenti e proposte | `document-viewer.tsx`, `patient-smart-import-fabric-preview-card.tsx`, `document-insights-panel.tsx` | `PairedPatientDocumentsSection`, `PairedAttachmentDetailView` | Elenco e proposte a sinistra, originale a destra | Elenco, poi originale |
-| Agenda | `app/page.tsx` (area turno) | n.d. | Gruppi per urgenza: scaduti, da prenotare, prossimi | uguale, una colonna |
+| Agenda | `app/page.tsx` (area turno) | `AgendaWorkspaceView` su Mac, `TodayWorkspaceView` su iPhone e iPad | Gruppi per urgenza: scaduti, da prenotare, prossimi | Linea del giorno: visite preparate con la prossima in testa, poi i controlli |
 | Diario | `app/diary` | `PairedPatientDiarySection` | Voci di tutti i pazienti, ricerca e filtri | uguale |
 | Repertori | `app/page.tsx` (area repertori), `icd-autocomplete.tsx`, `drug-autocomplete.tsx` | `RepertoriWorkspaceView` | Segmenti per catalogo, risultati, fonte e data | uguale |
-| Analisi | `app/analytics` | n.d. | Numeri chiave, tabella, un grafico per domanda | una colonna |
+| Analisi | `app/analytics` | `PopulationAnalyticsWorkspaceView`, nelle Impostazioni | Numeri chiave, tabella, un grafico per domanda | una colonna |
 | Scale | `app/scales`, `app/patients/[id]/scales/[scaleId]` | `ClinicalScaleFormView`, `PairedScalesSection` | Voci a sinistra, risultato in bozza a destra, soglia | una colonna, soglia in fondo |
 | Impostazioni | `app/settings/*` | `SettingsWorkspaceView`, `NativeAIConfigurationView` | Sezioni a sinistra, righe con interruttore ed effetto pratico | Sezioni in una riga che scorre |
 | Stati | sparsi | sparsi | Testo, causa, azione | uguale |
@@ -199,6 +190,7 @@ Seguono la schermata indicata, con gli stessi componenti.
 | Prescrizioni di prestazioni e protesica | Terapie | Stessa tabella, stessi comandi di riga |
 | Ragionamento terapeutico, riepilogo assistito | Terapie, sezione Proposte | Risultato sempre a matita, con fonti |
 | Revisione di una proposta di un agente | Scrittura con conferma | La proposta è la voce a matita; accettarla la rende bozza |
+| Visita con la copia sul dispositivo (`MobileVisitView`) | Scrittura con conferma | Allergie sempre in vista, appunto e scheda affiancati quando c'è spazio, «Registra» dopo la lettura dell'appunto |
 | Spazio di lavoro SISS | Documenti e proposte | Fuori dal perimetro di questa direzione finché il filone SISS non lo richiede |
 | Sezioni delle impostazioni (Profilo, Accesso, Ambulatori, Aspetto, Backup, Repertori, Funzioni AI, Modelli, Governo dei dati, Diagnostica, Zona pericolo) | Impostazioni | Zona pericolo usa la soglia in due tempi |
 | Backup e ripristino | Impostazioni, con soglia | Il ripristino è una scrittura: conferma con ciò che verrà sostituito |

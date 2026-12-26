@@ -37,7 +37,7 @@ struct PairedDiaryComposerView: View {
             if isCreatingEntry {
                 if let visit = model.mobileVisitDraft {
                     Text("Visita del \(ClinicalDatePresentation.timestamp.string(from: visit.visitDate))")
-                        .font(.headline)
+                        .lumeRole(.recordIsland, mac: .headline)
                         .accessibilityIdentifier("mobile-visit-composer-date")
                 }
                 if let date = model.resumedDiaryDate {
@@ -54,10 +54,10 @@ struct PairedDiaryComposerView: View {
                 newEntryForm
             }
         }
-        .font(.body)
+        .lumeRole(.recordText, mac: .body)
         .frame(maxWidth: .infinity, alignment: .leading)
         #if os(iOS)
-        .buttonStyle(.bordered)
+        .buttonStyle(LumeSecondaryButtonStyle())
         #endif
         // Keep the opened form mounted through save/error and while reading.
     }
@@ -72,7 +72,7 @@ struct PairedDiaryComposerView: View {
     private var editingForm: some View {
         VStack(alignment: .leading, spacing: 12) {
             Label("Modifica voce", systemImage: "pencil")
-                .font(.headline)
+                .lumeRole(.recordIsland, mac: .headline)
                 .accessibilityAddTraits(.isHeader)
             if model.editingEntryLockedFields.contains(.title) {
                 ProtectedFormField(label: "Titolo", identifier: "homebase-edit-entry-title-field")
@@ -125,8 +125,8 @@ struct PairedDiaryComposerView: View {
                 .accessibilityIdentifier("homebase-update-entry-button")
             }
             Text("Disponibile solo online. In caso di conflitto, ricarica e confronta la voce corrente prima di confermare la bozza e salvare.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+                .lumeRole(.recordMeta, mac: .footnote)
+                .foregroundStyle(.recordSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .disabled(model.isWorking)
@@ -138,23 +138,23 @@ struct PairedDiaryComposerView: View {
     private var reconciliationReview: some View {
         VStack(alignment: .leading, spacing: 12) {
             Label("Confronta prima di salvare", systemImage: "arrow.triangle.branch")
-                .font(.headline)
+                .lumeRole(.recordIsland, mac: .headline)
                 .accessibilityIdentifier("homebase-edit-entry-reconciliation")
             Text("La tua bozza qui sopra è conservata. Rivedi la voce corrente e correggi la bozza, poi conferma il confronto. Nulla viene salvato da questa conferma.")
-                .font(.callout)
+                .lumeRole(.recordText, mac: .callout)
                 .fixedSize(horizontal: false, vertical: true)
             if let latest = model.editingEntryRemoteReview {
                 Text("Voce corrente · versione \(latest.version)")
-                    .font(.subheadline.weight(.semibold))
+                    .lumeRole(.recordRow, mac: .subheadline.weight(.semibold))
                     .accessibilityIdentifier("homebase-edit-entry-remote-version")
                 Text(latest.lockedFields.contains(.title) ? "Titolo non leggibile" : latest.title)
-                    .font(.subheadline.weight(.semibold))
+                    .lumeRole(.recordRow, mac: .subheadline.weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
                 Text(ClinicalDatePresentation.timestamp.string(from: latest.date))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .lumeRole(.recordMeta, mac: .footnote)
+                    .foregroundStyle(.recordSecondary)
                 Text("Tipo: \(PairedDiaryEntryType(rawValue: latest.type)?.title ?? latest.type)")
-                    .font(.footnote)
+                    .lumeRole(.recordMeta, mac: .footnote)
                 if latest.lockedFields.contains(.content) {
                     Text("Contenuto non leggibile con la chiave corrente.")
                 } else {
@@ -166,14 +166,14 @@ struct PairedDiaryComposerView: View {
                     Text(HomeBaseEntryAttachmentReferencesCodec.decodeResult(references).count.map {
                         "Allegati nella voce corrente: \($0)"
                     } ?? "Riferimenti agli allegati presenti ma non leggibili su questo dispositivo.")
-                        .font(.footnote)
+                        .lumeRole(.recordMeta, mac: .footnote)
                 } else {
                     Text("Riferimenti agli allegati non disponibili nella lettura corrente.")
-                        .font(.footnote)
+                        .lumeRole(.recordMeta, mac: .footnote)
                 }
                 if latest.deletedAt != nil {
                     Text("La voce è stata eliminata. La bozza resta disponibile, ma non può aggiornare questa voce.")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.recordSecondary)
                 }
                 Button {
                     model.confirmEditingEntryReconciliation()
@@ -185,7 +185,7 @@ struct PairedDiaryComposerView: View {
                 .accessibilityIdentifier("homebase-edit-entry-confirm-reconciliation-button")
             } else {
                 Text("Ricarica la voce corrente per confrontarla. Se non è disponibile nella lettura, il salvataggio resta sospeso e la bozza rimane qui.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.recordSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Button {
@@ -351,13 +351,13 @@ struct PairedDiaryComposerView: View {
             }
         } else if let message = capabilities.unavailableMessage(for: "network.compute.visit-draft") {
             Text(message)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+                .lumeRole(.recordMeta, mac: .footnote)
+                .foregroundStyle(.recordSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         Text("Disponibile solo online: se il Mac non risponde, la voce non viene accodata.")
-            .font(.footnote)
-            .foregroundStyle(.secondary)
+            .lumeRole(.recordMeta, mac: .footnote)
+            .foregroundStyle(.recordSecondary)
             .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -394,9 +394,9 @@ struct PairedDiaryControlLabel: ViewModifier {
     func body(content: Content) -> some View {
         #if os(iOS)
         content
-            .font(.body)
+            .lumeRole(.recordText)
             .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 8)
+            .padding(.trailing, 16)
             .frame(minWidth: 44, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
         #else

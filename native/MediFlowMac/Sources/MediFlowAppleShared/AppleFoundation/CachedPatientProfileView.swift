@@ -18,16 +18,20 @@ struct CachedPatientProfileView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Label("Profilo offline · sola lettura", systemImage: "wifi.slash")
-                .font(.headline)
+                .lumeRole(.recordIsland, mac: .headline)
             Text("\(profile.lastName) \(profile.firstName)")
+                #if os(macOS)
                 .font(.title2.bold())
+                #else
+                .lumeRole(.recordPerson)
+                #endif
                 .accessibilityHeading(.h1)
             field("Allergie", allergyText)
             if let metadata {
-                Text(metadata.reviewLine).font(.subheadline).foregroundStyle(.secondary)
+                Text(metadata.reviewLine).lumeRole(.recordData, mac: .subheadline).foregroundStyle(.recordSecondary)
             }
             Text("Versione \(profile.version) acquisita dal computer. Le altre sezioni della cartella richiedono il collegamento.")
-                .font(.subheadline)
+                .lumeRole(.recordData, mac: .subheadline)
             Divider()
             ForEach(PairedPatientsWorkspaceSupport.identityRows(taxCode: profile.taxCode, identifierType: profile.identifierType, birthDate: profile.birthDate, birthDatePrecision: profile.birthDatePrecision, birthYear: profile.birthYear), id: \.label) { row in
                 field(row.label, row.value)
@@ -49,7 +53,7 @@ struct CachedPatientProfileView: View {
         // Missing optional fields do not turn the historical profile into empty boxes.
         if lockedFields.contains(title) || value?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false {
             VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.subheadline.weight(.semibold))
+                Text(title).lumeRole(.recordRow, mac: .subheadline.weight(.semibold))
                 if lockedFields.contains(title) && title != "Allergie" {
                     Label("Dato cifrato non leggibile", systemImage: "lock.fill")
                 } else if let value {

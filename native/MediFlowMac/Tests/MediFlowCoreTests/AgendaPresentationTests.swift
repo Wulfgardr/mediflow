@@ -67,6 +67,39 @@ final class AgendaPresentationTests: XCTestCase {
         ]
         XCTAssertEqual(AgendaPresentation.agendaCandidates(from: checkups, now: now, calendar: calendar).map(\.id), ["equal-first", "equal-second", "three", "four", "five", "six"])
     }
+
+    func testOverdueCheckupsEnterTheAgendaOnlyWhenAsked() {
+        let now = date(2026, 7, 9, 12)
+        let checkups = [checkup("late", date(2026, 7, 5)), checkup("closed", date(2026, 7, 4), status: "completed")]
+            + (0..<7).map { checkup("next-\($0)", date(2026, 7, 9 + $0)) }
+        XCTAssertFalse(AgendaPresentation.agendaCandidates(from: checkups, now: now, calendar: calendar).contains { $0.id == "late" })
+        let all = AgendaPresentation.agendaCandidates(from: checkups, now: now, includingOverdue: true, limit: .max, calendar: calendar)
+        XCTAssertEqual(all.map(\.id), ["late"] + (0..<7).map { "next-\($0)" })
+    }
+
+    func testOverdueWordsCountCalendarDays() {
+        let now = date(2026, 7, 9, 0, 5)
+        XCTAssertNil(AgendaPresentation.overdueText(date(2026, 7, 9), now: now, calendar: calendar))
+        XCTAssertNil(AgendaPresentation.overdueText(date(2026, 7, 10), now: now, calendar: calendar))
+        XCTAssertEqual(AgendaPresentation.overdueText(date(2026, 7, 8, 23, 59), now: now, calendar: calendar), "in ritardo di un giorno")
+        XCTAssertEqual(AgendaPresentation.overdueText(date(2026, 7, 5), now: now, calendar: calendar), "in ritardo di 4 giorni")
+    }
+
+    func testShortListKeepsTodayInViewAndCountsWhatItHides() {
+        let now = date(2026, 7, 9, 12)
+        func list(late: Int, next: Int) -> AgendaShortList {
+            AgendaPresentation.shortList((0..<late).map { date(2026, 6, 1 + $0) } + (0..<next).map { date(2026, 7, 9 + $0) }, now: now, calendar: calendar)
+        }
+        let crowded = list(late: 12, next: 9)
+        XCTAssertEqual(crowded, AgendaShortList(shown: 9..<17, hidden: 13, hiddenOverdue: 9))
+        XCTAssertEqual(crowded.moreText, "Altri 13 controlli, 9 in ritardo")
+        XCTAssertEqual(list(late: 12, next: 1), AgendaShortList(shown: 5..<13, hidden: 5, hiddenOverdue: 5))
+        XCTAssertEqual(list(late: 2, next: 7).moreText, "Un altro controllo")
+        XCTAssertEqual(list(late: 9, next: 0).moreText, "Un altro controllo, in ritardo")
+        XCTAssertEqual(list(late: 0, next: 0), AgendaShortList(shown: 0..<0, hidden: 0, hiddenOverdue: 0))
+        XCTAssertNil(list(late: 3, next: 5).moreText)
+    }
+
     func testAgendaGroupCountsDoNotReplaceFullTotals() {
         let now = date(2026, 11, 12, 12)
         let checkups = (0..<8).map { checkup("synthetic-\($0)", date(2026, 11, 12 + $0)) }

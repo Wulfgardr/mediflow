@@ -70,11 +70,12 @@ struct ClinicalScaleFormView: View {
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            .keepsBarWhileScrolling()
             .toolbar {
                 #if os(iOS)
                 ToolbarItem(placement: .principal) {
                     Text(draft.title)
-                        .font(.headline)
+                        .lumeRole(.recordIsland)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("scale-context-title")
@@ -82,7 +83,7 @@ struct ClinicalScaleFormView: View {
                 #endif
                 ToolbarItem(placement: .confirmationAction) { submitButton }
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Annulla") { dismiss() }
+                    BarCommand("Annulla", symbol: "xmark") { dismiss() }
                         .disabled(isSubmitting)
                         .accessibilityIdentifier("cancel-scale-button")
                 }
@@ -93,7 +94,7 @@ struct ClinicalScaleFormView: View {
     }
 
     private var questions: some View {
-        List {
+        ClinicalRegisterList {
             Section {
                 resultPanel
                 if let submissionError {
@@ -127,23 +128,23 @@ struct ClinicalScaleFormView: View {
                     .accessibilityIdentifier("scale-question-\(question.id)")
                 }
             }
-        }.clinicalRegisterList()
+        }
     }
 
     private var resultPanel: some View {
         VStack(alignment: .leading, spacing: 12) {
             Label("Risultato in bozza", systemImage: "circle")
-                .font(.body.weight(.semibold)).foregroundStyle(PlatformColors.pencil)
+                .lumeRole(.recordRow, mac: .body.weight(.semibold)).foregroundStyle(PlatformColors.pencil)
             if let result {
                 Text("\(result.score)/\(definition.maxScore)")
-                    .font(.largeTitle.weight(.semibold))
+                    .lumeRole(.recordPerson, mac: .largeTitle.weight(.semibold))
                     .monospacedDigit()
                     .accessibilityIdentifier("scale-score")
                 Text(result.interpretation).inkRegister()
                     .fixedSize(horizontal: false, vertical: true)
             } else {
                 Text("Valutazione incompleta: selezionare esplicitamente tutte le risposte richieste.")
-                    .font(.callout)
+                    .lumeRole(.recordText, mac: .callout)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("scale-incomplete")
             }

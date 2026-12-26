@@ -76,7 +76,7 @@ struct TreatmentReasoningProposalView: View {
                     ForEach(sourceIndex.references, id: \.self) { reference in
                         VStack(alignment: .leading, spacing: 8) {
                             Text(sourceIndex.label(reference)).inkRegister(weight: .semibold)
-                            Text(reference).font(.caption).foregroundStyle(.secondary)
+                            Text(reference).lumeRole(.recordMeta, mac: .caption).foregroundStyle(.recordSecondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }.padding(.vertical, 8).overlay(alignment: .bottom) { Divider() }
                     }
@@ -85,7 +85,7 @@ struct TreatmentReasoningProposalView: View {
                             proposalText(binding["claim"])
                             ForEach(binding["evidenceRefs"].array.compactMap(\.string), id: \.self) { reference in
                                 Text(sourceIndex.label(reference))
-                                    .font(.caption).foregroundStyle(.secondary)
+                                    .lumeRole(.recordMeta, mac: .caption).foregroundStyle(.recordSecondary)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                         }.padding(.vertical, 8).overlay(alignment: .bottom) { Divider() }
@@ -112,7 +112,11 @@ struct TreatmentReasoningProposalView: View {
     @ViewBuilder private func proposalText(_ value: NativeOrdinaryJSON) -> some View {
         if let text = value.string, !text.isEmpty {
             Text(text).underline(true, pattern: .dash, color: PlatformColors.pencil)
+                #if os(macOS)
                 .inkVoice(17, relativeTo: .body).lineSpacing(5)
+                #else
+                .lumeRole(.recordText).lineSpacing(5)
+                #endif
                 .foregroundStyle(PlatformColors.pencil)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: 540, alignment: .leading)
@@ -128,7 +132,7 @@ struct TreatmentReasoningProposalView: View {
                         #if os(macOS)
                         .buttonStyle(.link).font(.caption).frame(minHeight: 32)
                         #else
-                        .buttonStyle(.plain).foregroundStyle(Color.accentColor).font(.caption).frame(minHeight: 44)
+                        .buttonStyle(.plain).foregroundStyle(Color.accentColor).lumeRole(.recordMeta).frame(minHeight: 44)
                         #endif
                         .accessibilityHint("Espande i riferimenti della proposta, senza aprire o modificare la cartella.")
                 }

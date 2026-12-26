@@ -5,7 +5,7 @@ struct PairedPatientPrescriptionSections: View {
     private let actionColumns = [GridItem(.adaptive(minimum: 150), spacing: 8)]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: ClinicalChartMetrics.stackedSectionSpacing) {
             servicePrescriptionsSection
             prostheticPrescriptionsSection
         }
@@ -26,31 +26,34 @@ struct PairedPatientPrescriptionSections: View {
             ) {
                 Task { await model.loadSelectedPatientServicePrescriptions() }
             }
-            PairedPatientCounterStrip(values: [
-                ("Totale", counters.total),
-                ("Voci", counters.items),
-                ("Aperte", counters.open),
-                ("Referti", counters.reports),
-            ], identifier: "service-prescription-counters")
+            VStack(alignment: .leading, spacing: 10) {
+                PairedPatientCounterStrip(values: [
+                    ("Totale", counters.total),
+                    ("Voci", counters.items),
+                    ("Aperte", counters.open),
+                    ("Referti", counters.reports),
+                ], identifier: "service-prescription-counters")
 
-            if model.servicePrescriptions.isEmpty {
-                Text("Nessuna prestazione registrata.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else {
-                ForEach(model.servicePrescriptions) { prescription in
-                    servicePrescriptionRow(prescription)
-                        .accessibilityIdentifier("service-prescription-row-\(prescription.id)")
+                if model.servicePrescriptions.isEmpty {
+                    Text("Nessuna prestazione registrata.")
+                        .lumeRole(.recordMeta, mac: .caption)
+                        .foregroundStyle(.recordSecondary)
+                } else {
+                    ForEach(model.servicePrescriptions) { prescription in
+                        servicePrescriptionRow(prescription)
+                            .accessibilityIdentifier("service-prescription-row-\(prescription.id)")
+                    }
+                }
+
+                Divider()
+                ClinicalCreationDisclosure(title: "Nuova prestazione", identifier: "service-create-disclosure") {
+                    servicePrescriptionForm
+                    Text("Dopo il salvataggio puoi aggiornare solo lo stato; per modificare il testo usa il Web.")
+                        .lumeRole(.recordMeta, mac: .caption2)
+                        .foregroundStyle(.recordSecondary)
                 }
             }
-
-            Divider()
-            ClinicalCreationDisclosure(title: "Nuova prestazione", identifier: "service-create-disclosure") {
-                servicePrescriptionForm
-                Text("Dopo il salvataggio puoi aggiornare solo lo stato; per modificare il testo usa il Web.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
+            .chartSectionCard()
         }
     }
 
@@ -66,29 +69,32 @@ struct PairedPatientPrescriptionSections: View {
             ) {
                 Task { await model.loadSelectedPatientProstheticPrescriptions() }
             }
-            PairedPatientCounterStrip(values: [
-                ("Totale", counters.total),
-                ("Collaudi", counters.tests),
-            ], identifier: "prosthetic-prescription-counters")
+            VStack(alignment: .leading, spacing: 10) {
+                PairedPatientCounterStrip(values: [
+                    ("Totale", counters.total),
+                    ("Collaudi", counters.tests),
+                ], identifier: "prosthetic-prescription-counters")
 
-            if model.prostheticPrescriptions.isEmpty {
-                Text("Nessuna prescrizione protesica.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else {
-                ForEach(model.prostheticPrescriptions) { prescription in
-                    prostheticPrescriptionRow(prescription)
-                        .accessibilityIdentifier("prosthetic-prescription-row-\(prescription.id)")
+                if model.prostheticPrescriptions.isEmpty {
+                    Text("Nessuna prescrizione protesica.")
+                        .lumeRole(.recordMeta, mac: .caption)
+                        .foregroundStyle(.recordSecondary)
+                } else {
+                    ForEach(model.prostheticPrescriptions) { prescription in
+                        prostheticPrescriptionRow(prescription)
+                            .accessibilityIdentifier("prosthetic-prescription-row-\(prescription.id)")
+                    }
+                }
+
+                Divider()
+                ClinicalCreationDisclosure(title: "Nuova prescrizione protesica", identifier: "prosthetic-create-disclosure") {
+                    prostheticPrescriptionForm
+                    Text("Dopo il salvataggio puoi aggiornare solo lo stato; per modificare il testo usa il Web.")
+                        .lumeRole(.recordMeta, mac: .caption2)
+                        .foregroundStyle(.recordSecondary)
                 }
             }
-
-            Divider()
-            ClinicalCreationDisclosure(title: "Nuova prescrizione protesica", identifier: "prosthetic-create-disclosure") {
-                prostheticPrescriptionForm
-                Text("Dopo il salvataggio puoi aggiornare solo lo stato; per modificare il testo usa il Web.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
+            .chartSectionCard()
         }
     }
 
@@ -100,10 +106,10 @@ struct PairedPatientPrescriptionSections: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(prescription.serviceName)
                         .chartRowTitle()
-                    Text(PairedPatientsWorkspaceSupport.entryDateFormatter.string(from: prescription.prescribedAt))
-                        .font(.caption2)
+                    Text(PairedPatientsWorkspaceSupport.recordDateFormatter.string(from: prescription.prescribedAt))
+                        .lumeRole(.recordMeta, mac: .caption2)
                         .registro()
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.recordSecondary)
                 }
                 Spacer(minLength: 8)
                 PairedPatientFlagChip(
@@ -118,36 +124,48 @@ struct PairedPatientPrescriptionSections: View {
                 }
                 if let code = prescription.serviceCode?.trimmedOrNil {
                     Text(code)
+                        #if os(macOS)
                         .font(.caption2.monospaced().weight(.semibold))
                         .registro()
-                        .foregroundStyle(.secondary)
+                        #else
+                        .codice()
+                        #endif
+                        .foregroundStyle(.recordSecondary)
                 }
             }
             if let question = prescription.clinicalQuestion?.trimmedOrNil {
                 Text(question)
-                    .font(.caption)
+                    .lumeRole(.recordMeta, mac: .caption)
                     .lineLimit(2)
             }
             if let provider = prescription.provider?.trimmedOrNil {
                 Text("Erogatore: \(provider)")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .lumeRole(.recordMeta, mac: .caption2)
+                    .foregroundStyle(.recordSecondary)
             }
             serviceDatesLine(prescription)
             ForEach(children) { item in
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text("\(item.ordinal).")
+                        #if os(macOS)
                         .font(.caption2.monospaced())
                         .registro()
-                        .foregroundStyle(.secondary)
+                        #else
+                        .lumeRole(.recordMeta)
+                        #endif
+                        .foregroundStyle(.recordSecondary)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(item.serviceName)
-                            .font(.caption)
+                            .lumeRole(.recordMeta, mac: .caption)
                         if let code = item.serviceCode?.trimmedOrNil {
                             Text(code)
+                                #if os(macOS)
                                 .font(.caption2.monospaced())
                                 .registro()
-                                .foregroundStyle(.secondary)
+                                #else
+                                .codice()
+                                #endif
+                                .foregroundStyle(.recordSecondary)
                         }
                     }
                     Spacer(minLength: 6)
@@ -159,25 +177,25 @@ struct PairedPatientPrescriptionSections: View {
                 Button("Prenota") {
                     Task { await model.bookServicePrescription(prescription) }
                 }
-                .font(.caption)
+                .lumeRole(.recordData, mac: .caption)
                 .disabled(!model.canBookServicePrescription(prescription))
                 .accessibilityIdentifier("service-prescription-book-\(prescription.id)")
                 Button("Esegui") {
                     Task { await model.performServicePrescription(prescription) }
                 }
-                .font(.caption)
+                .lumeRole(.recordData, mac: .caption)
                 .disabled(!model.canPerformServicePrescription(prescription))
                 .accessibilityIdentifier("service-prescription-perform-\(prescription.id)")
                 Button("Referto ricevuto") {
                     Task { await model.receiveServicePrescriptionReport(prescription) }
                 }
-                .font(.caption)
+                .lumeRole(.recordData, mac: .caption)
                 .disabled(!model.canReceiveReportServicePrescription(prescription))
                 .accessibilityIdentifier("service-prescription-report-\(prescription.id)")
                 Button("Annulla") {
                     Task { await model.cancelServicePrescription(prescription) }
                 }
-                .font(.caption)
+                .lumeRole(.recordData, mac: .caption)
                 .disabled(!model.canCancelServicePrescription(prescription))
                 .accessibilityIdentifier("service-prescription-cancel-\(prescription.id)")
             }
@@ -274,7 +292,7 @@ struct PairedPatientPrescriptionSections: View {
             } label: {
                 Label("Salva prestazione", systemImage: "checkmark.circle")
             }
-            .font(.caption)
+            .lumeRole(.recordData, mac: .caption)
             .disabled(!model.canCreateServicePrescription)
             .accessibilityIdentifier("create-service-prescription-button")
         }
@@ -286,9 +304,9 @@ struct PairedPatientPrescriptionSections: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(prescription.description)
                         .chartRowTitle()
-                    Text(PairedPatientsWorkspaceSupport.entryDateFormatter.string(from: prescription.prescribedAt))
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                    Text(PairedPatientsWorkspaceSupport.recordDateFormatter.string(from: prescription.prescribedAt))
+                        .lumeRole(.recordMeta, mac: .caption2)
+                        .foregroundStyle(.recordSecondary)
                 }
                 Spacer(minLength: 8)
                 PairedPatientFlagChip(
@@ -300,43 +318,47 @@ struct PairedPatientPrescriptionSections: View {
                 PairedPatientFlagChip(prescription.category, tone: .neutral)
                 if let iso = prescription.isoCode?.trimmedOrNil {
                     Text(iso)
+                        #if os(macOS)
                         .font(.caption2.monospaced().weight(.semibold))
                         .registro()
-                        .foregroundStyle(.secondary)
+                        #else
+                        .codice()
+                        #endif
+                        .foregroundStyle(.recordSecondary)
                 }
             }
             if let reason = prescription.clinicalReason?.trimmedOrNil {
                 Text(reason)
-                    .font(.caption)
+                    .lumeRole(.recordMeta, mac: .caption)
                     .lineLimit(2)
             }
             if let measures = prescription.measures?.trimmedOrNil {
                 Text("Misure: \(measures)")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .lumeRole(.recordMeta, mac: .caption2)
+                    .foregroundStyle(.recordSecondary)
             }
             if let supplier = prescription.supplier?.trimmedOrNil {
                 Text("Fornitore: \(supplier)")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .lumeRole(.recordMeta, mac: .caption2)
+                    .foregroundStyle(.recordSecondary)
             }
             if let collaudo = prescription.collaudoAt {
-                Text("Collaudo: \(PairedPatientsWorkspaceSupport.entryDateFormatter.string(from: collaudo))")
-                    .font(.caption2)
+                Text("Collaudo: \(PairedPatientsWorkspaceSupport.recordDateFormatter.string(from: collaudo))")
+                    .lumeRole(.recordMeta, mac: .caption2)
                     .registro()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.recordSecondary)
             }
             if let outcome = prescription.collaudoOutcome?.trimmedOrNil {
                 Text(outcome)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .lumeRole(.recordMeta, mac: .caption2)
+                    .foregroundStyle(.recordSecondary)
             }
             Button {
                 Task { await model.markProstheticPrescriptionTested(prescription) }
             } label: {
                 Label("Collaudo", systemImage: "checkmark.seal")
             }
-            .font(.caption)
+            .lumeRole(.recordData, mac: .caption)
             .disabled(!model.canTestProstheticPrescription(prescription))
             .accessibilityIdentifier("prosthetic-test-\(prescription.id)")
         }
@@ -409,7 +431,7 @@ struct PairedPatientPrescriptionSections: View {
             } label: {
                 Label("Salva protesica", systemImage: "checkmark.circle")
             }
-            .font(.caption)
+            .lumeRole(.recordData, mac: .caption)
             .disabled(!model.canCreateProstheticPrescription)
             .accessibilityIdentifier("create-prosthetic-prescription-button")
         }
@@ -418,14 +440,14 @@ struct PairedPatientPrescriptionSections: View {
 
     private func serviceDatesLine(_ prescription: HomeBaseServicePrescriptionSummary) -> some View {
         let values: [String] = [
-            prescription.scheduledAt.map { "Prenotata \(PairedPatientsWorkspaceSupport.entryDateFormatter.string(from: $0))" },
-            prescription.performedAt.map { "Eseguita \(PairedPatientsWorkspaceSupport.entryDateFormatter.string(from: $0))" },
-            prescription.reportReceivedAt.map { "Referto \(PairedPatientsWorkspaceSupport.entryDateFormatter.string(from: $0))" },
+            prescription.scheduledAt.map { "Prenotata \(PairedPatientsWorkspaceSupport.recordDateFormatter.string(from: $0))" },
+            prescription.performedAt.map { "Eseguita \(PairedPatientsWorkspaceSupport.recordDateFormatter.string(from: $0))" },
+            prescription.reportReceivedAt.map { "Referto \(PairedPatientsWorkspaceSupport.recordDateFormatter.string(from: $0))" },
         ].compactMap { $0 }
         return Text(values.joined(separator: " · "))
-            .font(.caption2)
+            .lumeRole(.recordMeta, mac: .caption2)
             .registro()
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.recordSecondary)
             .opacity(values.isEmpty ? 0 : 1)
     }
 

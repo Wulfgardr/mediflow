@@ -882,7 +882,11 @@ actor S6MockDataSource: HomeBasePatientsDataSource {
         []
     }
 
-    func fetchScopedCheckups(dateFrom: Date?, dateTo: Date?, status: [String], limit: Int?, credentials: HomeBasePairedCredentials, sessionCookie: String, ambulatoryId: String?) async throws -> [HomeBaseCheckupSummary] { if shouldFail { throw HomeBaseClientError.contract }; return scopedCheckups }
+    func fetchScopedCheckups(dateFrom: Date?, dateTo: Date?, status: [String], limit: Int?, credentials: HomeBasePairedCredentials, sessionCookie: String, ambulatoryId: String?) async throws -> [HomeBaseCheckupSummary] {
+        if shouldFail { throw HomeBaseClientError.contract }
+        let found = scopedCheckups.filter { ($0.date >= dateFrom ?? .distantPast) && ($0.date <= dateTo ?? .distantFuture) && (status.isEmpty || status.contains($0.status)) }
+        return Array(found.sorted { $0.date < $1.date }.prefix(limit ?? .max))
+    }
     func fetchScopedEntries(type: String?, dateFrom: Date?, dateTo: Date?, limit: Int?, credentials: HomeBasePairedCredentials, sessionCookie: String, ambulatoryId: String?) async throws -> [HomeBaseEntrySummary] { if shouldFail { throw HomeBaseClientError.contract }; return scopedEntries }
 
     func createCheckup(

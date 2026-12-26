@@ -26,6 +26,7 @@ final class MobileVisitModel: ObservableObject {
     private var unavailableDossierIDs: Set<UUID> = []
     private var epoch = UUID()
     private var selectedID: UUID?
+    private var openings = 0
     private(set) var reopenedSubmission: String?
     private var reviewID: UUID?
     private var reviewedRevision: Int?
@@ -98,6 +99,7 @@ final class MobileVisitModel: ObservableObject {
     func prepare(patientID: String, online: any MobileVisitOnlineReading, consent: Bool) async {
         guard consent, !isBusy else { return }
         let ticket = epoch
+        let opening = openings
         activity = .preparing
         defer { if ticket == epoch { activity = nil } }
         do {
@@ -111,6 +113,7 @@ final class MobileVisitModel: ObservableObject {
             else { localKey = try await unlocker.unlock(createIfMissing: !store.exists) }
             guard ticket == epoch, !Task.isCancelled else { return }
             var saved = try store.read(key: localKey)
+            let preparedID: UUID
             let visits = saved.indices.filter { saved[$0].dossier.context == dossier.context }
             guard !visits.contains(where: { saved[$0].pending }) else { throw MobileVisitError.pendingRegistration }
             guard !visits.contains(where: { !saved[$0].note.text.isEmpty && !saved[$0].confirmed }) else {
@@ -119,19 +122,23 @@ final class MobileVisitModel: ObservableObject {
             if let index = visits.first(where: { saved[$0].note.text.isEmpty && saved[$0].registrations?.contains { $0.phase == .registered } != true }) {
                 let old = saved[index]
                 let replacement = MobileVisitDossier(id: old.id, context: dossier.context, patientName: dossier.patientName,
-                    acquiredAt: dossier.acquiredAt, expiresAt: dossier.expiresAt, sections: dossier.sections, omissions: dossier.omissions)
+                    acquiredAt: dossier.acquiredAt, expiresAt: dossier.expiresAt, sections: dossier.sections,
+                    omissions: dossier.omissions, person: dossier.person)
                 var note = old.note
                 note.context = dossier.context
                 note.visitDate = nil
                 saved[index] = MobileVisitRecord(dossier: replacement, note: note, preparationLoginDigest: online.loginDigest, lastOpenedAt: now(), registrations: old.registrations)
-                selectedID = old.id
+                preparedID = old.id
             } else {
                 let note = MobileVisitNote(id: UUID(), context: dossier.context, text: "", revision: 0, updatedAt: now(), patientLabel: dossier.patientName)
                 saved.append(MobileVisitRecord(dossier: dossier, note: note, preparationLoginDigest: online.loginDigest, lastOpenedAt: now()))
-                selectedID = dossier.id
+                preparedID = dossier.id
             }
             try store.write(saved, key: localKey)
-            reopenedSubmission = nil
+            if opening == openings {
+                selectedID = preparedID
+                reopenedSubmission = nil
+            }
             records = saved
             key = localKey
             isUnlocked = true
@@ -142,6 +149,7 @@ final class MobileVisitModel: ObservableObject {
     }
 
     func closeDossier() {
+        openings += 1
         reopenedSubmission = nil
         selectedID = nil
         onlineReview = nil
@@ -154,6 +162,7 @@ final class MobileVisitModel: ObservableObject {
     func open(_ id: UUID) {
         do {
             guard let key, let index = records.firstIndex(where: { $0.id == id }) else { throw MobileVisitError.locked }
+            openings += 1
             selectedID = id
             reopenedSubmission = records[index].registrations?.last(where: { $0.payload != nil || $0.phase == .registered })?.entryID
             onlineReview = nil
@@ -244,11 +253,25 @@ final class MobileVisitModel: ObservableObject {
         } catch { show(error) }
     }
 
-    func checkExpiry() { refreshPresentation() }
+    func settleDoubt(_ doubt: String, for id: UUID) {
+        guard editableVisit(id) != nil else { return }
+        do {
+            try updateRecord(id) { record in record.note.doubts?.removeAll { $0 == doubt } }
+            errorMessage = nil
+        } catch { show(error) }
+    }
+
+    func checkExpiry() {
+        let instant = now()
+        let expired = records.map { !$0.dossier.isReadable(at: instant, lastOpenedAt: $0.lastOpenedAt) }
+        let reviewExpired = onlineReview.map { !$0.isReadable(at: instant, lastOpenedAt: $0.acquiredAt) } ?? false
+        if reviewExpired || expired != retainedNotes.map(\.dossierExpired) { refreshPresentation() }
+    }
 
     func reviewOnline(id: UUID, freshLogin: (MobileVisitContext) async throws -> any MobileVisitOnlineReading) async {
         guard !isBusy, key != nil, let record = records.first(where: { $0.id == id }) else { return }
         let ticket = epoch
+        let opening = openings
         onlineReview = nil
         reviewID = nil
         activity = .reviewing
@@ -261,6 +284,7 @@ final class MobileVisitModel: ObservableObject {
             guard ticket == epoch, !Task.isCancelled else { return }
             guard latest.context == record.dossier.context,
                   latest.isReadable(at: now(), lastOpenedAt: latest.acquiredAt) else { throw MobileVisitError.invalidContext }
+            guard opening == openings else { return }
             selectedID = id
             reopenedSubmission = nil
             refreshPresentation()
@@ -269,9 +293,7 @@ final class MobileVisitModel: ObservableObject {
             reviewID = id
             reviewedRevision = record.note.revision
             noteText = record.note.text
-            statusMessage = latest.hasSameSources(as: record.dossier)
-                ? "Scheda aggiornata dal Mac."
-                : "Fonti cambiate. Rileggi la scheda prima di preparare la voce del diario."
+            statusMessage = latest.changeText(since: record.dossier) ?? "Sul Mac niente è cambiato."
         } catch { if ticket == epoch { show(error) } }
     }
 
@@ -325,6 +347,7 @@ final class MobileVisitModel: ObservableObject {
         guard !registrations.contains(where: { $0.noteRevision == record.note.revision && $0.phase == .registered }) else {
             throw MobileVisitError.alreadyRegistered
         }
+        guard record.note.openDoubts.isEmpty else { throw MobileVisitError.openDoubts }
         guard let date = record.note.visitDate else { throw MobileVisitError.missingVisitDate }
         guard date <= now() else { throw MobileVisitError.futureVisitDate }
         let registration = registrations.first(where: { $0.noteRevision == record.note.revision })
@@ -388,7 +411,7 @@ final class MobileVisitModel: ObservableObject {
         if registration.phase != .draft {
             try updateRegistration(binding) { $0.phase = .draft }
         }
-        statusMessage = "La voce non risulta sul Mac. Puoi riprovare dal diario con «Registra» senza modificare la bozza."
+        statusMessage = "La voce non risulta sul Mac. Puoi riprovare: parte lo stesso testo."
     }
 
     func unresolvedImport(recordID: UUID) throws -> MobileVisitImport {
@@ -423,10 +446,14 @@ final class MobileVisitModel: ObservableObject {
         dossiers = records.filter { !unavailableDossierIDs.contains($0.id) && $0.dossier.isReadable(at: instant, lastOpenedAt: $0.lastOpenedAt) }.map(\.dossier)
         retainedNoteIDs = records.filter { !$0.note.text.isEmpty || $0.pending }.map(\.id)
         retainedNotes = records.map { record in
-            MobileVisitRetainedNote(id: record.id, label: record.note.patientLabel ?? record.note.context.patientID,
+            let expired = !record.dossier.isReadable(at: instant, lastOpenedAt: record.lastOpenedAt)
+            let person = expired ? record.dossier.person?.identity : record.dossier.person
+            let allergies: MobileVisitAllergies = expired ? .unknown(MobileVisitAllergies.expiredText) : .init(record.dossier.allergies)
+            return MobileVisitRetainedNote(id: record.id, label: record.note.patientLabel ?? record.note.context.patientID,
                 preview: record.note.preview, status: record.status, context: record.note.context, revision: record.note.revision, updatedAt: record.note.updatedAt, visitDate: record.note.visitDate,
-                dossierExpired: !record.dossier.isReadable(at: instant, lastOpenedAt: record.lastOpenedAt),
-                registrations: record.registrations ?? [])
+                dossierExpired: expired,
+                registrations: record.registrations ?? [], acquiredAt: record.dossier.acquiredAt, expiresAt: record.dossier.expiresAt,
+                person: person, allergies: allergies, doubts: record.note.openDoubts)
         }
         selectedNote = retainedNotes.first(where: { $0.id == selectedID })
         if let selectedID, let record = records.first(where: { $0.id == selectedID }) {

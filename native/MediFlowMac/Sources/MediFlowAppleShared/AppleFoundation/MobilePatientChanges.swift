@@ -3,26 +3,11 @@ import SwiftUI
 
 struct MobilePatientChanges: View {
     @Environment(\.colorScheme) private var scheme
-    @State private var expandedReading: ReadingExpansion = .first
+    @State private var expandedReading: String?
     let patientID: String
     let entries: [HomeBaseEntrySummary]
     let observations: [HomeBaseObservationSummary]
     let therapies: [HomeBaseTherapySummary]
-    var expandsFirstReading = true
-
-    private enum ReadingExpansion {
-        case first
-        case reading(String)
-        case closed
-
-        func includes(_ id: String, first firstID: String?) -> Bool {
-            switch self {
-            case .first: id == firstID
-            case .reading(let expandedID): id == expandedID
-            case .closed: false
-            }
-        }
-    }
 
     private struct ReadingKey: Hashable {
         let codeSystem: String
@@ -50,41 +35,51 @@ struct MobilePatientChanges: View {
             .map(\.date).max()
     }
 
+    static func hasChanges(
+        patientID: String,
+        entries: [HomeBaseEntrySummary],
+        observations: [HomeBaseObservationSummary],
+        therapies: [HomeBaseTherapySummary]
+    ) -> Bool {
+        let view = MobilePatientChanges(patientID: patientID, entries: entries, observations: observations, therapies: therapies)
+        guard let lastVisit = view.lastVisit else { return false }
+        return !view.comparisons(since: lastVisit).isEmpty || !view.suspendedTherapies(since: lastVisit).isEmpty
+    }
+
     var body: some View {
         let palette = MobileChartV2Palette(scheme: scheme)
         VStack(alignment: .leading, spacing: 8) {
             MobileChartV2IslandTitle(
-                title: "Cambiato dall’ultima visita",
-                metadata: lastVisit.map { ClinicalDatePresentation.day.string(from: $0) }
+                title: "Dall’ultima visita",
+                metadata: lastVisit.map { "\(ClinicalDatePresentation.recordDay.string(from: $0)) → oggi" }
             )
             VStack(alignment: .leading, spacing: 12) {
                 if let lastVisit {
                     let readings = comparisons(since: lastVisit)
                     let updated = suspendedTherapies(since: lastVisit)
                     if readings.isEmpty && updated.isEmpty {
-                        Text("Nessun confronto disponibile.").mobileChartRole(.value)
+                        Text("Nessun confronto disponibile.").lumeRole(.recordData)
                     }
                     ForEach(updated) { therapy in
                         HStack(alignment: .top, spacing: 8) {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(therapy.drugName).mobileChartRole(.item)
+                                Text(therapy.drugName).lumeRole(.recordRow)
                                 if !therapy.dosage.isEmpty {
-                                    Text(therapy.dosage).mobileChartRole(.value)
+                                    Text(therapy.dosage).lumeRole(.recordData)
                                 }
                                 if let updatedAt = therapy.updatedAt {
-                                    Text("Aggiornata il \(ClinicalDatePresentation.day.string(from: updatedAt))")
-                                        .mobileChartRole(.metadata).foregroundStyle(palette.secondary)
+                                    Text("Aggiornata il \(ClinicalDatePresentation.recordDay.string(from: updatedAt))")
+                                        .lumeRole(.recordMeta).foregroundStyle(palette.secondary)
                                 }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            MobileChartV2Badge(text: "Sospeso", ink: palette.warning, fill: palette.warningFill)
+                            MobileChartV2Badge(text: "Sospesa", ink: palette.warning, fill: palette.warningFill)
                         }
                     }
-                    let defaultReadingID = expandsFirstReading ? readings.first?.id : nil
                     ForEach(readings) { comparison in
                         let expansion = Binding(
-                            get: { expandedReading.includes(comparison.id, first: defaultReadingID) },
-                            set: { expandedReading = $0 ? .reading(comparison.id) : .closed }
+                            get: { expandedReading == comparison.id },
+                            set: { expandedReading = $0 ? comparison.id : nil }
                         )
                         DisclosureGroup(isExpanded: expansion) {
                             VStack(alignment: .leading, spacing: 6) {
@@ -97,10 +92,10 @@ struct MobilePatientChanges: View {
                             .padding(.top, 6)
                         } label: {
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                Text(comparison.after.display).mobileChartRole(.item)
+                                Text(comparison.after.display).lumeRole(.recordRow)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                 if !expansion.wrappedValue {
-                                    Text(value(comparison.after)).mobileChartRole(.value)
+                                    Text(value(comparison.after)).lumeRole(.recordData)
                                         .foregroundStyle(palette.secondary)
                                 }
                             }
@@ -108,7 +103,7 @@ struct MobilePatientChanges: View {
                         .tint(palette.accent)
                     }
                 } else {
-                    Text("Ultima visita non disponibile.").mobileChartRole(.value)
+                    Text("Ultima visita non disponibile.").lumeRole(.recordData)
                 }
             }
             .padding(14)
@@ -148,7 +143,7 @@ struct MobilePatientChanges: View {
     }
 
     private func reading(_ observation: HomeBaseObservationSummary) -> String {
-        "\(value(observation)) · \(ClinicalDatePresentation.day.string(from: observation.observedAt))"
+        "\(value(observation)) · \(ClinicalDatePresentation.recordDay.string(from: observation.observedAt))"
     }
 
     private func sourceLabel(_ source: String?) -> String? {

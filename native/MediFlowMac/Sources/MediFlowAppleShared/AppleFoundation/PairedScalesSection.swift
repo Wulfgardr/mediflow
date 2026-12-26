@@ -30,23 +30,27 @@ struct PairedScalesSection: View {
         VStack(alignment: .leading, spacing: ClinicalChartMetrics.groupSpacing) {
             header
             library
-            history
+            VStack(alignment: .leading, spacing: ClinicalChartMetrics.itemSpacing) {
+                Text("Storico somministrazioni")
+                    .chartGroupHeading()
+                history.chartSectionCard()
+            }
         }
     }
 
     private var header: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
+        ChartSectionHeader {
             VStack(alignment: .leading, spacing: 2) {
                 ClinicalSectionTitle("Scale", systemImage: "checklist", accent: .scale)
                 Text("\(ClinicalScales.all.count) disponibili, \(historyItems.count) registrate")
                     .chartMetadata()
             }
             .fixedSize(horizontal: true, vertical: false)
-            Spacer(minLength: 8)
+        } controls: {
             Button(action: onRefresh) {
                 Label("Aggiorna", systemImage: "arrow.clockwise")
             }
-            .font(.caption)
+            .lumeRole(.recordData, mac: .caption)
             .disabled(isWorking || !hasSelectedPatient)
             .accessibilityIdentifier("homebase-refresh-scales-button")
         }
@@ -66,16 +70,19 @@ struct PairedScalesSection: View {
                 VStack(alignment: .leading, spacing: ClinicalChartMetrics.itemSpacing) {
                     Text(group.area)
                         .chartGroupHeading()
-                    ForEach(group.scales) { scale in
-                        Button {
-                            onStartScale(scale)
-                        } label: {
-                            scaleLibraryRow(scale)
+                    VStack(alignment: .leading, spacing: ClinicalChartMetrics.itemSpacing) {
+                        ForEach(group.scales) { scale in
+                            Button {
+                                onStartScale(scale)
+                            } label: {
+                                scaleLibraryRow(scale)
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isWorking || !hasSelectedPatient)
+                            .accessibilityIdentifier("scale-library-row-\(scale.id)")
                         }
-                        .buttonStyle(.plain)
-                        .disabled(isWorking || !hasSelectedPatient)
-                        .accessibilityIdentifier("scale-library-row-\(scale.id)")
                     }
+                    .chartSectionCard()
                 }
             }
         }
@@ -95,8 +102,10 @@ struct PairedScalesSection: View {
             Spacer(minLength: 8)
             scaleChip("\(scale.questions.count) domande", tone: .info)
         }
+        #if os(macOS)
         .padding(.vertical, 8)
         .padding(.horizontal, 10)
+        #endif
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .modifier(LumeRigaListaModifier(isSelected: false))
@@ -105,8 +114,6 @@ struct PairedScalesSection: View {
 
     private var history: some View {
         VStack(alignment: .leading, spacing: ClinicalChartMetrics.itemSpacing) {
-            Text("Storico somministrazioni")
-                .chartGroupHeading()
             if historyItems.isEmpty {
                 Text("Nessuna scala registrata per questo paziente.")
                     .chartMetadata()
@@ -149,7 +156,7 @@ struct PairedScalesSection: View {
         let palette = LumePalette.palette(for: colorScheme, isGuardia: isGuardia)
         let toneColor = LumePalette.tint(for: tone, using: palette)
         return Text(text)
-            .font(.caption2.weight(.semibold))
+            .lumeRole(.recordLabel, mac: .caption2.weight(.semibold))
             .foregroundStyle(toneColor)
             .monospacedDigit()
     }

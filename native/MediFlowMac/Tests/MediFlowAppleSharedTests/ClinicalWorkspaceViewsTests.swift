@@ -19,6 +19,25 @@ final class ClinicalWorkspaceViewsTests: XCTestCase {
         XCTAssertEqual(model.todayCount, 1)
     }
 
+    func testTheMobileAgendaReadsEveryOverdueCheckupBeyondOnePage() async {
+        let now = Date(timeIntervalSince1970: 1_750_000_000)
+        func checkup(_ id: String, days: Double, status: String = "pending") -> HomeBaseCheckupSummary {
+            HomeBaseCheckupSummary(id: id, patientId: "p1", date: now.addingTimeInterval(days * 86_400), title: "Controllo \(id)", notes: nil, status: status,
+                source: nil, version: 1, createdAt: nil, updatedAt: nil, deletedAt: nil, deletionReason: nil)
+        }
+        let late = (0..<620).map { checkup("late-\($0)", days: Double(-620 + $0)) }
+        let source = S6MockDataSource(details: details(detail(id: "p1")),
+            scopedCheckups: late + [checkup("closed", days: -3, status: "completed"), checkup("today", days: 0), checkup("next", days: 2)])
+        let phone = AgendaWorkspaceModel(connectionProvider: { self.connection(source) }, now: { now }, includesOverdue: true)
+        await phone.load()
+        XCTAssertEqual(phone.rows.map(\.id), late.map(\.id) + ["today", "next"])
+        XCTAssertEqual(phone.rows.last?.title, "Controllo next")
+        XCTAssertTrue(phone.rows.allSatisfy { $0.patientName.hasPrefix("Zcase Xone") })
+        let mac = AgendaWorkspaceModel(connectionProvider: { self.connection(source) }, now: { now })
+        await mac.load()
+        XCTAssertEqual(mac.rows.map(\.id), ["today", "next"])
+    }
+
     func testDiaryDecryptsClinicalFieldsWithTestMasterKey() async {
         let encryptedTitle = CryptoService.encryptField(CryptoService.jsonEncode("Visita domiciliare")!, masterKey: key)!
         let encryptedContent = CryptoService.encryptField(CryptoService.jsonEncode("Quadro stabile")!, masterKey: key)!

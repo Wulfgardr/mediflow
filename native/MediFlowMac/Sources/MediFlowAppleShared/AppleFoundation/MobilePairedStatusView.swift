@@ -66,26 +66,35 @@ struct MobilePairedStatusView: View {
     var body: some View {
         HStack(alignment: showsCompactSetup ? .center : .top, spacing: 12) {
             if showsCompactSetup {
-                statusSymbol.accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(presentation.title)
-                        .font(.subheadline)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier(showsWorkspaceFeedback ? "mobile-connection-state-title" : "workspace-status-message")
-                    if [.offline, .error, .outdated, .stale, .sessionExpired].contains(presentation.phase) {
-                        Text(presentation.detail).font(.footnote).foregroundStyle(mutedColor)
+                let isLarge = dynamicTypeSize.isAccessibilitySize
+                let layout = isLarge
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                    : AnyLayout(HStackLayout(spacing: 12))
+                layout {
+                    if !isLarge { statusSymbol.accessibilityHidden(true) }
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(presentation.title)
+                            .lumeRole(.recordData)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier(showsWorkspaceFeedback ? "mobile-connection-state-title" : "workspace-status-message")
+                        if showsCompactDetail {
+                            Text(presentation.detail).lumeRole(.recordMeta).foregroundStyle(mutedColor)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
-                }
-                .layoutPriority(1)
-                Spacer(minLength: 4)
-                if let title = presentation.actionTitle {
-                    Button(action: onPrimaryAction) {
-                        Text(title)
-                            .foregroundStyle(PlatformColors.freshInk)
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
+                    .layoutPriority(1)
+                    if !isLarge { Spacer(minLength: 4) }
+                    if let title = presentation.actionTitle {
+                        Button(action: onPrimaryAction) {
+                            Text(title)
+                                .lumeRole(.recordRow)
+                                .fixedSize()
+                                .foregroundStyle(PlatformColors.freshInk)
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                 }
             } else if dynamicTypeSize.isAccessibilitySize {
                 // The outer element retains the complete status and detail for
@@ -100,11 +109,11 @@ struct MobilePairedStatusView: View {
                     .accessibilityHidden(true) // Complete state is announced by the container.
                 VStack(alignment: .leading, spacing: 4) {
                     Text(presentation.title)
-                        .font(.headline)
+                        .lumeRole(.recordIsland)
                         .lineLimit(isShortViewport ? 1 : nil)
                     if !isShortViewport {
                         Text(presentation.detail)
-                            .font(.subheadline)
+                            .lumeRole(.recordData)
                             .foregroundStyle(mutedColor)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -122,6 +131,14 @@ struct MobilePairedStatusView: View {
         .accessibilityIdentifier("mobile-paired-status")
     }
 
+    private var showsCompactDetail: Bool {
+        switch presentation.phase {
+        case .error: true
+        case .offline, .outdated, .stale, .sessionExpired: !dynamicTypeSize.isAccessibilitySize
+        case .loading, .online, .cached, .notLoaded: false
+        }
+    }
+
     @ViewBuilder
     private var statusSymbol: some View {
         if presentation.phase == .loading {
@@ -129,7 +146,7 @@ struct MobilePairedStatusView: View {
                 .frame(width: 28, height: 28)
         } else {
             Image(systemName: presentation.symbolName)
-                .font(.title3.weight(.semibold))
+                .lumeRole(.recordZone)
                 .foregroundStyle(tint)
                 .frame(width: 28, height: 28)
         }
@@ -152,7 +169,7 @@ struct MobilePairedStatusView: View {
                     Image(systemName: actionTitle == "Configura" || actionTitle == "Accedi"
                         ? "slider.horizontal.3"
                         : "arrow.clockwise")
-                        .font(.system(size: 20, weight: .semibold))
+                        .lumeRole(.recordZone)
                 } else {
                     Text(actionTitle)
                         .fixedSize()
@@ -176,9 +193,7 @@ struct MobilePairedStatusView: View {
     }
 
     private var mutedColor: Color {
-        colorScheme == .dark
-            ? LumePalette.guardia.inkMuted
-            : LumePalette.giorno.inkMuted
+        LumePalette.palette(for: colorScheme, isGuardia: false).inkMuted
     }
 }
 

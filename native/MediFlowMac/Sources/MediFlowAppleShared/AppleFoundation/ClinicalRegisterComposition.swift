@@ -11,7 +11,7 @@ struct ClinicalCreationDisclosure<Content: View>: View {
             content.padding(.vertical, 12)
         } label: {
             Label(title, systemImage: "plus")
-                .font(.body.weight(.medium))
+                .lumeRole(.recordRow, mac: .body.weight(.medium))
                 #if os(macOS)
                 .frame(minHeight: 32, alignment: .leading)
                 #else
@@ -47,10 +47,76 @@ struct ClinicalFormColumns<Leading: View, Trailing: View>: View {
     }
 }
 
+#if os(iOS)
+private struct ClinicalRowLabelStyle: LabelStyle {
+    @ScaledMetric(relativeTo: .body) private var iconWidth = 26
+
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            configuration.icon.frame(width: iconWidth)
+            configuration.title.frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+private struct ClinicalListMargins: ViewModifier {
+    func body(content: Content) -> some View {
+        GeometryReader { container in
+            content
+                .contentMargins(.leading, 16 + container.safeAreaInsets.leading, for: .scrollContent)
+                .contentMargins(.trailing, 16 + container.safeAreaInsets.trailing, for: .scrollContent)
+        }
+    }
+}
+#endif
+
 extension View {
-    func clinicalRegisterList() -> some View {
-        listStyle(.plain)
+    func clinicalListMargins() -> some View {
+        #if os(iOS)
+        modifier(ClinicalListMargins())
+        #else
+        self
+        #endif
+    }
+
+    func clinicalRowLabel() -> some View {
+        #if os(iOS)
+        labelStyle(ClinicalRowLabelStyle())
+        #else
+        self
+        #endif
+    }
+}
+
+struct ClinicalRegisterList<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        #if os(iOS)
+        List { Group { content }.listRowBackground(PlatformColors.cardBackground) }
+            .listStyle(.insetGrouped)
+            .clinicalListMargins()
+            .scrollContentBackground(.hidden)
+            .background(PlatformColors.groupedBackground)
+        #else
+        List { content }
+            .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .background(PlatformColors.chartCardSurface)
+        #endif
+    }
+}
+
+struct ClinicalRegisterForm<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        #if os(iOS)
+        Form { Group { content }.listRowBackground(PlatformColors.cardBackground) }
+            .scrollContentBackground(.hidden)
+            .background(PlatformColors.groupedBackground)
+        #else
+        Form { content }
+        #endif
     }
 }

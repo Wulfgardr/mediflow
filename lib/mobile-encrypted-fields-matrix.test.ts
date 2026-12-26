@@ -195,7 +195,7 @@ function editGaps(): string[] {
     }
     if (structs(/^HomeBaseAttachment\w*(Update|Patch)Payload$/).length > 0) gaps.push('allegati: esiste un payload di modifica non coperto dalla matrice');
     for (const { path, text } of sources.filter(({ path }) => PAYLOAD_BUILDERS.has(path))) {
-        for (const idiom of ['userInterfaceIdiom', 'horizontalSizeClass', 'verticalSizeClass', 'MobilePatientSpread']) {
+        for (const idiom of ['userInterfaceIdiom', 'horizontalSizeClass', 'verticalSizeClass']) {
             if (text.includes(idiom)) gaps.push(`${path} distingue l'idioma: ${idiom}`);
         }
     }

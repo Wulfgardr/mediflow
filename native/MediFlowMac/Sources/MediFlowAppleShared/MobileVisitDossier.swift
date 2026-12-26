@@ -31,11 +31,17 @@ struct MobileVisitSection: Codable, Equatable, Identifiable, Sendable {
     let rows: [Row]
     var receivedCount: Int? = nil
 
+    static let names = ["allergies": "allergie", "therapies": "terapie", "profile": "diagnosi e note", "diary": "diario",
+                        "observations": "valori", "checkups": "controlli"]
+    static let optional: Set<String> = ["observations", "checkups"]
+
     var limitation: String? {
         guard (receivedCount ?? rows.count) >= 100 else { return nil }
         switch id {
         case "therapies": return "Possono mancare altre terapie, anche in corso"
         case "diary": return "Possono mancare voci più vecchie"
+        case "observations": return "Possono mancare valori più vecchi"
+        case "checkups": return "Possono mancare controlli più vecchi"
         default: return nil
         }
     }
@@ -45,10 +51,35 @@ struct MobileVisitSection: Codable, Equatable, Identifiable, Sendable {
         let version: Int
         let text: String
         var therapyStatus: String? = nil
+        var date: Date? = nil
 
         var isPastTherapy: Bool {
             if let therapyStatus { return therapyStatus == "suspended" || therapyStatus == "completed" }
             return ["suspended", "completed", "Sospese", "Concluse", "Sospesa", "Conclusa"].contains { text.hasSuffix(" · " + $0) }
+        }
+
+        var therapyParts: (name: String, dosage: String?, status: String?) {
+            let parts = text.components(separatedBy: " · ")
+            guard parts.count > 1, let status = parts.last else { return (text, nil, nil) }
+            return (parts[0], parts.dropFirst().dropLast().joined(separator: " · ").trimmedOrNil, status == "In corso" ? nil : status)
+        }
+
+        var lines: [String] { text.components(separatedBy: "\n") }
+
+        var shown: String { [text, date.map(ClinicalDatePresentation.timestamp.string)].compactMap { $0 }.joined(separator: "\n") }
+
+        func due(at now: Date, calendar: Calendar = .current) -> (text: String, isLate: Bool)? {
+            guard let date else { return nil }
+            guard !calendar.isDate(date, inSameDayAs: now) else { return ("Entro oggi", false) }
+            let year = calendar.isDate(date, equalTo: now, toGranularity: .year) ? "" : " \(calendar.component(.year, from: date))"
+            let limit = "Entro il \(ClinicalDatePresentation.dayAndMonth.string(from: date))\(year)"
+            guard let late = AgendaPresentation.overdueText(date, now: now, calendar: calendar) else { return (limit, false) }
+            return ("\(limit), \(late)", true)
+        }
+
+        var titled: (title: String, body: String?) {
+            let parts = text.split(separator: "\n", maxSplits: 1).map(String.init)
+            return (parts.first ?? "", parts.count > 1 ? parts[1] : nil)
         }
     }
 }
@@ -61,11 +92,34 @@ struct MobileVisitDossier: Codable, Equatable, Identifiable, Sendable {
     let expiresAt: Date
     let sections: [MobileVisitSection]
     let omissions: [String]
+    var person: MobileVisitPerson? = nil
 
-    var allergies: MobileVisitSection? { sections.first { $0.id == "allergies" } }
+    var allergies: MobileVisitSection? { section("allergies") }
 
-    func hasSameSources(as other: Self) -> Bool {
-        revisions == other.revisions && allergies?.rows == other.allergies?.rows
+    func section(_ id: String) -> MobileVisitSection? { sections.first { $0.id == id } }
+
+    var omissionText: String? {
+        omissions.isEmpty ? nil : "Esclusi dalla copia: \(omissions.map(\.localizedLowercase).joined(separator: ", "))."
+    }
+
+    func hasSameSources(as other: Self) -> Bool { changedSections(since: other).isEmpty }
+
+    func changedSections(since other: Self) -> [String] {
+        let ids = sections.map(\.id) + other.sections.map(\.id).filter { id in !sections.contains { $0.id == id } }
+        return ids.filter { id in
+            let isOptional = MobileVisitSection.optional.contains(id)
+            if isOptional, section(id) == nil || other.section(id) == nil { return false }
+            return revisions[id] != other.revisions[id] || (isOptional || id == "allergies") && section(id)?.rows != other.section(id)?.rows
+        }
+    }
+
+    func changeText(since other: Self) -> String? {
+        let changed = changedSections(since: other)
+        guard !changed.isEmpty else { return nil }
+        let names = changed.filter { id in
+            section(id)?.rows.map(\.shown) != other.section(id)?.rows.map(\.shown)
+        }.compactMap { MobileVisitSection.names[$0] }
+        return names.isEmpty ? "Sul Mac la scheda è stata aggiornata." : "Sul Mac è cambiato: \(names.joined(separator: ", "))."
     }
 
     var revisions: [String: [String: Int]] {
@@ -93,6 +147,9 @@ struct MobileVisitNote: Codable, Equatable, Sendable {
     var updatedAt: Date
     var patientLabel: String? = nil
     var visitDate: Date? = nil
+    var doubts: [String]? = nil
+
+    var openDoubts: [String] { doubts?.filter(text.contains) ?? [] }
 
     var preview: String {
         var line = ""
@@ -115,10 +172,17 @@ enum MobileVisitNoteStatus: Equatable, Sendable {
     var title: String {
         switch self {
         case .awaitingReceipt: return "Invio da verificare"
-        case .registered: return "Registrato"
-        case .editedAfterRegistration: return "Modificato dopo la registrazione"
-        case .notRegistered: return "Non registrato"
+        case .registered: return "Registrata"
+        case .editedAfterRegistration: return "Modificata dopo la registrazione"
+        case .notRegistered: return "Appunto non registrato"
         case .empty: return "Nessun appunto"
+        }
+    }
+
+    var needsDecision: Bool {
+        switch self {
+        case .awaitingReceipt, .editedAfterRegistration, .notRegistered: true
+        case .registered, .empty: false
         }
     }
 }
@@ -143,7 +207,7 @@ struct MobileVisitRecord: Codable, Equatable, Identifiable, Sendable {
 }
 
 enum MobileVisitError: Error, LocalizedError, Equatable {
-    case missingVisitDate, futureVisitDate, unsavedVisit, missingAmbulatory
+    case missingVisitDate, futureVisitDate, openDoubts, unsavedVisit, missingAmbulatory
     case preparingVisit, archiveUnavailable, missingKey
     case denied, invalidContext, expired, corrupt, storage, locked, changed, occupied, tooLarge, pendingRegistration, alreadyRegistered
 
@@ -152,6 +216,7 @@ enum MobileVisitError: Error, LocalizedError, Equatable {
         case .unsavedVisit: return "C’è un appunto non registrato per questa persona. Riaprilo e rivedilo prima di preparare un’altra visita."
         case .missingAmbulatory: return "Scegli prima l’ambulatorio nell’elenco dei pazienti."
         case .missingVisitDate: return "Conferma o correggi la data della visita."
+        case .openDoubts: return "Nell’appunto ci sono parole o numeri da controllare."
         case .futureVisitDate: return "La data della visita non può essere futura."
         case .preparingVisit: return "Visita in preparazione. Riprova quando è pronta."
         case .archiveUnavailable: return "Archivio delle visite non disponibile. Riprova più tardi."
@@ -204,6 +269,11 @@ struct MobileVisitRetainedNote: Identifiable, Equatable {
     let visitDate: Date?
     let dossierExpired: Bool
     let registrations: [MobileVisitRegistration]
+    let acquiredAt: Date
+    let expiresAt: Date
+    let person: MobileVisitPerson?
+    let allergies: MobileVisitAllergies
+    let doubts: [String]
 
     var submitted: Bool { registrations.contains { $0.noteRevision == revision && ($0.payload != nil || $0.phase == .registered) } }
     var legacySubmission: Bool { submitted && visitDate == nil }

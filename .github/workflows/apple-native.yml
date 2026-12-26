@@ -335,14 +335,14 @@ jobs:
           only_testing=()
           if [[ "${{ matrix.idiom }}" == "iPad" ]]; then
             only_testing=(
-              -only-testing:MediFlowMobileAppUITests/MediFlowMobileAppUITests/testProjectSidebarPreservesPatientWorkspaceWidthOnIPad
+              -only-testing:MediFlowMobileAppUITests/MediFlowMobileAppUITests/testTabsPreservePatientWorkspaceAndDraftOnIPad
               -only-testing:MediFlowMobileAppUITests/MediFlowMobileAppUITests/testAccessibilityDynamicTypeUsesSinglePatientColumnOnIPad
               -only-testing:MediFlowMobileAppUITests/MediFlowMobileAppUITests/testIPadListColumnFollowsTheContainerAcrossRotation
               -only-testing:MediFlowMobileAppUITests/MediFlowMobileAppUITests/testScaleDraftKeepsOriginalPatientWhenSelectionChanges
               -only-testing:MediFlowMobileAppUITests/MediFlowMobileAppUITests/testScaleRequiresSelectedPatientAndCanCancel
               -only-testing:MediFlowMobileAppUITests/MediFlowMobileAppUITests/testScaleFormSubmitsAndAppearsInDiary
               -only-testing:MediFlowMobileAppUITests/MediFlowMobileAppUITests/testIPadKeepsTheOpenChartAcrossRotation
-              -only-testing:MediFlowMobileAppUITests/MediFlowMobileAppUITests/testEveryIPadSidebarEntryOpensAReadableSurface
+              -only-testing:MediFlowMobileAppUITests/MediFlowMobileAppUITests/testEveryIPadTabOpensAReadableSurface
             )
           fi
           xcodebuild test \

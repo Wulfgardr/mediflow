@@ -8,24 +8,24 @@ struct PairedPatientDeleteSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            ClinicalRegisterForm {
                 Section {
                     Text(patientName)
-                        .font(.subheadline.weight(.semibold))
+                        .lumeRole(.recordRow, mac: .subheadline.weight(.semibold))
                     TextField("Motivazione (facoltativa)", text: $reason, axis: .vertical)
                         .lineLimit(2...4)
                         .accessibilityIdentifier("patient-delete-reason-field")
                     if let validationMessage {
                         Text(validationMessage)
-                            .font(.caption)
+                            .lumeRole(.recordMeta, mac: .caption)
                             .foregroundStyle(LumePalette.critical)
                             .accessibilityIdentifier("patient-delete-validation-message")
                     }
                 }
                 Section {
                     Text("Il paziente verrà spostato nel Cestino e potrà essere ripristinato.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .lumeRole(.recordMeta, mac: .caption)
+                        .foregroundStyle(.recordSecondary)
                 }
             }
             .navigationTitle("Elimina paziente")

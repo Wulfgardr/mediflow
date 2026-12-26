@@ -19,8 +19,16 @@ final class MobileVisitSyntheticRuntime: MobileVisitUnlocking {
     let source: HomeBasePatientsClient
     let configuration = HomeBaseConnectionConfiguration(serverURLString: "https://127.0.0.1:49293", tlsPin: String(repeating: "a", count: 64))
     let credentials: HomeBasePairedCredentials
-    let patient = HomeBasePatientSummary(id: "visit-synthetic-patient", firstName: "Paziente", lastName: "Sintetico",
-        birthDate: nil, taxCode: "SYNTHETIC", isAdi: false, isArchived: false, version: 1, updatedAt: nil)
+    let patient = MobileVisitSyntheticRuntime.summary("visit-synthetic-patient", born: hasPeople ? "1947-03-14T00:00:00Z" : nil)
+    var patients: [HomeBasePatientSummary] {
+        Self.hasPeople ? [patient, Self.summary("visit-synthetic-homonym", born: "1962-11-02T00:00:00Z")] : [patient]
+    }
+    nonisolated static var hasPeople: Bool { ProcessInfo.processInfo.environment["MEDIFLOW_APPLE_UITEST_VISIT_PEOPLE"] == "1" }
+
+    private static func summary(_ id: String, born: String?) -> HomeBasePatientSummary {
+        HomeBasePatientSummary(id: id, firstName: "Paziente", lastName: "Sintetico", birthDate: born.flatMap(HomeBaseDateCoding.parseISO8601),
+                               taxCode: "SYNTHETIC", isAdi: false, isArchived: false, version: 1, updatedAt: nil)
+    }
 
     private init(run: String) {
         credentials = HomeBasePairedCredentials(clientId: "synthetic-device", clientToken: SHA256.hash(data: Data(run.utf8)).map { String(format: "%02x", $0) }.joined())
@@ -40,7 +48,7 @@ final class MobileVisitSyntheticRuntime: MobileVisitUnlocking {
         session.urlCache = nil
         session.protocolClasses = [MobileVisitSyntheticProtocol.self]
         source = HomeBasePatientsClient(configuration: configuration, session: URLSession(configuration: session))
-        if ProcessInfo.processInfo.environment["MEDIFLOW_APPLE_UITEST_DIARY"] == "1" { try? seedVisit() }
+        try? seedVisit()
     }
 
     func unlock(createIfMissing: Bool) async throws -> SymmetricKey {
@@ -50,20 +58,21 @@ final class MobileVisitSyntheticRuntime: MobileVisitUnlocking {
         if ProcessInfo.processInfo.environment["MEDIFLOW_APPLE_UITEST_MISSING_VISIT_KEY"] == "1" {
             throw MobileVisitError.missingKey
         }
-        try seedVisit()
         return Self.key
     }
 
     private func seedVisit() throws {
         if let mode = ProcessInfo.processInfo.environment["MEDIFLOW_APPLE_UITEST_SAVED_RECEIPT"], !store.exists {
-            let date = Date().addingTimeInterval(-900)
+            if mode == "day" { return try store.write(syntheticDay(), key: Self.key) }
+            let date = max(Date().addingTimeInterval(-900), Calendar.current.startOfDay(for: Date()))
             let context = MobileVisitContext(serverURL: configuration.serverURLString, tlsPin: configuration.tlsPin,
                 pairedClientID: credentials.clientId, pairedTokenDigest: Data(SHA256.hash(data: Data(credentials.clientToken.utf8))),
                 archiveGeneration: "synthetic", operatorID: "synthetic-operator", scopeID: "AMB-1", patientID: patient.id)
             let copy = MobileVisitDossier(id: UUID(), context: context, patientName: "Sintetico Paziente", acquiredAt: date,
                 expiresAt: date.addingTimeInterval(86400), sections: [], omissions: [])
-            let note = MobileVisitNote(id: UUID(), context: context, text: "Appunto sintetico", revision: mode == "edited" ? 2 : 1,
-                updatedAt: date, patientLabel: copy.patientName, visitDate: mode == "legacy" ? nil : date)
+            let note = MobileVisitNote(id: UUID(), context: context, text: mode == "doubts" ? "Peso 61,9 kg, pressione 130 su 75" : "Appunto sintetico",
+                revision: mode == "edited" ? 2 : 1, updatedAt: date, patientLabel: copy.patientName,
+                visitDate: mode == "legacy" ? nil : date, doubts: mode == "doubts" ? ["61,9 kg"] : nil)
             guard let sealedContent = CryptoService.encryptField("Sintetico", masterKey: Self.key) else { throw MobileVisitError.storage }
             let payload = HomeBaseEntryCreatePayload(id: UUID().uuidString, type: "note", date: date, content: sealedContent)
             let receipt = MobileVisitRegistration(entryID: payload.id, noteRevision: 1, phase: .registered,
@@ -71,7 +80,7 @@ final class MobileVisitSyntheticRuntime: MobileVisitUnlocking {
             let previous = MobileVisitRegistration(entryID: UUID().uuidString, noteRevision: 0, phase: .registered,
                 acknowledgedVersion: 1, confirmedAt: date.addingTimeInterval(-60))
             var records = [MobileVisitRecord(dossier: copy, note: note, preparationLoginDigest: Data(repeating: 1, count: 32),
-                lastOpenedAt: date, registrations: mode == "legacy" ? [previous, receipt] : [receipt])]
+                lastOpenedAt: date, registrations: mode == "legacy" ? [previous, receipt] : mode == "doubts" ? [] : [receipt])]
             if mode == "two" {
                 let next = MobileVisitDossier(id: UUID(), context: context, patientName: copy.patientName,
                     acquiredAt: date, expiresAt: copy.expiresAt, sections: [], omissions: [])
@@ -84,6 +93,71 @@ final class MobileVisitSyntheticRuntime: MobileVisitUnlocking {
         }
     }
     func invalidate() {}
+
+    private func syntheticDay() -> [MobileVisitRecord] {
+        let now = Date()
+        func born(_ year: Int, _ month: Int, _ day: Int) -> Date? {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
+            return calendar.date(from: DateComponents(year: year, month: month, day: day))
+        }
+        func day(_ offset: Double) -> Date { now.addingTimeInterval(offset * 86400) }
+        func record(_ id: String, _ name: String, _ person: MobileVisitPerson, copied hours: Double, allergies: String,
+                    text: String = "", written minutes: Double = 0, registered: Bool = false, doubts: [String]? = nil) -> MobileVisitRecord {
+            let context = MobileVisitContext(serverURL: configuration.serverURLString, tlsPin: configuration.tlsPin,
+                pairedClientID: credentials.clientId, pairedTokenDigest: Data(SHA256.hash(data: Data(credentials.clientToken.utf8))),
+                archiveGeneration: "synthetic", operatorID: "synthetic-operator", scopeID: "AMB-1", patientID: id)
+            let acquired = now.addingTimeInterval(-hours * 3600)
+            let written = now.addingTimeInterval(-minutes * 60)
+            let therapies = [("Apixaban 5 mg", "1 compressa alle 8 e 1 alle 20", "In corso"), ("Bisoprololo 2,5 mg", "1 compressa al mattino", "In corso"),
+                             ("Furosemide 25 mg", "1 compressa alle 8. Una seconda alle 14 se il peso sale di 2 kg in tre giorni", "In corso"),
+                             ("Ramipril 2,5 mg", "1 compressa alla sera", "In corso"), ("Spironolattone 25 mg", "Mezza compressa al mattino", "Sospesa")]
+            let diary = [(16.0, "Visita domiciliare", "Riferisce meno affanno, dorme con due cuscini. Gambe meno gonfie, resta un segno leggero alle caviglie. Peso 62,4 kg."),
+                         (30.0, "Visita domiciliare", "Affanno da tre giorni anche passando dal letto alla poltrona. Peso 63,8 kg."), (55.0, "Telefonata", "Consegnati gli esami del sangue.")]
+            let copy = MobileVisitDossier(id: UUID(), context: context, patientName: name, acquiredAt: acquired, expiresAt: acquired.addingTimeInterval(86400),
+                sections: [
+                    .init(id: "allergies", source: "patient.allergies", rows: [.init(id: id, version: 1, text: allergies)]),
+                    .init(id: "therapies", source: "therapies", rows: therapies.enumerated().map { index, item in
+                        .init(id: "therapy-\(index)", version: 1, text: "\(item.0) · \(item.1) · \(item.2)", therapyStatus: item.2 == "In corso" ? "active" : "suspended")
+                    }),
+                    .init(id: "profile", source: "patient", rows: [.init(id: id, version: 1, text: "Scompenso cardiaco cronico\nFibrillazione atriale permanente\nLesione da pressione al tallone destro")]),
+                    .init(id: "diary", source: "entries", rows: diary.enumerated().map { index, item in
+                        .init(id: "entry-\(index)", version: 1,
+                              text: "\(ClinicalDatePresentation.timestamp.string(from: now.addingTimeInterval(-item.0 * 86400))) · \(item.1)\n<p>\(item.2)</p>")
+                    }),
+                    .init(id: "observations", source: "observations", rows: [
+                        .init(id: "weight", version: 1, text: "Peso\n62.4 kg\nPrima 63.8 kg, \(ClinicalDatePresentation.recordDay.string(from: day(-30)))", date: day(-16)),
+                        .init(id: "pressure", version: 1, text: "Pressione sistolica\n135 mmHg", date: day(-16)),
+                        .init(id: "potassium", version: 1, text: "Potassio\n4.6 mmol/L", date: day(-58)),
+                    ]),
+                    .init(id: "checkups", source: "checkups", rows: [
+                        .init(id: "blood", version: 1, text: "Creatinina e potassio", date: day(-4)),
+                        .init(id: "heel", version: 1, text: "Medicazione al tallone\nPortare la garza grassa", date: day(3)),
+                    ]),
+                ], omissions: ["Documenti e allegati", "Prescrizioni"], person: person)
+            let entry = UUID().uuidString
+            let note = MobileVisitNote(id: UUID(), context: context, text: text, revision: text.isEmpty ? 0 : 1, updatedAt: written,
+                patientLabel: name, visitDate: text.isEmpty ? nil : Date(timeIntervalSince1970: floor(written.timeIntervalSince1970)), doubts: doubts)
+            return MobileVisitRecord(dossier: copy, note: note, preparationLoginDigest: Data(repeating: 1, count: 32), lastOpenedAt: acquired,
+                registrations: registered ? [.init(entryID: entry, noteRevision: 1, phase: .registered, acknowledgedVersion: 1, confirmedAt: written.addingTimeInterval(600))] : nil)
+        }
+        let home = MobileVisitPerson(birthDate: born(1947, 3, 14), address: "Via Test Demo 018", phone: "00 0000 0199", caregiver: "Xset Zsample, figlio, 300 000 0102")
+        let environment = ProcessInfo.processInfo.environment
+        let known = environment["MEDIFLOW_APPLE_UITEST_VISIT_ALLERGIES"] ?? "Penicillina · Orticaria · Grave\nMezzo di contrasto iodato"
+        let age = environment["MEDIFLOW_APPLE_UITEST_VISIT_EXPIRES"].flatMap(Double.init).map { 24 - $0 / 3600 }
+        return [
+            record("synthetic-1", "Casoqap Xinput", .init(birthDate: born(1951, 6, 2)), copied: 3, allergies: MobileVisitAllergies.noneText,
+                   text: "Pressione 128 su 74. Prosegue come prima.", written: 95, registered: true),
+            record("synthetic-2", "Zrecord Zexampleb Xlog", .init(birthDate: born(1938, 9, 20)), copied: 3, allergies: MobileVisitAllergies.noneText,
+                   text: "Respira meglio, dorme con un cuscino solo.\nPressione 130 su 75, saturazione 95 per cento in aria ambiente, peso 61,9 kg.\nMedicazione al tallone rinnovata, bordi puliti, nessun segno di infezione.\nPrelievo per creatinina e potassio giovedì, la rivedo fra due settimane.",
+                   written: 40, doubts: ["61,9 kg"]),
+            record("synthetic-3", "Zcase Xdema", home, copied: age ?? 2.5, allergies: known),
+            record("synthetic-4", "Zcase Xdema", .init(birthDate: born(1962, 11, 2), address: "Via Test Demo 027"), copied: 2.4, allergies: "Lattice · Dermatite da contatto · Lieve"),
+            record("synthetic-5", "Case with a longer label Xdemo", .init(birthDate: born(1934, 1, 8)), copied: 24.2, allergies: known),
+            record("synthetic-6", "Casoy Xbicoy", .init(birthDatePrecision: "estimated", birthYear: 1951), copied: 60, allergies: known,
+                   text: "Medicazione rinnovata.", written: 3000),
+        ]
+    }
 }
 
 private final class MobileVisitSyntheticProtocol: URLProtocol {
@@ -97,6 +171,8 @@ private final class MobileVisitSyntheticProtocol: URLProtocol {
     static func silence() { lock.withLock { silent = true } }
 
     override func startLoading() {
+        if let delay = ProcessInfo.processInfo.environment["MEDIFLOW_APPLE_UITEST_VISIT_DELAY"].flatMap(Double.init),
+           request.value(forHTTPHeaderField: "Cache-Control") == "no-store" { Thread.sleep(forTimeInterval: delay) }
         if Self.lock.withLock({ Self.silent }), ProcessInfo.processInfo.environment["MEDIFLOW_APPLE_UITEST_REVOKE"] != "1" {
             NSLog("Synthetic Mac accepted without replying: %@", request.url?.path ?? "")
             return
@@ -163,16 +239,40 @@ private final class MobileVisitSyntheticProtocol: URLProtocol {
         }
         if path.hasSuffix("/capabilities") {
             return (200, ["nodeId": "synthetic-node", "operatingMode": "network-home-base", "protocolVersion": "1", "capabilities":
-                ["network.replica.readonly-patients", "network.replica.write-clinical-diary"].map {
+                (["network.replica.readonly-patients", "network.replica.write-clinical-diary"]
+                    + (MobileVisitSyntheticRuntime.hasPeople ? ["network.replica.readonly-observations", "network.replica.readonly-checkups"] : [])).map {
                     ["key": $0, "status": "available", "requiresPairing": true, "description": "Fixture sintetica"] as [String: Any]
                 }] as [String: Any], nil)
         }
         if path.hasSuffix("/ambulatories") { return (200, [["id": "AMB-1", "name": "Ambulatorio sintetico", "version": 1]], nil) }
         if path.hasSuffix("/revision") { return (200, ["revision": "synthetic", "sourceFingerprint": "synthetic", "fingerprint": "synthetic"], nil) }
-        let patient: [String: Any] = ["id": "visit-synthetic-patient", "firstName": "Paziente", "lastName": "Sintetico",
-            "allergies": Self.allergies as Any,
+        let hasPeople = MobileVisitSyntheticRuntime.hasPeople
+        var patient: [String: Any] = ["id": "visit-synthetic-patient", "firstName": "Paziente", "lastName": "Sintetico",
+            "allergies": Self.allergies,
             "taxCode": "SYNTHETIC", "version": 1, "ambulatoryId": "AMB-1", "notes": "Solo dati inventati"]
-        if path.hasSuffix("/patients") { return (200, [patient], nil) }
+        var homonym = patient
+        if hasPeople {
+            patient["birthDate"] = "1947-03-14T00:00:00.000Z"
+            patient["address"] = Self.sealed("Via Test Demo 018")
+            patient["phone"] = Self.sealed("00 0000 0199")
+            patient["caregiver"] = Self.sealed("Xset, figlio, 300 000 0102")
+            homonym["id"] = "visit-synthetic-homonym"
+            homonym["birthDate"] = "1962-11-02T00:00:00.000Z"
+            homonym["allergies"] = nil
+        }
+        if environment["MEDIFLOW_APPLE_UITEST_TRASH_REFUSED"] == "1" {
+            if path.hasSuffix("/restore") {
+                return (409, ["code": "PATIENT_IDENTIFIER_DUPLICATE",
+                    "error": "La scheda di Paziente Sintetico ha già questo identificativo. Aprila per verificare a chi appartiene."], nil)
+            }
+            if path.hasSuffix("/patients"), request.url!.query?.contains("includeDeleted=true") == true {
+                homonym["id"] = "visit-synthetic-deleted"
+                homonym["deletedAt"] = "2026-11-02T09:00:00.000Z"
+                return (200, [patient, homonym], nil)
+            }
+        }
+        if path.hasSuffix("/patients") { return (200, hasPeople ? [patient, homonym] : [patient], nil) }
+        if hasPeople, path.hasSuffix("/patients/visit-synthetic-homonym") { return (200, homonym, nil) }
         if path.hasSuffix("/patients/visit-synthetic-patient") {
             Self.detailReads += 1
             if ProcessInfo.processInfo.environment["MEDIFLOW_APPLE_UITEST_SCALE_401"] == "1",
@@ -211,10 +311,19 @@ private final class MobileVisitSyntheticProtocol: URLProtocol {
                 return (200, rows, nil)
             }
         }
+        if hasPeople, path.hasSuffix("/visit-synthetic-patient/observations") {
+            return (200, [["id": "observation-1", "patientId": "visit-synthetic-patient", "codeSystem": "http://loinc.org", "code": "29463-7", "display": "Peso",
+                           "unitSystem": "http://unitsofmeasure.org", "unitCode": "kg", "value": "62.4",
+                           "observedAt": "2026-10-08T09:00:00.000Z", "version": 1] as [String: Any]], nil)
+        }
+        if hasPeople, path.hasSuffix("/visit-synthetic-patient/checkups") {
+            return (200, [["id": "checkup-1", "patientId": "visit-synthetic-patient", "title": "Creatinina e potassio",
+                           "date": "2026-10-18T09:00:00.000Z", "status": "pending", "notes": Self.sealed("A digiuno"), "version": 1] as [String: Any]], nil)
+        }
         var entries = try loadHost()
         if path.hasSuffix("/entries"), request.httpMethod == "POST" {
             guard var entry = try JSONSerialization.jsonObject(with: body) as? [String: Any], let id = entry["id"] as? String else { return (400, [:], nil) }
-            entry["patientId"] = "visit-synthetic-patient"
+            entry["patientId"] = path.contains("visit-synthetic-homonym") ? "visit-synthetic-homonym" : "visit-synthetic-patient"
             entry["version"] = 1
             if let existing = entries.first(where: { $0["id"] as? String == id }) {
                 guard NSDictionary(dictionary: existing).isEqual(to: entry) else { return (409, [:], nil) }
@@ -237,12 +346,13 @@ private final class MobileVisitSyntheticProtocol: URLProtocol {
             }
             return (200, entry, nil)
         }
-        if path.hasSuffix("/entries") { return (200, entries, nil) }
+        if path.hasSuffix("/entries") { return (200, entries.filter { path.contains("/\($0["patientId"] ?? "")/") }, nil) }
         return (200, [], nil)
     }
 
-    private static let allergies = CryptoService.encryptField(
-        #"[{"substance":"Sostanza sintetica","reaction":"Orticaria","severity":"severe","attestation":{"status":"reported","by":"patient"}}]"#, masterKey: syntheticKey)
+    private static func sealed(_ text: String) -> Any { CryptoService.encryptField(text, masterKey: syntheticKey) ?? NSNull() }
+    private static let allergies = sealed(
+        #"[{"substance":"Sostanza sintetica","reaction":"Orticaria","severity":"severe","attestation":{"status":"reported","by":"patient"}}]"#)
     private static var syntheticKey: SymmetricKey { SymmetricKey(data: Data(repeating: 71, count: 32)) }
     private func loadHost() throws -> [[String: Any]] {
         guard let file = Self.hostFile, FileManager.default.fileExists(atPath: file.path) else { return [] }

@@ -150,11 +150,11 @@ private struct PrivacyShieldModifier: ViewModifier {
                 .ignoresSafeArea()
             VStack(spacing: 10) {
                 Image(systemName: "lock.shield")
-                    .font(.largeTitle)
-                    .foregroundStyle(.secondary)
+                    .lumeRole(.recordPerson, mac: .largeTitle)
+                    .foregroundStyle(.recordSecondary)
                 Text("Contenuto clinico protetto")
-                    .font(.headline)
-                    .foregroundStyle(.secondary)
+                    .lumeRole(.recordIsland, mac: .headline)
+                    .foregroundStyle(.recordSecondary)
             }
         }
         .accessibilityIdentifier("privacy-shield")
@@ -180,16 +180,10 @@ private struct PrivacyGateCover: View {
     let visits: (@MainActor () -> Void)?
 
     var body: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "lock.shield")
-                .font(.largeTitle)
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-            Text("Contenuto clinico protetto")
-                .font(.headline)
-            if active { controls }
+        ViewThatFits(in: .vertical) {
+            message
+            ScrollView { message }
         }
-        .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(PlatformColors.groupedBackground.ignoresSafeArea())
         .tint(PlatformColors.freshInk)
@@ -197,42 +191,80 @@ private struct PrivacyGateCover: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("privacy-shield-gate")
     }
+
+    private var message: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if active {
+                controls
+            } else {
+                Label("Contenuto clinico protetto", systemImage: "lock.shield")
+                    .lumeRole(.recordIsland)
+            }
+        }
+        .frame(maxWidth: 340, alignment: active ? .leading : .center)
+        .padding(20)
+    }
+
     @ViewBuilder private var controls: some View {
         switch gate {
         case .confirmProfile, .confirmDiaryLoss:
-            Text(gate == .confirmProfile
-                 ? "Le modifiche alla scheda non sono salvate. Se vai alle visite si perdono."
-                 : "La bozza del diario non è conservata. Se vai alle visite si perde.")
-                .multilineTextAlignment(.center)
-            Button("Resta qui", action: stay)
+            phrase(gate == .confirmProfile
+                   ? "Le modifiche alla scheda non sono salvate. Se vai alle visite si perdono."
+                   : "La bozza del diario non è conservata. Se vai alle visite si perde.")
+            Button(action: stay) { Text("Resta qui").frame(maxWidth: .infinity) }
                 .buttonStyle(LumePrimaryButtonStyle())
             if let visits {
-                Button("Vai alle visite", role: .destructive, action: visits)
-                    .buttonStyle(.bordered)
+                secondary("Vai alle visite", role: .destructive, action: visits)
             }
         case .preservingDiary, .openingVisits:
-            ProgressView("Apertura delle visite")
+            waiting("Apertura delle visite")
         case .awaitingMac, .failed, .unlockFailed:
             if gate == .awaitingMac {
-                ProgressView("Verifica con il Mac")
+                waiting("Verifica con il Mac")
             } else {
-                Text(PrivacyShield.failureMessage(gate: gate, hasDiaryDraft: hasDiaryDraft))
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                Button("Riprova", action: retry)
-                    .buttonStyle(LumePrimaryButtonStyle())
-                    .accessibilityIdentifier("privacy-shield-retry")
+                phrase(PrivacyShield.failureMessage(gate: gate, hasDiaryDraft: hasDiaryDraft))
             }
             if let visits {
-                Button("Vai alle visite senza rete", action: visits)
-                    .buttonStyle(LumePrimaryButtonStyle())
-                    .accessibilityIdentifier("privacy-shield-visits")
+                Button(action: visits) {
+                    Label("Vai alle visite senza rete", systemImage: "arrow.right")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(LumePrimaryButtonStyle())
+                .accessibilityIdentifier("privacy-shield-visits")
             }
-            Button("Blocca la sessione", action: lock)
-                .buttonStyle(.bordered)
+            if gate != .awaitingMac {
+                secondary("Riprova", action: retry)
+                    .accessibilityIdentifier("privacy-shield-retry")
+            }
+            Button(action: lock) {
+                Text("Blocca la sessione").frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(PlatformColors.freshInk)
                 .accessibilityIdentifier("privacy-shield-lock")
         case .open: EmptyView()
         }
+    }
+
+    private func phrase(_ text: String) -> some View {
+        Text(text)
+            .lumeRole(.recordPerson)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.bottom, 8)
+    }
+
+    private func waiting(_ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            phrase(text)
+            ProgressView()
+        }
+    }
+
+    private func secondary(_ title: String, role: ButtonRole? = nil, action: @escaping () -> Void) -> some View {
+        Button(role: role, action: action) {
+            Text(title).frame(maxWidth: .infinity)
+        }
+        .buttonStyle(LumeSecondaryButtonStyle())
     }
 }
 

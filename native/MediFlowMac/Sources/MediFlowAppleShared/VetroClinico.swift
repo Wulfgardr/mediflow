@@ -29,12 +29,19 @@ enum PlatformColors {
     static var strongSeparator: Color { adaptive { $0.strongRule } }
     static var ink: Color { adaptive { $0.inkPrimary } }
     static var secondaryInk: Color { adaptive { $0.inkMuted } }
+    #if os(iOS)
+    static var freshInk: Color { adaptive { LumePalette.recordColor(.accent, using: $0) } }
+    #else
     static var freshInk: Color { adaptive { $0.minerale } }
+    #endif
     static var pencil: Color { adaptive { $0.pencil } }
     static var writing: Color { adaptive { $0.writing } }
     static var selection: Color { adaptive { $0.selection } }
     static var hover: Color { adaptive { $0.hover } }
+    static var onFreshInk: Color { adaptive { $0.thresholdInk } }
+    static var draftRule: Color { adaptive { $0.draftRule } }
     static func signal(_ tone: LumeTone) -> Color { adaptive { LumePalette.tint(for: tone, using: $0) } }
+    static func signalField(_ tone: LumeTone) -> Color { adaptive { LumePalette.field(for: tone, using: $0) } }
 
 }
 
@@ -54,7 +61,7 @@ public struct StatusBadge: View {
         let palette = LumePalette.palette(for: colorScheme, isGuardia: isGuardia)
         let toneColor = LumePalette.tint(for: tone, using: palette)
         Text(text)
-            .font(.caption.weight(.semibold))
+            .lumeRole(.recordLabel, mac: .caption.weight(.semibold))
             .foregroundStyle(toneColor)
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
@@ -124,13 +131,13 @@ public struct InfoRow: View {
 
     private var labelText: some View {
         Text(label)
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            .lumeRole(.recordMeta, mac: .caption)
+            .foregroundStyle(.recordSecondary)
     }
 
     private var valueText: some View {
         Text(value)
-            .font(.callout)
+            .lumeRole(.recordText, mac: .callout)
             .modifier(InfoRowValueTypeface(value: value))
             .fixedSize(horizontal: false, vertical: true)
     }

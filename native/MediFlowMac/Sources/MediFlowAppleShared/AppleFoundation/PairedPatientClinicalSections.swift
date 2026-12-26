@@ -14,7 +14,7 @@ struct PairedPatientClinicalSections: View {
     @Environment(\.lumeGuardia) private var isGuardia
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: ClinicalChartMetrics.stackedSectionSpacing) {
             if showsMeasuresFirst { observationsSection }
             checkupsSection
             if !showsMeasuresFirst { observationsSection }
@@ -32,11 +32,16 @@ struct PairedPatientClinicalSections: View {
             ) {
                 Task { await model.loadSelectedPatientCheckups() }
             }
+            checkupsContent.chartSectionCard()
+        }
+    }
 
+    private var checkupsContent: some View {
+        VStack(alignment: .leading, spacing: 10) {
             if model.checkups.isEmpty {
                 Text("Nessun controllo caricato.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .lumeRole(.recordMeta, mac: .caption)
+                    .foregroundStyle(.recordSecondary)
             } else {
                 HStack {
                     Spacer(minLength: 8)
@@ -48,15 +53,15 @@ struct PairedPatientClinicalSections: View {
                         }
                     } label: {
                         Label(checkupStatusFilter.title, systemImage: "line.3.horizontal.decrease.circle")
-                            .font(.caption)
+                            .lumeRole(.recordData, mac: .caption)
                     }
                     .accessibilityIdentifier("checkup-status-filter")
                 }
                 let filteredCheckups = CheckupFiltering.apply(model.checkups, filter: checkupStatusFilter)
                 if filteredCheckups.isEmpty {
                     Text("Nessun controllo per questo filtro.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .lumeRole(.recordMeta, mac: .caption)
+                        .foregroundStyle(.recordSecondary)
                 } else {
                     ForEach(filteredCheckups, id: \.id) { checkup in
                         checkupRow(checkup)
@@ -82,8 +87,8 @@ struct PairedPatientClinicalSections: View {
                     onSubmit: { Task { await model.updateEditingCheckup() } }
                 )
                 Text("Disponibile solo online. Se la versione non coincide, ricarica i controlli prima di riprovare.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .lumeRole(.recordMeta, mac: .caption2)
+                    .foregroundStyle(.recordSecondary)
             }
 
             Divider()
@@ -116,11 +121,16 @@ struct PairedPatientClinicalSections: View {
             ) {
                 Task { await model.loadSelectedPatientObservations() }
             }
+            observationsContent.chartSectionCard()
+        }
+    }
 
+    private var observationsContent: some View {
+        VStack(alignment: .leading, spacing: 10) {
             if model.observations.isEmpty {
                 Text("Nessuna osservazione caricata.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .lumeRole(.recordMeta, mac: .caption)
+                    .foregroundStyle(.recordSecondary)
             } else {
                 let trends = ObservationTrendComputer.compute(model.observations)
                 ForEach(model.observations, id: \.id) { observation in
@@ -154,8 +164,8 @@ struct PairedPatientClinicalSections: View {
                     onSubmit: { Task { await model.updateEditingObservation() } }
                 )
                 Text("Disponibile solo online. Se la versione non coincide, ricarica le osservazioni prima di riprovare.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .lumeRole(.recordMeta, mac: .caption2)
+                    .foregroundStyle(.recordSecondary)
             }
 
             Divider()
@@ -205,25 +215,25 @@ struct PairedPatientClinicalSections: View {
                     .chartRowTitle()
                 Spacer(minLength: 8)
                 Text(PairedCheckupStatus(rawValue: checkup.status)?.title ?? checkup.status)
-                    .font(.caption.weight(.semibold))
+                    .lumeRole(.recordLabel, mac: .caption.weight(.semibold))
                     .foregroundStyle(checkupStatusColor(checkup))
             }
-            Text(PairedPatientsWorkspaceSupport.entryDateFormatter.string(from: checkup.date))
-                .font(.caption2)
+            Text(PairedPatientsWorkspaceSupport.recordDateFormatter.string(from: checkup.date))
+                .lumeRole(.recordMeta, mac: .caption2)
                 .registro()
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.recordSecondary)
             if checkup.lockedFields.contains(.notes) {
                 Label("Dato protetto", systemImage: "lock.fill")
-                    .font(.caption2).foregroundStyle(.secondary)
+                    .lumeRole(.recordMeta, mac: .caption2).foregroundStyle(.recordSecondary)
             } else if let notes = checkup.notes, !notes.isEmpty {
                 Text(notes)
-                    .font(.caption)
-                    .foregroundStyle(checkup.deletedAt == nil ? .primary : .secondary)
+                    .lumeRole(.recordMeta, mac: .caption)
+                    .foregroundStyle(checkup.deletedAt == nil ? AnyShapeStyle(.primary) : .recordSecondary)
                     .lineLimit(3)
             }
             if checkup.deletedAt != nil {
                 Text("Controllo annullato")
-                    .font(.caption2.weight(.semibold))
+                    .lumeRole(.recordLabel, mac: .caption2.weight(.semibold))
                     .foregroundStyle(toneColor(.attention))
             } else if model.canMutateCheckup(checkup) {
                 HStack(spacing: 8) {
@@ -232,7 +242,7 @@ struct PairedPatientClinicalSections: View {
                     } label: {
                         Label("Modifica", systemImage: "pencil")
                     }
-                    .font(.caption)
+                    .lumeRole(.recordData, mac: .caption)
                     .accessibilityIdentifier("homebase-edit-checkup-button-\(checkup.id)")
 
                     Button(role: .destructive) {
@@ -241,7 +251,7 @@ struct PairedPatientClinicalSections: View {
                     } label: {
                         Label("Annulla", systemImage: "xmark.circle")
                     }
-                    .font(.caption)
+                    .lumeRole(.recordData, mac: .caption)
                     .accessibilityIdentifier("homebase-delete-checkup-button-\(checkup.id)")
                 }
             }
@@ -259,7 +269,7 @@ struct PairedPatientClinicalSections: View {
     /// still show their raw URI: inventing a friendly name for a system we do not
     /// recognise would be worse than showing what is actually recorded.
     private func observationProvenance(_ observation: HomeBaseObservationSummary) -> String {
-        let date = PairedPatientsWorkspaceSupport.entryDateFormatter.string(from: observation.observedAt)
+        let date = PairedPatientsWorkspaceSupport.recordDateFormatter.string(from: observation.observedAt)
         let system = Self.codingSystemLabel(observation.codeSystem)
         let code = observation.code.trimmingCharacters(in: .whitespacesAndNewlines)
         let coding = [system, code].filter { !$0.isEmpty }.joined(separator: " ")
@@ -291,9 +301,9 @@ struct PairedPatientClinicalSections: View {
                         // beneath them.
                         .chartRowTitle()
                     Text(observationProvenance(observation))
-                        .font(.caption2)
+                        .lumeRole(.recordMeta, mac: .caption2)
                         .registro()
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.recordSecondary)
                 }
 
                 Spacer(minLength: 8)
@@ -306,7 +316,7 @@ struct PairedPatientClinicalSections: View {
                     Chart(series) { point in
                         LineMark(x: .value("Data", point.date), y: .value("Valore", point.value))
                             .interpolationMethod(.monotone)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.recordSecondary)
                     }
                     .chartXAxis(.hidden)
                     .chartYAxis(.hidden)
@@ -318,33 +328,33 @@ struct PairedPatientClinicalSections: View {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     if observation.deletedAt == nil, let glyph = Self.trendGlyph(trend) {
                         Image(systemName: glyph.symbol)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
+                            .lumeRole(.recordLabel, mac: .caption.weight(.semibold))
+                            .foregroundStyle(.recordSecondary)
                             .accessibilityIdentifier("observation-trend-\(observation.id)")
                             .accessibilityLabel(glyph.label)
                     }
                     Text(observation.value)
-                        .font(.title3.weight(.semibold))
+                        .lumeRole(.recordZone, mac: .title3.weight(.semibold))
                         .registro()
-                        .foregroundStyle(observation.deletedAt == nil ? Color.primary : Color.secondary)
+                        .foregroundStyle(observation.deletedAt == nil ? AnyShapeStyle(Color.primary) : .recordSecondary)
                     Text(ClinicalUnitDisplay.unit(observation.unitCode))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .lumeRole(.recordMeta, mac: .caption)
+                        .foregroundStyle(.recordSecondary)
                 }
                 .fixedSize(horizontal: true, vertical: false)
             }
             if observation.lockedFields.contains(.notes) {
                 Label("Dato protetto", systemImage: "lock.fill")
-                    .font(.caption2).foregroundStyle(.secondary)
+                    .lumeRole(.recordMeta, mac: .caption2).foregroundStyle(.recordSecondary)
             } else if let notes = observation.notes, !notes.isEmpty {
                 Text(notes)
-                    .font(.caption)
-                    .foregroundStyle(observation.deletedAt == nil ? .primary : .secondary)
+                    .lumeRole(.recordMeta, mac: .caption)
+                    .foregroundStyle(observation.deletedAt == nil ? AnyShapeStyle(.primary) : .recordSecondary)
                     .lineLimit(3)
             }
             if observation.deletedAt != nil {
                 Text("Osservazione annullata")
-                    .font(.caption2.weight(.semibold))
+                    .lumeRole(.recordLabel, mac: .caption2.weight(.semibold))
                     .foregroundStyle(toneColor(.attention))
             } else if model.canMutateObservation(observation) {
                 HStack(spacing: 8) {
@@ -353,7 +363,7 @@ struct PairedPatientClinicalSections: View {
                     } label: {
                         Label("Modifica", systemImage: "pencil")
                     }
-                    .font(.caption)
+                    .lumeRole(.recordData, mac: .caption)
                     .accessibilityIdentifier("homebase-edit-observation-button-\(observation.id)")
 
                     Button(role: .destructive) {
@@ -362,7 +372,7 @@ struct PairedPatientClinicalSections: View {
                     } label: {
                         Label("Annulla", systemImage: "xmark.circle")
                     }
-                    .font(.caption)
+                    .lumeRole(.recordData, mac: .caption)
                     .accessibilityIdentifier("homebase-delete-observation-button-\(observation.id)")
                 }
             }
@@ -571,8 +581,8 @@ struct PairedPatientClinicalSections: View {
                         ProgressView()
                             .controlSize(.small)
                         Text("Ricerca \(title)")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .lumeRole(.recordMeta, mac: .caption2)
+                            .foregroundStyle(.recordSecondary)
                     }
                 }
                 ForEach(results) { item in
@@ -581,10 +591,12 @@ struct PairedPatientClinicalSections: View {
                     } label: {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Text(item.code)
+                                #if os(macOS)
                                 .font(.caption.monospaced().weight(.semibold))
+                                #endif
                                 .codice()
                             Text(item.display)
-                                .font(.caption)
+                                .lumeRole(.recordMeta, mac: .caption)
                                 .lineLimit(2)
                             Spacer(minLength: 4)
                             Image(systemName: "checkmark.circle")

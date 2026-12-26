@@ -56,7 +56,7 @@ final class CaptureTests: XCTestCase {
                 XCTAssertTrue(app.staticTexts["patient-overview-title-\(table)"].exists, "Tabella assente: \(table)")
             }
             if UIDevice.current.userInterfaceIdiom == .pad {
-                XCTAssertTrue(app.otherElements["clinical-workspace-sidebar"].exists)
+                XCTAssertTrue(app.buttons["Da decidere"].firstMatch.exists)
                 XCTAssertTrue(app.buttons["homebase-open-new-entry-button"].label.contains("Nuova voce"))
                 let prose = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "entry-prose-"))
                 XCTAssertGreaterThan(prose.count, 0)

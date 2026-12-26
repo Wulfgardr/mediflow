@@ -8,15 +8,15 @@ struct PairedHomeBaseCredentialsView: View {
         VStack(alignment: .leading, spacing: 20) {
             VStack(alignment: .leading, spacing: 6) {
                 Label(model.pairingStatusTitle, systemImage: model.connectionState.symbolName)
-                    .font(.headline)
+                    .lumeRole(.recordIsland, mac: .headline)
                     .accessibilityIdentifier("homebase-connection-state")
                 if model.connectionState == .notLoaded {
                     Text("Sul computer MediFlow, apri Impostazioni e scegli «Collega un dispositivo».")
-                        .font(.subheadline)
+                        .lumeRole(.recordData, mac: .subheadline)
                         .foregroundStyle(PlatformColors.secondaryInk)
                 }
                 Text(model.reconciliationLine)
-                    .font(.footnote)
+                    .lumeRole(.recordMeta, mac: .footnote)
                     .foregroundStyle(PlatformColors.secondaryInk)
                     .accessibilityIdentifier("homebase-reconciliation-state")
             }
@@ -28,7 +28,11 @@ struct PairedHomeBaseCredentialsView: View {
                 Divider()
                 credentialField("Impronta SHA-256") {
                     TextField("Impronta mostrata sul computer", text: $model.tlsPin, axis: .vertical)
+                        #if os(macOS)
                         .font(.system(.subheadline, design: .monospaced))
+                        #else
+                        .codice()
+                        #endif
                         .accessibilityIdentifier("homebase-tls-pin-field")
                 }
                 Button("Cerca nella rete locale", systemImage: "magnifyingglass") {
@@ -36,7 +40,7 @@ struct PairedHomeBaseCredentialsView: View {
                 }
                 .accessibilityIdentifier("homebase-discover-button")
                 if let message = model.discoveryMessage {
-                    Text(message).font(.footnote).accessibilityIdentifier("homebase-discovery-message")
+                    Text(message).lumeRole(.recordMeta, mac: .footnote).accessibilityIdentifier("homebase-discovery-message")
                 }
             }
             credentialSection("Dispositivo") {
@@ -75,16 +79,20 @@ struct PairedHomeBaseCredentialsView: View {
             Button("Carica pazienti") { Task { await model.updatePatients() } }
                 .accessibilityIdentifier("homebase-load-patients-button")
             if let error = model.errorMessage {
-                Text(error).font(.footnote).foregroundStyle(LumePalette.critical)
+                Text(error).lumeRole(.recordMeta, mac: .footnote).foregroundStyle(LumePalette.critical)
                     .accessibilityIdentifier("homebase-error-message")
             } else if let message = model.statusMessage {
-                Text(message).font(.footnote).accessibilityIdentifier("homebase-status-message")
+                Text(message).lumeRole(.recordMeta, mac: .footnote).accessibilityIdentifier("homebase-status-message")
             }
             Button("Dissocia", role: .destructive) { confirmsClearingPairing = true }
                 .accessibilityIdentifier("homebase-clear-pairing-button")
         }
+        #if os(iOS)
+        .buttonStyle(LumeSecondaryButtonStyle())
+        #else
         .buttonStyle(.bordered)
         .controlSize(.large)
+        #endif
         .disabled(model.isWorking)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("homebase-configuration-form")
@@ -98,7 +106,7 @@ struct PairedHomeBaseCredentialsView: View {
 
     private func credentialSection<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+            Text(title).lumeRole(.recordIsland, mac: .headline).accessibilityAddTraits(.isHeader)
             VStack(alignment: .leading, spacing: 12, content: content)
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -108,7 +116,7 @@ struct PairedHomeBaseCredentialsView: View {
 
     private func credentialField<Field: View>(_ title: String, @ViewBuilder field: () -> Field) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.subheadline).foregroundStyle(PlatformColors.secondaryInk)
+            Text(title).lumeRole(.recordData, mac: .subheadline).foregroundStyle(PlatformColors.secondaryInk)
                 .fixedSize(horizontal: false, vertical: true)
             field().textFieldStyle(.plain).frame(minHeight: 44)
                 .autocorrectionDisabled()
@@ -153,11 +161,9 @@ struct PairedHomeBaseCredentialsSheet: View {
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Chiudi") {
-                        dismiss()
-                    }
-                    .accessibilityLabel("Chiudi configurazione collegamento")
-                    .accessibilityIdentifier("homebase-configuration-close-button")
+                    BarCommand("Chiudi", symbol: "xmark") { dismiss() }
+                        .accessibilityLabel("Chiudi configurazione collegamento")
+                        .accessibilityIdentifier("homebase-configuration-close-button")
                 }
             }
             .accessibilityIdentifier("homebase-configuration-sheet")
@@ -169,48 +175,20 @@ struct PairedHomeBaseCredentialsSheet: View {
 }
 
 struct PairedPatientsWorklistView: View {
-    #if os(iOS)
-    @Environment(\.verticalSizeClass) private var verticalSizeClass
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    private var usesDenseRows: Bool { isTabletList && !dynamicTypeSize.isAccessibilitySize }
-    #endif
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var showingCSVImport = false
-    @Environment(\.clinicalNavigationInteraction) private var navigationInteraction
-    @State private var navigationInteractionID = UUID()
-    @State var showingMobileVisit = false
     @ObservedObject var model: PairedPatientsWorkspaceModel
     @Binding var patientQuery: String
     @Binding var patientViewMode: PatientListViewMode
     @Binding var patientSortMode: PatientListSortMode
     // Compact navigation belongs to the workspace, not to a row.
     var onOpenPatient: ((HomeBasePatientSummary) -> Void)? = nil
-    var onOpenVisitComposer: (() -> Void)? = nil
-    var isTabletList: Bool = false
-    var previewedPatientID: String?
-    var isRegional = false
-
-    private var mobileVisitPresentation: Binding<Bool> {
-        Binding(get: { showingMobileVisit }, set: { showingMobileVisit = $0
-            if !$0 { model.mobileVisit?.dismiss() }
-        })
-    }
+    var listTools = AnyView(EmptyView())
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            #if os(iOS)
-            if !usesToolbarVisitAction && !isRegional {
-                mobileVisitAction
-                    .frame(minHeight: 44)
-                    .buttonStyle(.bordered)
-            }
-            #endif
             platformWorklist
         }
-            .sheet(isPresented: mobileVisitPresentation) {
-                MobileVisitNavigation(model: model, close: { mobileVisitPresentation.wrappedValue = false },
-                                      onOpenComposer: onOpenVisitComposer)
-            }
             .onReceive(model.clinicalSessionInvalidationEvents) { _ in
                 showingCSVImport = false
             }
@@ -221,55 +199,35 @@ struct PairedPatientsWorklistView: View {
                 }
             }
             #if os(iOS)
+            .navigationSubtitle(resultCount)
             .toolbar {
-                if usesToolbarVisitAction && (!isRegional || dynamicTypeSize.isAccessibilitySize) {
-                    ToolbarItem(placement: worklistToolsPlacement) {
-                        Menu {
-                            mobileVisitAction
-                            Divider()
-                            refreshAction
-                            if dynamicTypeSize.isAccessibilitySize {
-                                Divider()
-                                patientViewModePicker
-                                mobileResultCount
-                                csvImportAction
-                            }
-                        } label: {
-                            Label("Elenco", systemImage: "line.3.horizontal.decrease")
-                        }
-                        .accessibilityLabel("Azioni elenco pazienti")
-                        .accessibilityValue("\(filteredPatients.count) pazienti visibili nell’elenco caricato")
-                        .accessibilityIdentifier("patient-worklist-tools-menu")
+                ToolbarItem(placement: .primaryAction) {
+                    Menu {
+                        Picker("Stato", selection: $patientViewMode) { patientViewModes }
+                            .pickerStyle(.inline)
+                        listTools
+                        Divider()
+                        refreshAction
+                        csvImportAction
+                    } label: {
+                        Label("Elenco", systemImage: patientViewMode == .active
+                              ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
                     }
+                    .accessibilityLabel("Azioni elenco pazienti")
+                    .accessibilityValue("\(filteredPatients.count) pazienti visibili nell’elenco caricato")
+                    .accessibilityIdentifier("patient-worklist-tools-menu")
                 }
             }
             #endif
-            .onAppear {
-                navigationInteraction?.register(navigationInteractionID, { showingMobileVisit })
-            }
-            .onDisappear { navigationInteraction?.unregister(navigationInteractionID) }
     }
 
     #if os(iOS)
-    private var worklistToolsPlacement: ToolbarItemPlacement {
-        horizontalSizeClass == .compact ? .topBarLeading : .primaryAction
-    }
-
-    private var usesToolbarVisitAction: Bool {
-        dynamicTypeSize.isAccessibilitySize || verticalSizeClass == .compact
-    }
-
     private var refreshAction: some View {
         Button("Aggiorna elenco", systemImage: "arrow.clockwise") {
             Task { await model.refreshPatientData() }
         }
         .disabled(!model.canRequestPatientDataRefresh)
         .accessibilityIdentifier("patient-worklist-refresh")
-    }
-
-    private var mobileVisitAction: some View {
-        Button("Visita senza rete", systemImage: "note.text") { showingMobileVisit = true }
-            .accessibilityIdentifier("mobile-visit-entry")
     }
     #endif
 
@@ -302,52 +260,12 @@ struct PairedPatientsWorklistView: View {
         // worklist. As a bare ViewBuilder sequence every top-level element
         // received the caller's padding and background separately, which drew
         // the list as a stack of loose cards instead of one list.
-        if isRegional {
-            List {
-                if !dynamicTypeSize.isAccessibilitySize {
-                    HStack(spacing: 8) {
-                        patientViewModePicker
-                        Menu {
-                            mobileVisitAction
-                            Divider()
-                            refreshAction
-                            csvImportAction
-                        } label: {
-                            Image(systemName: "line.3.horizontal.decrease")
-                                .frame(minWidth: 44, minHeight: 44)
-                        }
-                        .accessibilityLabel("Azioni elenco pazienti")
-                        .accessibilityIdentifier("patient-worklist-tools-menu")
-                    }
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Color.clear)
-                }
-                worklistContent
-            }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .accessibilityLabel("Elenco pazienti")
-        } else {
-            VStack(alignment: .leading, spacing: Self.mobileStackSpacing) {
-                if isTabletList && verticalSizeClass != .compact && !dynamicTypeSize.isAccessibilitySize {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text("Pazienti")
-                            .mobileChartRole(.patient)
-                            .accessibilityHeading(.h1)
-                            .accessibilityIdentifier("patient-worklist-heading")
-                        Spacer(minLength: 8)
-                        mobileResultCount
-                    }
-                }
-                if !usesCompactWorklistControls && !dynamicTypeSize.isAccessibilitySize {
-                    csvImportAction
-                }
-                worklistContent
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("Elenco pazienti")
+        VStack(alignment: .leading, spacing: Self.mobileStackSpacing) {
+            worklistContent
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Elenco pazienti")
         #endif
     }
 
@@ -357,57 +275,24 @@ struct PairedPatientsWorklistView: View {
             showingCSVImport = model.patientCSVImport != nil
         } label: {
             Label("Importa CSV", systemImage: "tablecells.badge.ellipsis")
+                #if os(iOS)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(.rect)
+                #endif
         }
         .disabled(!model.canStartPatientCSVImport)
         .accessibilityIdentifier("patient-csv-open")
     }
 
     #if !os(macOS)
-    private var usesCompactWorklistControls: Bool {
-        verticalSizeClass == .compact && !dynamicTypeSize.isAccessibilitySize && !model.patients.isEmpty
-    }
-
-    @ViewBuilder
-    private var mobileWorklistControls: some View {
-        if usesCompactWorklistControls {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) {
-                    patientSearchControls
-                        .fixedSize(horizontal: true, vertical: false)
-                    Spacer(minLength: 0)
-                    csvImportAction
-                        .fixedSize()
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                VStack(alignment: .leading, spacing: Self.mobileStackSpacing) {
-                    csvImportAction
-                    patientSearchControls
-                }
-            }
-        } else {
-            patientSearchControls
-        }
-    }
-
     /// Spacing of the mobile worklist stack, shared by the outer stack and by
     /// the patient rows so the two cannot drift apart.
     private static let mobileStackSpacing: CGFloat = 16
 
-    /* In a short viewport the navigation bar owns the title, while
-       the result count shares the filter row without reducing its touch area. */
-    @ViewBuilder
-    private var mobileResultCount: some View {
-        if !model.patients.isEmpty || model.connectionState == .pairedOnline {
-            Text("\(filteredPatients.count)")
-                .font(.headline)
-                .monospacedDigit()
-                .fixedSize()
-                .padding(.vertical, 2)
-                .foregroundStyle(.secondary)
-                .accessibilityLabel("\(filteredPatients.count) pazienti visibili nell'elenco caricato")
-                .accessibilityIdentifier("patient-worklist-count")
-        }
+    private var resultCount: String {
+        if model.isRefreshingPatientData { return "Aggiornamento in corso" }
+        guard listWasRead else { return "" }
+        return filteredPatients.count == 1 ? "1 paziente" : "\(filteredPatients.count) pazienti"
     }
     #endif
 
@@ -421,7 +306,7 @@ struct PairedPatientsWorklistView: View {
                 .accessibilityIdentifier("patient-worklist-title")
             // A count describes the loaded, filtered rows, never the host total.
             // An unread empty array must not announce an empty patient archive.
-            if !model.patients.isEmpty || model.connectionState == .pairedOnline {
+            if listWasRead {
                 Text("\(filteredPatients.count)")
                     .font(.headline)
                     .monospacedDigit()
@@ -459,25 +344,20 @@ struct PairedPatientsWorklistView: View {
             conflictBanner(presentation)
         }
         #endif
-        if model.isWorking && model.patients.isEmpty {
+        if model.isWorking && (model.patients.isEmpty || !listWasRead) {
             ProgressView()
                 .worklistPlaceholder()
-        } else if model.patients.isEmpty {
-            Text("Nessun paziente caricato.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+        } else if !listWasRead || model.patients.isEmpty {
+            Text(patientViewMode == .trash && !listWasRead ? "Cestino non letto." : "Nessun paziente caricato.")
+                .lumeRole(.recordData, mac: .subheadline)
+                .foregroundStyle(.recordSecondary)
                 .worklistPlaceholder()
         } else {
-            // macOS hoists the filters above the list, so the column keeps them
-            // in place while the list scrolls.
-            #if !os(macOS)
-            if !isRegional && !dynamicTypeSize.isAccessibilitySize { mobileWorklistControls }
-            #endif
             let results = filteredPatients
             if results.isEmpty {
                 Text(patientViewMode == .trash ? "Nessun paziente nel cestino." : "Nessun paziente per questi filtri.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .lumeRole(.recordData, mac: .subheadline)
+                    .foregroundStyle(.recordSecondary)
                     .worklistPlaceholder()
                     .accessibilityIdentifier("patient-search-empty")
             } else {
@@ -487,24 +367,24 @@ struct PairedPatientsWorklistView: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack(spacing: 6) {
                                     Text("\(patient.lastName) \(patient.firstName)")
-                                        .font(.subheadline.weight(.semibold))
+                                        .lumeRole(.recordRow, mac: .subheadline.weight(.semibold))
                                     PairedPatientFlagChip("Nel cestino", tone: .attention)
                                 }
                                 HStack(spacing: 6) {
                                     Text(PairedPatientsWorkspaceSupport.labeledCompactTaxCode(patient.taxCode, type: patient.identifierType))
-                                        .font(.caption)
+                                        .lumeRole(.recordMeta, mac: .caption)
                                         .codice()
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(.recordSecondary)
                                     if let deletedAt = patient.deletedAt {
                                         Text("Eliminato il \(ClinicalDatePresentation.day.string(from: deletedAt))")
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
+                                            .lumeRole(.recordMeta, mac: .caption)
+                                            .foregroundStyle(.recordSecondary)
                                     }
                                 }
                                 if let reason = cleanedPatientWorkspaceValue(patient.deletionReason) {
                                     Text("Motivo: \(reason)")
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
+                                        .lumeRole(.recordMeta, mac: .caption2)
+                                        .foregroundStyle(.recordSecondary)
                                 }
                             }
                             Spacer(minLength: 8)
@@ -514,7 +394,7 @@ struct PairedPatientsWorklistView: View {
                                 } label: {
                                     Label("Ripristina", systemImage: "arrow.uturn.backward.circle")
                                 }
-                                .font(.caption)
+                                .lumeRole(.recordData, mac: .caption)
                                 .accessibilityIdentifier("restore-patient-button-\(patient.id)")
                             }
                         }
@@ -543,7 +423,7 @@ struct PairedPatientsWorklistView: View {
                         .accessibilityAddTraits(model.selectedPatientID == patient.id ? .isSelected : [])
                         .accessibilityIdentifier("patient-cell-\(patient.id)")
                         #else
-                        let isSelected = (previewedPatientID ?? model.selectedPatientID) == patient.id
+                        let isSelected = model.selectedPatientID == patient.id
                         Button {
                             guard model.canChangePatientSelection else { return }
                             if let onOpenPatient {
@@ -552,21 +432,20 @@ struct PairedPatientsWorklistView: View {
                                 Task { await model.loadPatient(patient) }
                             }
                         } label: {
-                            HStack(alignment: .top, spacing: 12) {
+                            HStack(spacing: 12) {
                                 activePatientLabel(patient)
                                 Image(systemName: "chevron.right")
-                                    .font(.footnote.weight(.semibold))
-                                    .foregroundStyle(.secondary)
-                                    .padding(.top, 4)
+                                    .lumeRole(.recordLabel)
+                                    .foregroundStyle(.recordSecondary)
                                     .accessibilityHidden(true)
                             }
                             .padding(.horizontal, 12)
-                            .padding(.vertical, usesDenseRows ? 0 : 14)
+                            .padding(.vertical, 10)
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .disabled(isRegional ? !model.canLoadPatientPreview : !model.canChangePatientSelection)
+                        .disabled(!model.canChangePatientSelection)
                         .background {
                             if isSelected {
                                 RoundedRectangle(cornerRadius: MobileChartV2Radius.row)
@@ -574,7 +453,7 @@ struct PairedPatientsWorklistView: View {
                             }
                         }
                         .overlay(alignment: .bottom) {
-                            if !isRegional && patient.id != results.last?.id { Divider().padding(.horizontal, 12) }
+                            if patient.id != results.last?.id { Divider().padding(.horizontal, 12) }
                         }
                         .accessibilityAddTraits(isSelected ? .isSelected : [])
                         .accessibilityIdentifier("patient-cell-\(patient.id)")
@@ -591,13 +470,8 @@ struct PairedPatientsWorklistView: View {
                     )
                 )
                 #else
-                if isRegional {
-                    rows
-                        .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
-                        .listRowBackground(Color.clear)
-                } else {
-                    VStack(alignment: .leading, spacing: 0) { rows }
-                }
+                VStack(alignment: .leading, spacing: 0) { rows }
+                    .mobileChartIsland()
                 #endif
             }
         }
@@ -645,39 +519,13 @@ struct PairedPatientsWorklistView: View {
         .contentShape(Rectangle())
         .accessibilityHint(PairedPatientsWorkspaceSupport.labeledCompactTaxCode(patient.taxCode, type: patient.identifierType))
         #else
-        if usesDenseRows {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 8) {
-                    Text("\(patient.lastName) \(patient.firstName)")
-                        .inkRegister(weight: .semibold)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    if patient.isAdi == true { Text("ADI").font(.caption.weight(.semibold)) }
-                    if let age = PairedPatientsWorkspaceSupport.ageText(
-                        birthDate: patient.birthDate, precision: patient.birthDatePrecision, birthYear: patient.birthYear
-                    ) { Text(age).font(.caption).foregroundStyle(.secondary).monospacedDigit() }
-                }
-                patientDiagnosis(patient)
-            }
-            .frame(height: LumeGeometry.rowHeight)
-            .accessibilityHint(PairedPatientsWorkspaceSupport.labeledCompactTaxCode(patient.taxCode, type: patient.identifierType))
-        } else if dynamicTypeSize.isAccessibilitySize {
+        if dynamicTypeSize.isAccessibilitySize {
             // Keep clinical context visible with scaled text. A single
             // wrapping summary avoids separate code, description and count rows.
             VStack(alignment: .leading, spacing: 6) {
                 patientName(patient)
                 patientMetadata(patient)
                 accessibilityPatientDiagnosis(patient)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-        } else if verticalSizeClass == .compact {
-            // Ordinary text in a short viewport keeps the identity-only
-            // row; accessibility text retains its clinical summary above.
-            VStack(alignment: .leading, spacing: 6) {
-                patientName(patient)
-                patientMetadata(patient)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
@@ -700,12 +548,24 @@ struct PairedPatientsWorklistView: View {
             // clinical line is one line that truncates. Row height becomes
             // discrete rather than continuous.
             VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    patientName(patient)
-                    Spacer(minLength: 8)
-                    patientUpdate(patient, alignment: .trailing)
+                ViewThatFits(in: .horizontal) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            patientName(patient)
+                            Spacer(minLength: 8)
+                            patientUpdate(patient, alignment: .trailing)
+                        }
+                        patientMetadata(patient)
+                    }
+                    VStack(alignment: .leading, spacing: 3) {
+                        patientName(patient)
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            patientMetadata(patient)
+                            Spacer(minLength: 8)
+                            patientUpdate(patient, alignment: .trailing)
+                        }
+                    }
                 }
-                patientMetadata(patient)
                 patientDiagnosis(patient)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -720,10 +580,10 @@ struct PairedPatientsWorklistView: View {
         Text("\(patient.lastName) \(patient.firstName)")
             #if os(macOS)
             .font(.body.weight(.semibold))
-            #else
-            .chartRowTitle()
-            #endif
             .lineLimit(2)
+            #else
+            .lumeRole(.recordRow)
+            #endif
             .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -742,7 +602,11 @@ struct PairedPatientsWorklistView: View {
     /// is a matching tool, so it goes second and stays quiet.
     private func patientMetadata(_ patient: HomeBasePatientSummary) -> some View {
         let identifier = PairedPatientsWorkspaceSupport.labeledCompactTaxCode(patient.taxCode, type: patient.identifierType)
-        return HStack(spacing: 6) {
+        let stacks = dynamicTypeSize.isAccessibilitySize
+        let layout = stacks
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3))
+            : AnyLayout(HStackLayout(spacing: 6))
+        return layout {
             #if os(macOS)
             let isSelectedRow = model.selectedPatientID == patient.id
             #else
@@ -755,21 +619,21 @@ struct PairedPatientsWorklistView: View {
                 birthDate: patient.birthDate, precision: patient.birthDatePrecision, birthYear: patient.birthYear
             ) {
                 Text(age)
-                    .font(.caption)
+                    .lumeRole(.recordMeta, mac: .caption)
                     .registro()
                     .accessibilityIdentifier("patient-cell-age-\(patient.id)")
-                if !identifier.isEmpty {
+                if !identifier.isEmpty, !stacks {
                     Text("·")
-                        .font(.caption)
+                        .lumeRole(.recordMeta, mac: .caption)
                 }
             }
             if !identifier.isEmpty {
                 Text(identifier)
-                    .font(.caption)
+                    .lumeRole(.recordMeta, mac: .caption)
                     .codice()
             }
         }
-        .lineLimit(1)
+        .lineLimit(stacks ? nil : 1)
         .foregroundStyle(PlatformColors.secondaryInk)
     }
 
@@ -780,7 +644,7 @@ struct PairedPatientsWorklistView: View {
             Text(summary.additionalCount > 0
                  ? "\(summary.displayText)  +\(summary.additionalCount)"
                  : summary.displayText)
-                .font(.caption)
+                .lumeRole(.recordMeta)
                 .lineLimit(nil)
                 .fixedSize(horizontal: false, vertical: true)
                 .foregroundStyle(PlatformColors.secondaryInk)
@@ -835,7 +699,7 @@ struct PairedPatientsWorklistView: View {
                         .fixedSize()
                 }
             }
-            .font(.caption)
+            .lumeRole(.recordData, mac: .caption)
             .foregroundStyle(PlatformColors.secondaryInk)
             .accessibilityElement(children: .combine)
             .accessibilityLabel(
@@ -856,7 +720,10 @@ struct PairedPatientsWorklistView: View {
             .foregroundStyle(.primary)
             .fixedSize()
         #else
-        ClinicalCodePill(code)
+        Text(code)
+            .lumeRole(.recordMeta)
+            .foregroundStyle(PlatformColors.secondaryInk)
+            .fixedSize()
         #endif
     }
 
@@ -864,13 +731,23 @@ struct PairedPatientsWorklistView: View {
         VStack(alignment: alignment, spacing: 4) {
             if let updated = patient.updatedAt {
                 Text(PairedPatientsWorkspaceSupport.relativeUpdated(updated))
+                    #if os(macOS)
                     .font(.caption2)
                     .registro()
                     .foregroundStyle(.primary)
+                    #else
+                    .lumeRole(.recordMeta)
+                    .foregroundStyle(PlatformColors.secondaryInk)
+                    #endif
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("patient-cell-updated-\(patient.id)")
             }
         }
+    }
+
+    private var listWasRead: Bool {
+        guard patientViewMode != .trash else { return model.patientListIncludesDeleted }
+        return !model.patients.isEmpty || (model.connectionState == .pairedOnline && model.errorMessage == nil)
     }
 
     private var filteredPatients: [HomeBasePatientSummary] {
@@ -883,24 +760,13 @@ struct PairedPatientsWorklistView: View {
     }
 
 
+    #if os(macOS)
     private var patientSearchControls: some View {
-        #if os(macOS)
         // Search stays in the workspace toolbar; local controls use
         // standard native styles without an additional material container.
         macOSFilterCluster
-        #else
-        // Mobile keeps only the scope control in the scrolling content. Search is
-        // a system search field in the navigation bar and sort is a toolbar menu,
-        // so neither spends height above the first patient.
-        HStack(spacing: 12) {
-            patientViewModePicker
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if verticalSizeClass == .compact || dynamicTypeSize.isAccessibilitySize { mobileResultCount }
-        }
-        #endif
     }
 
-    #if os(macOS)
     private var macOSFilterCluster: some View {
         VStack(alignment: .leading, spacing: 10) {
             patientViewModePicker
@@ -930,66 +796,21 @@ struct PairedPatientsWorklistView: View {
     private var isFilteringActive: Bool {
         !patientQuery.isEmpty || patientViewMode != .active || patientSortMode != .recent
     }
-    #endif
-
 
     @ViewBuilder
     private var patientViewModePicker: some View {
-        // A segmented control divides its width equally and truncates; it never
-        // wraps. At accessibility sizes the same Picker becomes a menu so the
-        // scope label reflows instead of clipping.
-        let picker = Picker("Stato", selection: $patientViewMode) {
-            Text("Attivi").tag(PatientListViewMode.active)
-            Text("Archiviati").tag(PatientListViewMode.archived)
-            Text("Cestino").tag(PatientListViewMode.trash)
-        }
+        let picker = Picker("Stato", selection: $patientViewMode) { patientViewModes }
+            .accessibilityIdentifier("patient-view-mode")
         if dynamicTypeSize.isAccessibilitySize {
-            picker
-                .pickerStyle(.menu)
-                .accessibilityIdentifier("patient-view-mode")
-        } else if isTabletList {
-            tabletPatientViewModePicker
+            picker.pickerStyle(.menu)
         } else {
-            picker
-                .pickerStyle(.segmented)
-                #if os(macOS)
-                // The segments name the scope themselves. Shown, the "Stato"
-                // label wrapped to two lines in a narrow list column and pushed
-                // the control out of alignment with the sort row. Hiding the
-                // label keeps it for VoiceOver.
-                .labelsHidden()
-                #endif
-                .accessibilityIdentifier("patient-view-mode")
+            picker.pickerStyle(.segmented).labelsHidden()
         }
     }
+    #endif
 
-    private var tabletPatientViewModePicker: some View {
-        HStack(spacing: 0) {
-            ForEach([PatientListViewMode.active, .archived, .trash], id: \.self) { mode in
-                let title = mode == .active ? "Attivi" : mode == .archived ? "Archiviati" : "Cestino"
-                Button { patientViewMode = mode } label: {
-                    Text(title)
-                        .fontWeight(patientViewMode == mode ? .semibold : .regular)
-                        .frame(maxWidth: .infinity, minHeight: LumeGeometry.rowHeight)
-                        .background(patientViewMode == mode ? PlatformColors.selection : .clear,
-                                    in: RoundedRectangle(cornerRadius: LumeGeometry.controlRadius))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(patientViewMode == mode ? .isSelected : [])
-            }
-        }
-        .padding(4)
-        .foregroundStyle(PlatformColors.ink)
-        #if os(iOS)
-        .mobileClinicalIsland()
-        #else
-        .background(PlatformColors.chartCardSurface,
-                    in: RoundedRectangle(cornerRadius: LumeGeometry.controlRadius))
-        #endif
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Stato")
-        .accessibilityIdentifier("patient-view-mode")
+    private var patientViewModes: some View {
+        ForEach(PatientListViewMode.allCases, id: \.self) { Text($0.title).tag($0) }
     }
 
     #if os(macOS)
@@ -1014,11 +835,11 @@ struct PairedPatientsWorklistView: View {
             // Identifier on the leaf title (not the container) so the inner buttons
             // stay individually queryable instead of collapsing into one element.
             Label(presentation.title, systemImage: "exclamationmark.triangle.fill")
-                .font(.subheadline.weight(.semibold))
+                .lumeRole(.recordRow, mac: .subheadline.weight(.semibold))
                 .foregroundStyle(LumePalette.warning)
                 .accessibilityIdentifier("version-conflict-banner")
             Text(presentation.detail)
-                .font(.caption)
+                .lumeRole(.recordMeta, mac: .caption)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 10) {
                 Button("Ricarica i dati aggiornati") {
@@ -1040,6 +861,16 @@ struct PairedPatientsWorklistView: View {
     }
 
     // Plain tinted capsule (no glass): glass inside the glass card would nest.
+}
+
+extension PatientListViewMode {
+    var title: String {
+        switch self {
+        case .active: "Attivi"
+        case .archived: "Archiviati"
+        case .trash: "Cestino"
+        }
+    }
 }
 
 struct PatientWorklistDiagnosisSummary: Equatable {
@@ -1168,7 +999,7 @@ struct PairedPatientCreateView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            ClinicalRegisterForm {
                 Section {
                     TextField("Nome", text: $model.newPatientFirstName)
                         .accessibilityIdentifier("new-patient-first-name")
@@ -1230,9 +1061,10 @@ struct PairedPatientCreateView: View {
             .formStyle(.grouped)
             #endif
             .navigationTitle("Nuovo paziente")
+            .keepsBarWhileScrolling()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Annulla") { model.cancelCreatingPatient() }
+                    BarCommand("Annulla", symbol: "xmark") { model.cancelCreatingPatient() }
                         .accessibilityIdentifier("cancel-new-patient-button")
                 }
                 ToolbarItem(placement: .confirmationAction) {
@@ -1255,29 +1087,37 @@ extension PairedPatientsWorkspaceModel {
     }
 }
 
-struct MobileVisitNavigation: View {
-    @ObservedObject var model: PairedPatientsWorkspaceModel
-    let close: () -> Void
-    let onOpenComposer: (() -> Void)?
+extension View {
+    @ViewBuilder
+    func keepsBarWhileScrolling() -> some View {
+        #if os(iOS) && compiler(>=6.4)
+        if #available(iOS 27.0, *) {
+            toolbarMinimizationBehavior(.never, for: .navigationBar)
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
+    }
+}
+
+struct BarCommand: View {
+    private let title: String
+    private let symbol: String
+    private let action: () -> Void
+
+    init(_ title: String, symbol: String, action: @escaping () -> Void) {
+        self.title = title
+        self.symbol = symbol
+        self.action = action
+    }
 
     var body: some View {
-        if let coordinator = model.mobileVisit {
-            NavigationStack {
-                MobileVisitWorkspaceView(workspace: model, coordinator: coordinator) {
-                    close()
-                    onOpenComposer?()
-                }
-                .navigationTitle("Visita senza rete")
-                #if os(iOS)
-                .navigationBarTitleDisplayMode(.inline)
-                #endif
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Chiudi") { close() }
-                            .accessibilityIdentifier("mobile-visit-close")
-                    }
-                }
-            }
-        } else { Text("Archivio locale non disponibile: Application Support non accessibile.") }
+        #if os(iOS)
+        Button(title, systemImage: symbol, action: action)
+        #else
+        Button(title, action: action)
+        #endif
     }
 }

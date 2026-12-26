@@ -30,13 +30,19 @@ struct NativeTreatmentReasoningView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(NativeOrdinaryFunction.treatmentReasoning.title).chartGroupHeading()
             Text(NativeOrdinaryFailureCode.treatmentReasoningUnavailableInRelease.safeReason)
+                .chartSectionCard()
                 .accessibilityIdentifier("clinical-workspace-treatment_reasoning-status")
         }
     }
 }
 struct NativeDocumentSynthesisView: View {
     @ObservedObject var workspaceModel: PairedPatientsWorkspaceModel
-    var body: some View { NativeFabricExperience(workspaceModel: workspaceModel, function: .documentSynthesis) }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Documento da sintetizzare").chartGroupHeading()
+            NativeFabricExperience(workspaceModel: workspaceModel, function: .documentSynthesis).chartSectionCard()
+        }
+    }
 }
 @MainActor
 final class NativeFabricPresentationOwner: ObservableObject {
@@ -117,7 +123,6 @@ private struct NativeFabricExperience: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if function == .documentSynthesis {
-                Text("Documento da sintetizzare").chartGroupHeading()
                 Picker("Documento da sintetizzare", selection: document) {
                     Text("Scegli un documento").tag("")
                     ForEach(workspaceModel.attachments.filter { $0.patientId == workspaceModel.selectedPatientID }, id: \.id) { attachment in
@@ -137,7 +142,7 @@ private struct NativeFabricExperience: View {
             }
             if function == .documentSynthesis {
                 Text("Il documento deve essere estraibile localmente dal computer. File non supportati o cifrati senza una lettura autorizzata non vengono inviati.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .lumeRole(.recordMeta, mac: .caption).foregroundStyle(.recordSecondary)
             }
         }
         #if DEBUG
@@ -190,9 +195,9 @@ private struct NativeOrdinaryExperience: View {
                     Text("Con l’abbonamento ChatGPT").chartMetadata()
                 }.padding(.bottom, 8)
             } else {
-                Text("\(function.title) con OpenAI").font(.headline)
+                Text("\(function.title) con OpenAI").lumeRole(.recordIsland, mac: .headline)
             }
-            Text(model.message).font(.callout).fixedSize(horizontal: false, vertical: true).accessibilityFocused($statusFocused)
+            Text(model.message).lumeRole(.recordText, mac: .callout).fixedSize(horizontal: false, vertical: true).accessibilityFocused($statusFocused)
                 .accessibilityIdentifier("clinical-workspace-\(function.rawValue)-status")
             if model.isWorking { ProgressView(model.phase == .generating ? "Elaborazione e chiusura…" : "Verifica in corso…") }
             if model.phase == .needsConsent, let disclosure = model.disclosure {
@@ -206,7 +211,7 @@ private struct NativeOrdinaryExperience: View {
                         Text("Impronta dei contenuti: \(disclosure.sourceSha256)")
                         Text("Impronta dell’invio: \(disclosure.payloadSha256)")
                         if function != .treatmentReasoning { Text("Destinazioni: auth.openai.com e chatgpt.com") }
-                    }.font(.caption).textSelection(.enabled)
+                    }.lumeRole(.recordMeta, mac: .caption).textSelection(.enabled)
                 }
                 primaryAction {
                     Button("Autorizza questi contenuti") { model.consent() }.disabled(model.isWorking)
@@ -256,7 +261,12 @@ private struct NativeOrdinaryExperience: View {
                     .accessibilityIdentifier("clinical-workspace-\(function.rawValue)-proposal")
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading).buttonStyle(.bordered)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        #if os(iOS)
+        .buttonStyle(LumeSecondaryButtonStyle())
+        #else
+        .buttonStyle(.bordered)
+        #endif
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("clinical-workspace-\(function.rawValue)-ordinary")
         .onAppear { model.observe(workspaceModel) }
@@ -327,16 +337,16 @@ struct NativeOrdinaryProposalView: View {
     let result: NativeOrdinaryJSON
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label("Proposta da rivedere", systemImage: "circle").font(.subheadline.weight(.semibold))
+            Label("Proposta da rivedere", systemImage: "circle").lumeRole(.recordRow, mac: .subheadline.weight(.semibold))
             switch function {
             case .patientInsight:
                 ForEach(Array(Self.patientInsightRows(result["preview"]["proposal"]).enumerated()), id: \.offset) { _, row in
                     switch row {
                     case .notice(let text):
-                        Text(text).font(.callout.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                        Text(text).lumeRole(.recordRow, mac: .callout.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier("clinical-workspace-patient_insight-review-notice")
                     case .paragraph(let text): Text(text).chartProse()
-                    case .heading(let text): Text(text).font(.subheadline.bold())
+                    case .heading(let text): Text(text).lumeRole(.recordRow, mac: .subheadline.bold())
                     case .item(let text): Text(text)
                     }
                 }
@@ -352,10 +362,10 @@ struct NativeOrdinaryProposalView: View {
                 let publication = result["publication"]
                 paragraph(publication["output"]["summary"])
                 documentData(publication["output"]["data"])
-                Text("Citazioni dal documento").font(.subheadline.bold())
+                Text("Citazioni dal documento").lumeRole(.recordRow, mac: .subheadline.bold())
                 ForEach(Array(publication["citations"].array.enumerated()), id: \.offset) { _, citation in
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(citation["label"].string ?? "Citazione").font(.caption.bold())
+                        Text(citation["label"].string ?? "Citazione").lumeRole(.recordLabel, mac: .caption.bold())
                         paragraph(citation["quote"])
                     }
                 }
@@ -367,7 +377,7 @@ struct NativeOrdinaryProposalView: View {
     }
     @ViewBuilder private func lines(_ title: String, _ value: NativeOrdinaryJSON) -> some View {
         if !value.array.isEmpty {
-            Text(title).font(.subheadline.bold())
+            Text(title).lumeRole(.recordRow, mac: .subheadline.bold())
             ForEach(Array(value.array.enumerated()), id: \.offset) { _, item in
                 if let text = item.string { Text(text) }
                 else {
@@ -375,7 +385,7 @@ struct NativeOrdinaryProposalView: View {
                     paragraph(item["statement"]); paragraph(item["rationale"])
                     if !item["evidenceRefs"].array.isEmpty {
                         Text("Riferimenti: " + item["evidenceRefs"].array.compactMap(\.string).joined(separator: ", "))
-                            .font(.caption).foregroundStyle(.secondary)
+                            .lumeRole(.recordMeta, mac: .caption).foregroundStyle(.recordSecondary)
                     }
                 }
             }
@@ -391,7 +401,7 @@ struct NativeOrdinaryProposalView: View {
     }
     @ViewBuilder private func candidates(_ title: String, _ value: NativeOrdinaryJSON, label: String) -> some View {
         if !value.array.isEmpty {
-            Text(title).font(.subheadline.bold())
+            Text(title).lumeRole(.recordRow, mac: .subheadline.bold())
             ForEach(Array(value.array.enumerated()), id: \.offset) { _, item in
                 VStack(alignment: .leading, spacing: 4) {
                     paragraph(item[label]); paragraph(item["evidence"])

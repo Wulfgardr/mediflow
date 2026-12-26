@@ -450,19 +450,21 @@ struct SettingsWorkspaceView: View {
     var body: some View {
         Group {
             if usesSidebar {
-                #if os(iOS)
-                GeometryReader { geometry in
-                    if let spread = MobilePatientSpread.read(from: geometry) {
-                        spread.regions { areaSidebar } trailing: { settingsDetail }
-                    } else {
-                        sidebarLayout
-                    }
-                }
-                #else
                 sidebarLayout
-                #endif
             } else {
                 VStack(spacing: 0) {
+                    #if os(iOS)
+                    MobileSegmentedNavigation(
+                        items: SettingsArea.allCases,
+                        current: selectedArea,
+                        title: \.title,
+                        accessibilityLabelText: "Sezioni delle impostazioni",
+                        accessibilityIdentifierText: "settings-area-navigation"
+                    ) { area in
+                        selectedArea = area
+                    }
+                    .padding(.vertical, 8)
+                    #else
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 20) {
                             ForEach(SettingsArea.allCases) { area in
@@ -480,10 +482,13 @@ struct SettingsWorkspaceView: View {
                             }
                         }.padding(.horizontal, 20)
                     }
+                    .padding([.top, .trailing], 1)
                     .accessibilityIdentifier("settings-area-navigation")
                     Divider()
+                    #endif
                     settingsDetail
                 }
+                .background(PlatformColors.groupedBackground)
             }
         }
         .navigationTitle("Impostazioni")
@@ -547,29 +552,33 @@ struct SettingsWorkspaceView: View {
     }
 
     private var settingsDetail: some View {
-        List {
+        ClinicalRegisterList {
             Section(selectedArea == .connection ? "Computer MediFlow" : selectedArea.title) {
                 switch selectedArea {
                 case .connection:
+                    if let computer = workspaceModel.pairedComputerName { Text(computer).lumeRole(.recordIsland, mac: .headline) }
                     LabeledContent("Stato", value: workspaceModel.pairingStatusTitle)
-                    if !workspaceModel.tlsPin.isEmpty {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Impronta SHA-256").font(.subheadline.weight(.semibold))
-                            Text(workspaceModel.tlsPin).font(.system(.footnote, design: .monospaced))
-                                .textSelection(.enabled)
-                        }
-                    }
+                    if let updated = workspaceModel.lastUpdateAt { LabeledContent("Ultimo aggiornamento", value: ClinicalDatePresentation.timestamp.string(from: updated)) }
                     Button { showsConnectionSetup = true } label: {
                         HStack {
                             Label("Configura collegamento", systemImage: "link")
                             Spacer()
-                            Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.secondary)
+                            Image(systemName: "chevron.right").lumeRole(.recordMeta, mac: .footnote).foregroundStyle(.recordSecondary)
                         }
+                        .clinicalRowLabel()
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                     }
                     .accessibilityHint("Apre la configurazione del collegamento al computer MediFlow.")
                     .accessibilityIdentifier("settings-mediflow-connection-button")
+                    #if os(iOS)
+                    NavigationLink(value: ClinicalWorkspaceSection.analytics) {
+                        Label(ClinicalWorkspaceSection.analytics.title, systemImage: ClinicalWorkspaceSection.analytics.symbolName)
+                            .clinicalRowLabel()
+                            .frame(minHeight: 44)
+                    }
+                    .accessibilityIdentifier("clinical-workspace-section-analytics-button")
+                    #endif
                 case .access: accessContent
                 case .profile: profileContent
                 case .ambulatories: ambulatoryContent
@@ -579,11 +588,6 @@ struct SettingsWorkspaceView: View {
                 }
             }
         }
-        #if os(iOS)
-        .listStyle(.insetGrouped)
-        #else
-        .clinicalRegisterList()
-        #endif
         .id(selectedArea)
         .accessibilityIdentifier("settings-area-\(selectedArea.rawValue)")
     }
@@ -671,7 +675,7 @@ struct SettingsWorkspaceView: View {
             }
             if let current = profileModel.currentProfile, profileModel.message != nil {
                 Text("Valori salvati: \(current.displayName ?? "Nome medico vuoto") · \(current.ambulatoryName ?? "Nome ambulatorio vuoto")")
-                    .font(.callout).foregroundStyle(.secondary)
+                    .lumeRole(.recordText, mac: .callout).foregroundStyle(.recordSecondary)
             }
             if let message = profileModel.message { settingsMessage(message) }
         } else {
@@ -719,15 +723,15 @@ struct SettingsWorkspaceView: View {
         }
         Toggle("Riduci movimento", isOn: $appearance.reduceMotionOverride)
         Text("Riduce gli effetti visivi anche se il dispositivo non li limita.")
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
+            .lumeRole(.recordData, mac: .subheadline)
+            .foregroundStyle(.recordSecondary)
     }
 
     @ViewBuilder
     private var aiFunctionsContent: some View {
         Text("Stato dei servizi IA in sola lettura.")
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
+            .lumeRole(.recordData, mac: .subheadline)
+            .foregroundStyle(.recordSecondary)
 
         settingsStatusRow("Treatment Reasoning", value: NativeOrdinaryFailureCode.treatmentReasoningUnavailableInRelease.safeReason)
 
@@ -755,8 +759,8 @@ struct SettingsWorkspaceView: View {
     private var privacyContent: some View {
         Toggle("Oscura contenuti clinici", isOn: $appearance.privacyShieldEnabled)
         Text("Quando è attivo, MediFlow mantiene coperti i contenuti clinici anche mentre l'app è aperta.")
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
+            .lumeRole(.recordData, mac: .subheadline)
+            .foregroundStyle(.recordSecondary)
     }
 
     @ViewBuilder
@@ -772,15 +776,15 @@ struct SettingsWorkspaceView: View {
             VStack(alignment: .leading, spacing: 5) {
                 HStack {
                     Text(ambulatory.name)
-                        .font(.headline)
+                        .lumeRole(.recordIsland, mac: .headline)
                     if ambulatory.isDefault == true {
                         Text("Predefinito")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
+                            .lumeRole(.recordLabel, mac: .caption.weight(.semibold))
+                            .foregroundStyle(.recordSecondary)
                     }
                 }
                 if let address = ambulatory.address, !address.isEmpty {
-                    Text(address).font(.subheadline).foregroundStyle(.secondary)
+                    Text(address).lumeRole(.recordData, mac: .subheadline).foregroundStyle(.recordSecondary)
                 }
                 HStack {
                     Button("Rinomina") { ambulatoriesModel.beginRenaming(ambulatory) }
@@ -796,14 +800,14 @@ struct SettingsWorkspaceView: View {
 
     private func settingsMessage(_ message: String) -> some View {
         Text(message)
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
+            .lumeRole(.recordData, mac: .subheadline)
+            .foregroundStyle(.recordSecondary)
     }
 
     private func settingsStatusRow(_ label: String, value: String) -> some View {
         LabeledContent(label) {
             Text(value)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.recordSecondary)
         }
     }
 

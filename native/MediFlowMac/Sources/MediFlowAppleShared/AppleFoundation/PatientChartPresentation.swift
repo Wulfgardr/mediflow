@@ -115,7 +115,7 @@ struct ProtectedFormField: View {
     var body: some View {
         LabeledContent(label) {
             Label("Dato protetto", systemImage: "lock.fill")
-                .font(.footnote).foregroundStyle(.secondary)
+                .lumeRole(.recordMeta, mac: .footnote).foregroundStyle(.recordSecondary)
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(identifier)
@@ -132,7 +132,7 @@ struct PatientChartContentsDisclosureStyle: DisclosureGroupStyle {
                     configuration.label
                     Spacer(minLength: 8)
                     Image(systemName: configuration.isExpanded ? "chevron.down" : "chevron.right")
-                        .font(.caption)
+                        .lumeRole(.recordMeta)
                 }
                 .frame(maxWidth: .infinity, minHeight: LumeGeometry.rowHeight, alignment: .leading)
                 .contentShape(Rectangle())
@@ -166,9 +166,8 @@ struct PatientChartGroup<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
-                .font(.headline)
+                .lumeRole(.recordIsland)
                 .foregroundStyle(.primary)
-                .padding(.horizontal, 4)
                 .accessibilityAddTraits(.isHeader)
             VStack(alignment: .leading, spacing: 12) { content }
                 .padding(14)
@@ -200,21 +199,20 @@ struct PatientChartField: View {
             : AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
         layout {
             Text(label)
-                .font(labelIsCode ? .system(.subheadline, design: .monospaced) : .subheadline)
-                .foregroundStyle(.secondary)
+                .lumeRole(labelIsCode ? .code : .recordData)
+                .foregroundStyle(.recordSecondary)
                 .frame(width: columns ? 132 : nil, alignment: .leading)
             Group {
                 switch value {
                 case .recorded(let text):
                     Text(text)
-                        .font(isCode ? .system(.body, design: .monospaced) : .body)
+                        .lumeRole(isCode ? .code : .recordText)
                         .foregroundStyle(.primary)
-                        .monospacedDigit()
                 case .missing:
-                    Text("Non registrato").font(.footnote).foregroundStyle(.secondary)
+                    Text("Non registrato").lumeRole(.recordMeta).foregroundStyle(.recordSecondary)
                 case .protected:
                     Label("Dato protetto", systemImage: "lock.fill")
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .lumeRole(.recordMeta).foregroundStyle(.recordSecondary)
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
@@ -228,7 +226,7 @@ struct PatientChartProse: View {
     let text: String
     var body: some View {
         Text(text)
-            .font(.body)
+            .lumeRole(.recordText)
             .lineSpacing(3)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)

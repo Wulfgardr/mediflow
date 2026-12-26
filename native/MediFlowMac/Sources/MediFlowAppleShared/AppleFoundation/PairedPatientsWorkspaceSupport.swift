@@ -19,7 +19,15 @@ enum PairedPatientsWorkspaceSupport {
 
     static let clinicalPreviewCap = HomeBaseClinicalListLimit.boundaryMaximum
 
+    #if os(iOS)
+    static let birthDateFormatter = ClinicalDatePresentation.recordBirthDate
+    static let recordDateFormatter = ClinicalDatePresentation.recordDay
+    private static let therapyDayFormatter = ClinicalDatePresentation.recordDay
+    #else
     static let birthDateFormatter = ClinicalDatePresentation.birthDate
+    static let recordDateFormatter = ClinicalDatePresentation.timestamp
+    private static let therapyDayFormatter = ClinicalDatePresentation.numericDay
+    #endif
 
     static func age(from birthDate: Date?, at now: Date = Date(), calendar: Calendar = Calendar(identifier: .gregorian)) -> Int? {
         guard let birthDate else { return nil }
@@ -93,7 +101,11 @@ enum PairedPatientsWorkspaceSupport {
                              birthDatePrecision: String?, birthYear: Int?) -> [IdentityRow] {
         var rows: [IdentityRow] = []
         if identifierType == "none" {
+            #if os(macOS)
             rows.append(IdentityRow(label: "Identificativo", value: "Non ancora disponibile", isCode: false))
+            #else
+            rows.append(IdentityRow(label: "Identificativo", value: PatientIdentityForm.label("none"), isCode: false))
+            #endif
         } else if let code = cleanedPatientWorkspaceValue(taxCode) {
             rows.append(IdentityRow(label: identifierTitle(code, type: identifierType), value: code, isCode: true))
         }
@@ -148,8 +160,6 @@ enum PairedPatientsWorkspaceSupport {
 
     static let entryDateFormatter = ClinicalDatePresentation.timestamp
 
-    private static let therapyDayFormatter = ClinicalDatePresentation.numericDay
-
     static func therapyDateLine(for therapy: HomeBaseTherapySummary) -> String {
         guard let date = therapy.startDate else {
             return therapy.endDate.map { "Inizio non noto · Fine \(therapyDayFormatter.string(from: $0))" } ?? "Inizio non noto"
@@ -190,7 +200,7 @@ struct PairedPatientFlagChip: View {
             if tone == .positive { Image(systemName: "checkmark") }
             Text(text)
         }
-        .font(.caption.weight(.semibold))
+        .lumeRole(.recordLabel, mac: .caption.weight(.semibold))
         .foregroundStyle(isOnProminentBackground ? Color.primary : toneColor)
         .accessibilityElement(children: .combine)
     }
@@ -269,9 +279,9 @@ struct PairedPatientSectionHeader: View {
                 ClinicalSectionTitle(title, systemImage: systemImage, accent: accent)
                 if let itemCount {
                     Text("\(itemCount)")
-                        .font(.headline)
+                        .lumeRole(.recordIsland, mac: .headline)
                         .monospacedDigit()
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.recordSecondary)
                         .accessibilityLabel("\(title): \(itemCount) nell'elenco caricato")
                         .accessibilityIdentifier("\(refreshIdentifier)-count")
                 }
@@ -288,7 +298,7 @@ struct PairedPatientSectionHeader: View {
         Button(action: action) {
             Label("Aggiorna", systemImage: "arrow.clockwise")
         }
-        .font(.caption)
+        .lumeRole(.recordData, mac: .caption)
         .disabled(model.isWorking || model.selectedPatient == nil)
         .accessibilityIdentifier(refreshIdentifier)
     }
@@ -307,14 +317,14 @@ struct PairedPatientFormButtons: View {
                 Button("Annulla") {
                     onCancel()
                 }
-                .font(.caption)
+                .lumeRole(.recordData, mac: .caption)
             }
             Button {
                 onSubmit()
             } label: {
                 Label(primaryLabel, systemImage: "checkmark.circle")
             }
-            .font(.caption)
+            .lumeRole(.recordData, mac: .caption)
             .disabled(!canSubmit)
             .accessibilityIdentifier(primaryIdentifier)
         }

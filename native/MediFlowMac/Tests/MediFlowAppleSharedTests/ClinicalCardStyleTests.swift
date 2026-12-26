@@ -80,19 +80,6 @@ final class ClinicalCardStyleTests: XCTestCase {
         XCTAssertTrue(workspace.contains(#".accessibilityIdentifier("homebase-create-entry-button")"#))
     }
 
-    func testTabletScopeContainerAndSelectionUseTheControlRadius() throws {
-        let source = try appleSource("AppleFoundation/PairedPatientsWorklistView.swift")
-        let control = source.components(separatedBy: "private var tabletPatientViewModePicker: some View {").last!
-            .components(separatedBy: "#if os(macOS)").first!
-        XCTAssertTrue(source.contains("else if isTabletList"))
-        XCTAssertEqual(control.components(separatedBy: "RoundedRectangle(cornerRadius: LumeGeometry.controlRadius)").count - 1, 2)
-        XCTAssertFalse(control.contains("Capsule"))
-        XCTAssertFalse(control.contains(".segmented"))
-        let workspace = try appleSource("AppleFoundation/PairedPatientsWorkspaceView.swift")
-        XCTAssertTrue(workspace.contains("patient-worklist-control-group"))
-        XCTAssertTrue(workspace.contains(".sharedBackgroundVisibility(.hidden)"))
-    }
-
     func testMacWorklistUsesFlatSelectionAndDesktopDensity() throws {
         let source = try appleSource("AppleFoundation/PairedPatientsWorklistView.swift")
         XCTAssertFalse(source.contains("List(selection: $selection)"))
@@ -141,18 +128,24 @@ final class ClinicalCardStyleTests: XCTestCase {
         XCTAssertTrue(source.contains("patient-detail-unavailable"))
     }
 
-    func testTabletRowsUseSingleLineAndTouchRowHeight() throws {
+    func testPatientRowsDoNotDependOnThePosture() throws {
         let source = try appleSource("AppleFoundation/PairedPatientsWorklistView.swift")
-        XCTAssertTrue(source.contains("isTabletList && !dynamicTypeSize.isAccessibilitySize"))
-        XCTAssertTrue(source.contains(".frame(height: LumeGeometry.rowHeight)"))
-        XCTAssertTrue(source.contains(".lineLimit(1)"))
-        XCTAssertTrue(source.contains(".padding(.vertical, usesDenseRows ? 0 : 14)"))
+        for posture in ["verticalSizeClass", "horizontalSizeClass", "isTabletList", "userInterfaceIdiom"] {
+            XCTAssertFalse(source.contains(posture), posture)
+        }
+        XCTAssertTrue(source.contains(".frame(minHeight: 44)"))
     }
 
     func testWritingThresholdStaysOutsideTheScrollingComposer() throws {
         let workspace = try appleSource("AppleFoundation/PairedPatientsWorkspaceView.swift")
         let composer = try appleSource("AppleFoundation/PairedDiaryComposerView.swift")
-        XCTAssertTrue(workspace.contains("if !separatesDiary { mobilePatientThreshold("))
+        XCTAssertTrue(workspace.contains("""
+                    }
+                }
+            }
+            mobilePatientThreshold
+        }
+"""))
         XCTAssertTrue(workspace.contains("diary-writing-threshold"))
         XCTAssertTrue(composer.contains("@Binding var isCreatingEntry: Bool"))
         XCTAssertTrue(workspace.contains(".disabled(!model.canCreateEntry)"))
@@ -185,22 +178,23 @@ final class ClinicalCardStyleTests: XCTestCase {
         XCTAssertTrue(workspace.contains("AnyLayout(HStackLayout(alignment: .top, spacing: 28))"))
     }
 
-    func testRegularNavigationContainsSixAreasAndLock() throws {
+    func testMobileNavigationReachesSixAreasAndLock() throws {
         let source = try appleSource("AppleFoundationViews.swift")
-        XCTAssertTrue(source.contains("mobileClinicalSidebar.frame(width: 192)"))
-        XCTAssertTrue(source.contains("ForEach(ClinicalWorkspaceSection.clinicalSections)"))
+        XCTAssertEqual(source.components(separatedBy: "Tab(MobileWorkspaceTab.").count - 1, MobileWorkspaceTab.allCases.count)
+        XCTAssertFalse(source.contains("for: .tabBar"))
         XCTAssertEqual(ClinicalWorkspaceSection.clinicalSections, [.patients, .agenda, .diary, .analytics, .scales])
         for item in ClinicalWorkspaceSection.clinicalSections + ClinicalWorkspaceSection.settingsSections {
             XCTAssertEqual(ClinicalNavigationArea(rawValue: item.rawValue)?.isAvailable(on: .mobile), true, item.rawValue)
         }
-        XCTAssertTrue(source.contains("clinical-workspace-lock-button"))
         XCTAssertTrue(source.contains("await workspaceModel.lockSessionNow()"))
+        let settings = try appleSource("AppleFoundation/SettingsWorkspaceView.swift")
+        XCTAssertTrue(settings.contains("await accessModel.lockSession(using: workspaceModel)"))
     }
 
     func testDiaryUsesChronologyMarginSettingAndRegistration() throws {
         let source = try appleSource("AppleFoundation/PairedPatientDiarySection.swift")
         XCTAssertTrue(source.contains(".frame(width: usesDiaryMargin ? 84 : nil"))
-        XCTAssertTrue(source.contains("Text(setting).font(.caption).foregroundStyle(.secondary)"))
+        XCTAssertTrue(source.contains("Text(setting).lumeRole(.recordMeta, mac: .caption).foregroundStyle(.recordSecondary)"))
         XCTAssertTrue(source.contains("Text(type.title).inkRegister(weight: .semibold)"))
         XCTAssertTrue(source.contains("Label(registrationCaption(entry), systemImage: \"circle.fill\")"))
         XCTAssertTrue(source.contains("PairedPatientsWorkspaceSupport.diaryRegistration(recordedBy: entry.recordedBy, createdAt: entry.createdAt)"))
@@ -282,8 +276,8 @@ final class ClinicalCardStyleTests: XCTestCase {
             let body = String(tail[..<end])
             XCTAssertTrue(body.contains("patientAllergyStatus(detail)"), name)
             if name == "compactPatientHeader" {
-                XCTAssertLessThan(try XCTUnwrap(body.range(of: "patientAllergyStatus(detail)")).lowerBound,
-                                  try XCTUnwrap(body.range(of: "DisclosureGroup(")).lowerBound)
+                XCTAssertGreaterThan(try XCTUnwrap(body.range(of: "patientAllergyStatus(detail)")).lowerBound,
+                                     try XCTUnwrap(body.range(of: "\"patient-compact-header-disclosure\"")).upperBound)
             }
         }
         XCTAssertTrue(source.contains("model.isPatientFieldLocked(.allergies) || result.isUnreadable"))
@@ -301,7 +295,6 @@ final class ClinicalCardStyleTests: XCTestCase {
     /// numero scritto a mano accanto alla scala è come le due bande d'avviso a
     /// 12 su macOS, dove 12 è il raggio del piano e non quello dei controlli.
     func testViewRadiiComeFromTheLumeScale() throws {
-        try testTabletScopeContainerAndSelectionUseTheControlRadius()
         let nativeDirectory = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()

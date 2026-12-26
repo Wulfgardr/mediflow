@@ -25,13 +25,13 @@ final class MobileVisitTests: XCTestCase {
         MobileVisitContext(serverURL: server, tlsPin: tlsFingerprint, pairedClientID: client, pairedTokenDigest: Data(repeating: token, count: 32),
             archiveGeneration: archive, operatorID: operatorID, scopeID: scope, patientID: patient)
     }
-    private func dossier(context: MobileVisitContext? = nil, version: Int = 1, at: Date? = nil) -> MobileVisitDossier {
+    private func dossier(context: MobileVisitContext? = nil, version: Int = 1, at: Date? = nil, person: MobileVisitPerson? = nil) -> MobileVisitDossier {
         let time = at ?? instant
         return MobileVisitDossier(id: UUID(), context: context ?? self.context(), patientName: "Paziente Sintetico",
             acquiredAt: time, expiresAt: time.addingTimeInterval(86_400), sections: [
                 MobileVisitSection(id: "profile", source: "canonical/profile", rows: [
                     .init(id: "synthetic-patient", version: version, text: "Profilo sintetico")])
-            ], omissions: ["Documenti"])
+            ], omissions: ["Documenti"], person: person)
     }
     private func model(now: @escaping () -> Date) -> MobileVisitModel {
         MobileVisitModel(store: store, unlocker: VisitTestUnlock(key: key), now: now)
@@ -92,6 +92,7 @@ final class MobileVisitTests: XCTestCase {
         XCTAssertEqual(restored.note.text, "Appunto precedente")
         XCTAssertNil(restored.note.visitDate)
         XCTAssertNil(restored.dossier.allergies)
+        XCTAssertNil(restored.dossier.person)
         XCTAssertTrue(restored.dossier.sections[0].rows[0].isPastTherapy)
         XCTAssertEqual(try Data(contentsOf: file), sealed)
     }
@@ -322,7 +323,7 @@ final class MobileVisitTests: XCTestCase {
         mobile.saveNote("Proposta clinica sintetica", for: try XCTUnwrap(mobile.selectedNote?.id))
         let changed = VisitTestReader(dossier: dossier(version: 2), login: 2)
         await mobile.reviewOnline(id: id, freshLogin: { _ in changed })
-        XCTAssertTrue(mobile.statusMessage?.contains("Fonti cambiate") == true)
+        XCTAssertEqual(mobile.statusMessage, "Sul Mac la scheda è stata aggiornata.")
         var inserted = false
         await mobile.importReviewedNote(confirmed: true, freshLogin: { _ in VisitTestReader(dossier: self.dossier(version: 3), login: 3) },
             insertIntoOrdinaryComposer: { _ in inserted = true })
@@ -466,6 +467,112 @@ final class MobileVisitTests: XCTestCase {
         XCTAssertEqual(listStatus(mobile), .registered)
     }
 
+    func testUnlockReturnsToTheVisitThatWasOpen() async throws {
+        let (_, id) = try await prepared()
+        let (workspace, coordinator) = visits()
+        await coordinator.unlock()
+        XCTAssertNil(coordinator.vault.selectedNote)
+        coordinator.vault.open(id)
+        coordinator.vault.saveNote("Visita sintetica", for: id)
+        for end in [coordinator.lock, coordinator.invalidateAuthority] {
+            end()
+            XCTAssertFalse(coordinator.vault.isUnlocked)
+            XCTAssertNil(coordinator.vault.selectedNote)
+            XCTAssertTrue(coordinator.vault.retainedNotes.isEmpty)
+            XCTAssertTrue(coordinator.vault.noteText.isEmpty)
+            end()
+            await coordinator.unlock()
+            XCTAssertEqual(coordinator.vault.selectedNote?.id, id)
+            XCTAssertEqual(coordinator.vault.noteText, "Visita sintetica")
+            XCTAssertTrue(coordinator.vault.canEditNote(id))
+        }
+        coordinator.closeDossier()
+        coordinator.lock()
+        await coordinator.unlock()
+        XCTAssertNil(coordinator.vault.selectedNote)
+        XCTAssertNotNil(workspace)
+    }
+
+    func testUnlockNeverReopensAVisitAlreadySent() async throws {
+        let (_, id) = try await prepared()
+        let (workspace, coordinator) = visits()
+        await coordinator.unlock()
+        coordinator.vault.open(id)
+        coordinator.vault.saveNote("Visita sintetica", for: id)
+        let (binding, entry) = try submitted(coordinator.vault, id)
+        coordinator.vault.open(id)
+        coordinator.lock()
+        await coordinator.unlock()
+        XCTAssertTrue(coordinator.vault.isUnlocked)
+        XCTAssertNil(coordinator.vault.selectedNote)
+        XCTAssertFalse(coordinator.vault.canEditNote(id))
+        try coordinator.vault.confirm(binding, entry: entry)
+        coordinator.vault.open(id)
+        coordinator.lock()
+        await coordinator.unlock()
+        XCTAssertNil(coordinator.vault.selectedNote)
+        XCTAssertFalse(coordinator.vault.canEditNote(id))
+        XCTAssertNotNil(workspace)
+    }
+
+    private func visits() -> (PairedPatientsWorkspaceModel, MobileVisitProductCoordinator) {
+        let suite = "MobileVisitTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let workspace = PairedPatientsWorkspaceModel(
+            pairedStore: HomeBasePairedStore(userDefaults: defaults,
+                keychainReader: { _, _ in .success(nil) }, keychainWriter: { _, _, _ in .success(()) },
+                keychainDeleter: { _, _ in .success(()) }),
+            cacheStore: HomeBasePatientCacheStore(cacheDirectory: directory.appendingPathComponent("cache"),
+                keyProvider: { throw MobileVisitError.denied }))
+        return (workspace, MobileVisitProductCoordinator(workspace: workspace, store: store, unlocker: VisitTestUnlock(key: key)))
+    }
+
+    func testDoubtfulWordsStopTheImportUntilSettledOrCorrected() async throws {
+        let (mobile, id) = try await prepared()
+        mobile.saveNote("Peso 61,9 kg, pressione 130 su 75", for: id)
+        mobile.lock()
+        var saved = try store.read(key: key)
+        XCTAssertNil(saved[0].note.doubts)
+        saved[0].note.doubts = ["61,9 kg", "130 su 75", "parole tolte"]
+        try store.write(saved, key: key)
+        await mobile.unlock()
+        mobile.open(id)
+        XCTAssertEqual(mobile.selectedNote?.doubts, ["61,9 kg", "130 su 75"])
+        XCTAssertThrowsError(try mobile.prepareImport(recordID: id)) { XCTAssertEqual($0 as? MobileVisitError, .openDoubts) }
+        mobile.settleDoubt("61,9 kg", for: id)
+        XCTAssertEqual(mobile.selectedNote?.doubts, ["130 su 75"])
+        XCTAssertEqual(mobile.text(for: id), "Peso 61,9 kg, pressione 130 su 75")
+        XCTAssertThrowsError(try mobile.prepareImport(recordID: id))
+        mobile.saveNote("Peso 61,9 kg, pressione 135 su 75", for: id)
+        XCTAssertEqual(mobile.selectedNote?.doubts, [])
+        XCTAssertEqual(try mobile.prepareImport(recordID: id).text, "Peso 61,9 kg, pressione 135 su 75")
+    }
+
+    func testChangeSinceTheCopyIsNamedInWords() {
+        func copy(_ rows: [String: (Int, String)]) -> MobileVisitDossier {
+            MobileVisitDossier(id: UUID(), context: context(), patientName: "Paziente Sintetico", acquiredAt: instant,
+                expiresAt: instant.addingTimeInterval(86_400), sections: ["allergies", "therapies", "profile", "diary"].compactMap { id in
+                    rows[id].map { MobileVisitSection(id: id, source: id, rows: [.init(id: id, version: $0.0, text: $0.1)]) }
+                }, omissions: [])
+        }
+        let before = copy(["allergies": (1, "Lattice"), "therapies": (1, "Farmaco A"), "diary": (1, "Voce")])
+        XCTAssertNil(before.changeText(since: before))
+        XCTAssertEqual(copy(["allergies": (1, "Lattice"), "therapies": (2, "Farmaco B"), "diary": (2, "Voce nuova")]).changeText(since: before),
+                       "Sul Mac è cambiato: terapie, diario.")
+        XCTAssertEqual(copy(["allergies": (1, "Penicillina"), "therapies": (1, "Farmaco A"), "diary": (1, "Voce")]).changeText(since: before),
+                       "Sul Mac è cambiato: allergie.")
+        XCTAssertEqual(copy(["allergies": (2, "Lattice"), "therapies": (1, "Farmaco A"), "diary": (1, "Voce")]).changeText(since: before),
+                       "Sul Mac la scheda è stata aggiornata.")
+    }
+
+    func testOnlyUnsettledNotesAwaitADecision() {
+        for status in [MobileVisitNoteStatus.awaitingReceipt, .editedAfterRegistration, .notRegistered] {
+            XCTAssertTrue(status.needsDecision, status.title)
+        }
+        for status in [MobileVisitNoteStatus.registered, .empty] { XCTAssertFalse(status.needsDecision, status.title) }
+    }
+
     func testRewritingARegisteredNoteKeepsTheDateOfTheVisit() async throws {
         let (mobile, id) = try await prepared()
         mobile.saveNote("Visita sintetica", for: try XCTUnwrap(mobile.selectedNote?.id))
@@ -524,7 +631,7 @@ final class MobileVisitTests: XCTestCase {
 
     func testListStatusTitles() {
         XCTAssertEqual([MobileVisitNoteStatus.awaitingReceipt, .registered, .editedAfterRegistration, .notRegistered, .empty].map(\.title),
-            ["Invio da verificare", "Registrato", "Modificato dopo la registrazione", "Non registrato", "Nessun appunto"])
+            ["Invio da verificare", "Registrata", "Modificata dopo la registrazione", "Appunto non registrato", "Nessun appunto"])
     }
 
     func testPreviewNormalizesSpacesAndStopsAtTheLastWholeWord() async throws {
@@ -693,6 +800,52 @@ private final class VisitTestUnlock: MobileVisitUnlocking {
 }
 
 @MainActor
+extension MobileVisitTests {
+    func testALatePreparationNeverReplacesTheOpenVisit() async throws {
+        let mobile = model(now: { self.instant })
+        await mobile.prepare(patientID: "synthetic-patient", online: VisitTestReader(dossier: dossier()), consent: true)
+        let open = try XCTUnwrap(mobile.selected?.id)
+        mobile.closeDossier()
+        let slow = VisitTestReader(dossier: dossier(context: context(patient: "synthetic-other")))
+        slow.suspend = true
+        let task = Task { await mobile.prepare(patientID: "synthetic-other", online: slow, consent: true) }
+        while slow.continuation == nil { await Task.yield() }
+        mobile.open(open)
+        mobile.saveNote("Appunto in corso", for: open)
+        slow.resume()
+        await task.value
+        XCTAssertEqual(mobile.selectedNote?.id, open)
+        XCTAssertEqual(mobile.noteText, "Appunto in corso")
+        XCTAssertEqual(mobile.retainedNotes.count, 2, "La copia chiesta resta comunque sul dispositivo")
+        mobile.saveNote("Appunto finito", for: open)
+        XCTAssertEqual(mobile.text(for: open), "Appunto finito")
+    }
+
+    func testALateReviewNeverReplacesTheOpenVisit() async throws {
+        let mobile = model(now: { self.instant })
+        await mobile.prepare(patientID: "synthetic-patient", online: VisitTestReader(dossier: dossier()), consent: true)
+        let reviewed = try XCTUnwrap(mobile.selected?.id)
+        mobile.saveNote("Appunto da rivedere", for: reviewed)
+        await mobile.prepare(patientID: "synthetic-other",
+            online: VisitTestReader(dossier: dossier(context: context(patient: "synthetic-other"))), consent: true)
+        let open = try XCTUnwrap(mobile.selected?.id)
+        for leaves in [false, true] {
+            let slow = VisitTestReader(dossier: dossier(), login: 2)
+            slow.suspend = true
+            let task = Task { await mobile.reviewOnline(id: reviewed, freshLogin: { _ in slow }) }
+            while slow.continuation == nil { await Task.yield() }
+            if leaves { mobile.closeDossier() } else { mobile.open(open) }
+            slow.resume()
+            await task.value
+            XCTAssertEqual(mobile.selectedNote?.id, leaves ? nil : open)
+            XCTAssertNil(mobile.onlineReview, "Una revisione non più in vista non si può registrare")
+        }
+        await mobile.reviewOnline(id: reviewed, freshLogin: { _ in VisitTestReader(dossier: self.dossier(), login: 2) })
+        XCTAssertEqual(mobile.selectedNote?.id, reviewed)
+        XCTAssertNotNil(mobile.onlineReview)
+    }
+}
+
 private final class VisitTestReader: MobileVisitOnlineReading {
     let dossier: MobileVisitDossier
     let loginDigest: Data
@@ -742,6 +895,73 @@ extension MobileVisitTests {
         }
     }
 
+    func testPersonComesFromTheProfileAlreadyReadAndNeverInventsContacts() async throws {
+        let address = try XCTUnwrap(CryptoService.encryptField("Via Inventata 12, Test", masterKey: key))
+        let wire = VisitWireFixture(contacts: ["birthDate": "1947-03-14T00:00:00.000Z", "address": address,
+            "phone": "ENC:invalid:unreadable", "caregiver": "Figlia, 300 0000000"])
+        let copy = try await wireAdapter(wire).acquire(patientID: "synthetic-patient", forImport: false)
+        let person = try XCTUnwrap(copy.person)
+        XCTAssertEqual(person.address, "Via Inventata 12, Test")
+        XCTAssertNil(person.phone)
+        XCTAssertEqual(person.unreadable, [.phone])
+        XCTAssertEqual(person.caregiverNumbers.map(\.url.absoluteString), ["tel:3000000000"])
+        XCTAssertEqual(person.directions?.absoluteString, "https://maps.apple.com/?daddr=Via%20Inventata%2012%2C%20Test")
+        XCTAssertEqual(person.ageText(at: instant), "79 anni")
+        XCTAssertEqual(wire.requests.count, 12)
+        let empty = try await wireAdapter(VisitWireFixture()).acquire(patientID: "synthetic-patient", forImport: false)
+        XCTAssertEqual(empty.person, MobileVisitPerson())
+        XCTAssertNil(empty.person?.directions)
+        XCTAssertEqual(empty.person?.canCall, false)
+    }
+
+    func testPersonSurvivesASecondPreparationAndAnOlderCopyKeepsItsNote() async throws {
+        let first = MobileVisitPerson(birthYear: 1950, address: "Via Inventata 1")
+        let second = MobileVisitPerson(birthYear: 1950, address: "Via Inventata 2")
+        let mobile = model(now: { self.instant })
+        for person in [first, second] {
+            await mobile.prepare(patientID: "synthetic-patient", online: VisitTestReader(dossier: dossier(person: person)), consent: true)
+            XCTAssertEqual(try store.read(key: key).map(\.dossier.person), [person])
+        }
+        mobile.saveNote("Appunto", for: try XCTUnwrap(mobile.selectedNote?.id))
+        var records = try store.read(key: key)
+        records[0].dossier.person = nil
+        try store.write(records, key: key)
+        let reopened = model(now: { self.instant })
+        await reopened.unlock()
+        XCTAssertEqual(reopened.retainedNotes.first?.preview, "Appunto")
+        XCTAssertEqual(reopened.dossiers.count, 1)
+    }
+
+    func testPhoneNumbersAreReadFromFreeTextWithoutGuessing() {
+        for (text, expected) in [("00 0000000", ["tel:000000000"]), ("00/0000000", ["tel:000000000"]),
+                                 ("+39 300 0000000", ["tel:+393000000000"]),
+                                 ("00 0000000 / 300 0000000", ["tel:000000000", "tel:3000000000"]),
+                                 ("000000000/3000000000", ["tel:000000000", "tel:3000000000"]),
+                                 ("00 0000000 - 300 0000000", ["tel:000000000", "tel:3000000000"]),
+                                 ("Figlia Xone 300.000.0000; vicino 00-0000001", ["tel:3000000000", "tel:000000001"]),
+                                 ("300 0000000, 300 0000000", ["tel:3000000000"]),
+                                 ("Interno 12, nata il 14/03/1947", []), ("", []), ("Da chiedere", [])] {
+            XCTAssertEqual(MobileVisitPhoneNumber.read(in: text).map(\.url.absoluteString), expected, text)
+        }
+        XCTAssertEqual(MobileVisitPhoneNumber.read(in: nil), [])
+        XCTAssertEqual(MobileVisitPhoneNumber.read(in: "Casa 00 0000000.").first?.written, "00 0000000")
+    }
+
+    func testEveryAllergyWordingKeepsItsMeaning() {
+        func reading(_ text: String?) -> MobileVisitAllergies {
+            .init(text.map { MobileVisitSection(id: "allergies", source: "patient.allergies", rows: [.init(id: "a", version: 1, text: $0)]) })
+        }
+        XCTAssertEqual(reading(nil), .unknown(MobileVisitAllergies.missingText))
+        XCTAssertEqual(reading(""), .unknown(MobileVisitAllergies.missingText))
+        XCTAssertEqual(reading("Nessuna allergia registrata nella scheda"), .noneRecorded)
+        XCTAssertEqual(reading("Allergie presenti ma non leggibili"), .unknown("Allergie presenti ma non leggibili"))
+        XCTAssertEqual(reading("Allergie non ricevute dal Mac"), .unknown("Allergie non ricevute dal Mac"))
+        let list = reading("Penicillina · Orticaria · Grave\nLattice")
+        XCTAssertEqual(list, .list([.init(substance: "Penicillina", detail: "Orticaria, Grave"), .init(substance: "Lattice", detail: nil)]))
+        XCTAssertEqual(list.names, "Penicillina, Lattice")
+        XCTAssertEqual(list.spoken, "Allergie. Penicillina, Orticaria, Grave. Lattice")
+    }
+
     func testMissingAllergiesDifferFromExplicitNullAndCannotChangeDuringAcquisition() async throws {
         for (mode, expected) in [("missing-allergies", "Allergie non ricevute dal Mac"), ("normal", "Nessuna allergia registrata nella scheda")] {
             let copy = try await wireAdapter(VisitWireFixture(mode: mode)).acquire(patientID: "synthetic-patient", forImport: false)
@@ -765,7 +985,7 @@ extension MobileVisitTests {
         await mobile.prepare(patientID: "synthetic-patient", online: VisitTestReader(dossier: first), consent: true)
         mobile.saveNote("Appunto sintetico", for: try XCTUnwrap(mobile.selectedNote?.id))
         await mobile.reviewOnline(id: first.id, freshLogin: { _ in VisitTestReader(dossier: second, login: 2) })
-        XCTAssertTrue(mobile.statusMessage?.contains("Fonti cambiate") == true)
+        XCTAssertEqual(mobile.statusMessage, "Sul Mac è cambiato: allergie.")
         await mobile.importReviewedNote(confirmed: true, freshLogin: { _ in VisitTestReader(dossier: first, login: 2) },
             insertIntoOrdinaryComposer: { _ in XCTFail("Allergie cambiate dopo la rilettura") })
         XCTAssertNil(mobile.onlineReview)
@@ -818,14 +1038,14 @@ extension MobileVisitTests {
         let adapter = wireAdapter(wire)
         let acquired = try await adapter.acquire(patientID: "synthetic-patient", forImport: true)
         XCTAssertEqual(acquired.context.archiveGeneration, "archive-a")
-        XCTAssertEqual(acquired.sections.map(\.id), ["allergies", "therapies", "profile", "diary"])
+        XCTAssertEqual(acquired.sections.map(\.id), ["allergies", "therapies", "profile", "diary", "observations", "checkups"])
         XCTAssertEqual(acquired.revisions["therapies"]?["therapy-a"], 7)
         XCTAssertEqual(acquired.sections[1].rows.map(\.text), ["Farmaco sintetico · Dose sintetica · In corso"])
         XCTAssertEqual(acquired.revisions["diary"]?["entry-a"], 3)
-        XCTAssertTrue(acquired.sections.last!.rows[0].text.contains("campo non decifrabile"))
+        XCTAssertTrue(acquired.section("diary")!.rows[0].text.contains("campo non decifrabile"))
         XCTAssertEqual(acquired.expiresAt.timeIntervalSince(acquired.acquiredAt), 86_400)
-        XCTAssertFalse(acquired.omissions.isEmpty)
-        XCTAssertEqual(wire.requests.count, 10)
+        XCTAssertEqual(acquired.omissionText, "Esclusi dalla copia: documenti e allegati, prescrizioni.")
+        XCTAssertEqual(wire.requests.count, 12)
         XCTAssertTrue(wire.requests.allSatisfy { $0.httpMethod == "GET" })
         XCTAssertTrue(wire.requests.allSatisfy { $0.value(forHTTPHeaderField: "x-mediflow-paired-client-id") == "device-a" })
         let clinical = wire.requests.filter { $0.url?.path.contains("/patients/") == true }
@@ -833,6 +1053,63 @@ extension MobileVisitTests {
         XCTAssertTrue(clinical.allSatisfy { $0.cachePolicy == .reloadIgnoringLocalAndRemoteCacheData })
         XCTAssertTrue(clinical.allSatisfy { $0.value(forHTTPHeaderField: "Cookie")?.contains("ambulatory_id=scope-a") == true })
     }
+
+    func testValuesKeepTheLatestWithThePreviousAndOpenCheckupsKeepTheirDay() async throws {
+        let copy = try await wireAdapter(VisitWireFixture()).acquire(patientID: "synthetic-patient", forImport: false)
+        XCTAssertEqual(copy.section("observations")?.rows.map(\.lines), [
+            ["Peso", "61.9 kg", "Prima 62.4 kg, \(ClinicalDatePresentation.recordDay.string(from: try date("2026-10-08T09:00:00Z")))"],
+            ["Pressione sistolica", "130 mmHg"],
+        ])
+        XCTAssertEqual(copy.revisions["observations"], ["weight-b": 2, "pressure-a": 1])
+        XCTAssertEqual(copy.section("checkups")?.rows.map(\.id), ["checkup-late", "checkup-next"])
+        XCTAssertEqual(copy.section("checkups")?.rows.map(\.text), ["Creatinina e potassio\nA digiuno", "Medicazione\nNota non leggibile"])
+        let again = try JSONDecoder().decode(MobileVisitDossier.self, from: JSONEncoder().encode(copy))
+        XCTAssertEqual(again, copy)
+    }
+
+    func testAMacWithoutValuesOrCheckupsSaysSoInsteadOfShowingNone() async throws {
+        let wire = VisitWireFixture(mode: "old-mac")
+        let copy = try await wireAdapter(wire).acquire(patientID: "synthetic-patient", forImport: true)
+        XCTAssertNil(copy.section("observations"))
+        XCTAssertNil(copy.section("checkups"))
+        XCTAssertEqual(copy.omissionText, "Esclusi dalla copia: documenti e allegati, valori, controlli, prescrizioni.")
+        XCTAssertEqual(wire.requests.count, 10)
+        let updated = try await wireAdapter(VisitWireFixture()).acquire(patientID: "synthetic-patient", forImport: true)
+        XCTAssertTrue(updated.hasSameSources(as: copy), "Una copia preparata prima dell’aggiornamento si registra ancora")
+        XCTAssertTrue(copy.hasSameSources(as: updated))
+    }
+
+    func testAFailedReadOfValuesOrCheckupsStopsTheCopy() async throws {
+        for mode in ["missing-observations", "missing-checkups"] {
+            do {
+                _ = try await wireAdapter(VisitWireFixture(mode: mode)).acquire(patientID: "synthetic-patient", forImport: false)
+                XCTFail(mode)
+            } catch {}
+        }
+    }
+
+    func testChangedValuesAndCheckupsAskForANewReading() async throws {
+        let before = try await wireAdapter(VisitWireFixture()).acquire(patientID: "synthetic-patient", forImport: false)
+        let after = try await wireAdapter(VisitWireFixture(mode: "new-weight")).acquire(patientID: "synthetic-patient", forImport: true)
+        XCTAssertFalse(after.hasSameSources(as: before))
+        XCTAssertEqual(after.changeText(since: before), "Sul Mac è cambiato: valori, controlli.")
+    }
+
+    func testDueWordsCountWholeDays() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        let now = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 22, hour: 9)))
+        for (days, words, isLate) in [(-4, "Entro il 18 dicembre, in ritardo di 4 giorni", true), (-1, "Entro il 21 dicembre, in ritardo di un giorno", true),
+                                      (0, "Entro oggi", false), (3, "Entro il 25 dicembre", false), (14, "Entro il 5 gennaio 2027", false)] {
+            let date = try XCTUnwrap(calendar.date(byAdding: .day, value: days, to: now.addingTimeInterval(8 * 3600)))
+            let due = try XCTUnwrap(MobileVisitSection.Row(id: "a", version: 1, text: "Controllo", date: date).due(at: now, calendar: calendar))
+            XCTAssertEqual(due.text, words)
+            XCTAssertEqual(due.isLate, isLate, words)
+        }
+        XCTAssertNil(MobileVisitSection.Row(id: "a", version: 1, text: "Controllo").due(at: now))
+    }
+
+    private func date(_ text: String) throws -> Date { try XCTUnwrap(HomeBaseDateCoding.parseISO8601(text)) }
 
     func testCanonicalAdapterFailsOnRevokedPairingMissingSectionOrArchiveReplacement() async throws {
         for mode in ["revoked", "missing-therapy", "replaced", "wrong-patient", "wrong-scope", "no-write-permission"] {
@@ -865,8 +1142,10 @@ private final class VisitWireFixture: @unchecked Sendable {
     let mode: String
     let allergies: String?
     let diagnoses: String?
-    init(mode: String = "normal", allergies: String? = nil, diagnoses: String? = nil) {
+    let contacts: [String: Any]
+    init(mode: String = "normal", allergies: String? = nil, diagnoses: String? = nil, contacts: [String: Any] = [:]) {
         self.mode = mode
+        self.contacts = contacts
         self.allergies = allergies
         self.diagnoses = diagnoses
     }
@@ -878,7 +1157,8 @@ private final class VisitWireFixture: @unchecked Sendable {
         defer { lock.unlock() }
         recorded.append(request)
         let path = request.url!.path
-        let status = mode == "revoked" ? 403 : (mode == "missing-therapy" && path.hasSuffix("/therapies") ? 503 : 200)
+        let missing = ["missing-therapy": "/therapies", "missing-observations": "/observations", "missing-checkups": "/checkups"][mode]
+        let status = mode == "revoked" ? 403 : missing.map(path.hasSuffix) == true ? 503 : 200
         var object: Any = ["error": "synthetic denial"]
         if path == "/api/auth/profile" {
             profileReads += 1
@@ -892,7 +1172,8 @@ private final class VisitWireFixture: @unchecked Sendable {
                       "audit": ["actorType": "user", "actorBinding": "session-user"], "limitations": []] as [String: Any]
         } else if path.hasSuffix("/capabilities") {
             object = ["nodeId": "node-a", "operatingMode": "network-home-base", "protocolVersion": "1",
-                      "capabilities": ["network.replica.readonly-patients", "network.replica.write-clinical-diary"].map {
+                      "capabilities": (["network.replica.readonly-patients", "network.replica.write-clinical-diary"]
+                          + (mode == "old-mac" ? [] : ["network.replica.readonly-observations", "network.replica.readonly-checkups"])).map {
                           ["key": $0, "status": mode == "no-write-permission" && $0.contains("write") ? "unavailable" : "available",
                            "requiresPairing": true, "description": "synthetic"] as [String: Any]
                       }] as [String: Any]
@@ -912,9 +1193,28 @@ private final class VisitWireFixture: @unchecked Sendable {
         } else if path.hasSuffix("/therapies") {
             object = [["id": "therapy-a", "patientId": "synthetic-patient", "drugName": "Farmaco sintetico", "dosage": "Dose sintetica",
                        "status": "active", "startDate": "2026-10-25T09:00:00.000Z", "version": 7]] as [[String: Any]]
+        } else if path.hasSuffix("/observations") {
+            func observation(_ id: String, _ display: String, _ value: String, _ unit: String, _ day: String, version: Int = 1) -> [String: Any] {
+                ["id": id, "patientId": "synthetic-patient", "codeSystem": "http://loinc.org", "code": display, "display": display,
+                 "unitSystem": "http://unitsofmeasure.org", "unitCode": unit, "value": value, "observedAt": "\(day)T09:00:00.000Z", "version": version]
+            }
+            var removed = observation("weight-c", "Peso", "99", "kg", "2026-10-26")
+            removed["deletedAt"] = "2026-10-26T10:00:00.000Z"
+            object = [removed, observation("weight-b", "Peso", mode == "new-weight" ? "63.0" : "61.9", "kg", "2026-10-25", version: 2),
+                      observation("weight-a", "Peso", "62.4", "kg", "2026-10-08"),
+                      observation("pressure-a", "Pressione sistolica", "130", "mm[Hg]", "2026-10-08")]
+        } else if path.hasSuffix("/checkups") {
+            func checkup(_ id: String, _ title: String, _ day: String, status: String = "pending", notes: Any = NSNull()) -> [String: Any] {
+                ["id": id, "patientId": "synthetic-patient", "title": title, "date": "\(day)T09:00:00.000Z", "status": status, "notes": notes, "version": 1]
+            }
+            object = [checkup("checkup-next", "Medicazione", "2027-01-05", notes: "ENC:invalid:unreadable"),
+                      checkup("checkup-late", "Creatinina e potassio", mode == "new-weight" ? "2026-10-30" : "2026-10-18", notes: "A digiuno"),
+                      checkup("checkup-done", "Prelievo", "2026-10-10", status: "completed"),
+                      checkup("checkup-off", "Ecografia", "2026-10-09", status: "cancelled")]
         } else if path.hasSuffix("/synthetic-patient") {
             var patient = ["id": mode == "wrong-patient" ? "patient-b" : "synthetic-patient", "firstName": "Paziente", "lastName": "Sintetico",
                       "taxCode": "SYNTHETIC", "allergies": allergies as Any, "diagnoses": diagnoses as Any, "version": 2, "ambulatoryId": "scope-a"] as [String: Any]
+            patient.merge(contacts) { _, contact in contact }
             if mode == "missing-allergies" || (mode == "omit-second" && profileReads == 2) { patient["allergies"] = nil }
             if mode == "vary-allergies" && profileReads == 2 { patient["allergies"] = #"[{"substance":"A"}]"# }
             object = patient

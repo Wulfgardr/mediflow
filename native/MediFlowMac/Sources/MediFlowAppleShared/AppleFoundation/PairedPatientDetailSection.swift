@@ -15,8 +15,6 @@ struct PairedPatientDetailSection: View {
     var onOpenSummary: ((PatientChartSummaryCategory) -> Void)? = nil
     var summaryReturn: PatientChartSummaryReturn? = nil
     var allergies: [String] = []
-    var showsVisitChanges = false
-    var onShowAdjacentDiary: (() -> Void)?
     #if os(iOS)
     @ScaledMetric(relativeTo: .body) private var minimumNotesHeight: CGFloat = 24
     @Environment(\.patientChartScrollMemory) private var scrollMemory
@@ -37,8 +35,8 @@ struct PairedPatientDetailSection: View {
         PatientAllergyPill(allergies: allergies)
         if model.isPatientFieldLocked(.allergies) || PatientAllergiesCodec.decodeResult(detail.allergies).isUnreadable {
             Label("Allergie non disponibili", systemImage: "lock.fill")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+                .lumeRole(.recordMeta, mac: .footnote)
+                .foregroundStyle(.recordSecondary)
                 .accessibilityIdentifier("patient-allergies-unavailable")
         }
     }
@@ -303,15 +301,15 @@ struct PairedPatientDetailSection: View {
                         } label: {
                             HStack(alignment: .center, spacing: 12) {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(row.title).font(.subheadline.weight(.semibold))
+                                    Text(row.title).lumeRole(.recordRow, mac: .subheadline.weight(.semibold))
                                     Text(row.detail)
-                                        .font(.callout)
-                                        .foregroundStyle(.secondary)
+                                        .lumeRole(.recordText, mac: .callout)
+                                        .foregroundStyle(.recordSecondary)
                                         .fixedSize(horizontal: false, vertical: true)
                                 }
                                 Spacer(minLength: 0)
                                 Image(systemName: "chevron.right")
-                                    .font(.caption)
+                                    .lumeRole(.recordMeta, mac: .caption)
                                     .accessibilityHidden(true)
                             }
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -449,26 +447,11 @@ struct PairedPatientDetailSection: View {
     /// Editing stays in view. It is the action a clinician reaches for while
     /// reading the card, and burying it would cost a tap on every correction.
     private var primaryEditAction: some View {
-        Button {
-            model.startEditingPatient()
-        } label: {
-            Group {
-            #if os(iOS)
-            Text("Modifica")
-            #else
-            Label("Modifica", systemImage: "pencil")
-            #endif
-            }
-                #if os(iOS)
-                .font(.body)
-                .fixedSize(horizontal: true, vertical: false)
-                .padding(.horizontal, 4)
-                .frame(minWidth: 44, minHeight: 44)
-                .contentShape(Rectangle())
-                #endif
-        }
+        Button("Modifica", systemImage: "pencil") { model.startEditingPatient() }
+        #if os(macOS)
         .font(.caption)
         .labelStyle(.titleAndIcon)
+        #endif
         .disabled(model.isEditingPatient)
         .accessibilityLabel("Modifica paziente")
         .accessibilityIdentifier("edit-patient-button")
@@ -477,76 +460,73 @@ struct PairedPatientDetailSection: View {
     /// Everything a clinician does rarely: archive, delete, export, hand off.
     /// Full-length labels inside the menu, where there is room for them.
     private var patientActionsOverflowMenu: some View {
-        Menu {
-            #if os(iOS)
-            Button("Aggiorna scheda", systemImage: "arrow.clockwise") {
-                Task { await model.refreshPatientData() }
-            }
-            .disabled(!model.canRequestPatientDataRefresh)
-            .accessibilityIdentifier("patient-chart-refresh")
-            #endif
-            if let onShowAdjacentDiary {
-                Button("Affianca diario", systemImage: "rectangle.split.2x1", action: onShowAdjacentDiary)
-                    .accessibilityIdentifier("patient-spread-show-diary")
-            }
-            Divider()
-            if detail.isArchived == true {
-                Button {
-                    patientLifecycleSheet = .unarchive
-                } label: {
-                    Label("Riattiva", systemImage: "archivebox")
-                }
-                .disabled(!model.canUnarchivePatient)
-                .accessibilityIdentifier("unarchive-patient-button")
-            } else {
-                Button {
-                    patientLifecycleSheet = .archive
-                } label: {
-                    Label("Archivia", systemImage: "archivebox")
-                }
-                .disabled(!model.canArchivePatient)
-                .accessibilityIdentifier("archive-patient-button")
-            }
-            Button {
-                confirmsFHIRExport = true
-            } label: {
-                Label("Esporta FHIR", systemImage: "doc.badge.arrow.up")
-            }
-            .disabled(!model.canPrepareFHIRExport)
-            .accessibilityIdentifier("patient-export-fhir-button")
-            if let fhirURL = model.patientFHIRExportURL {
-                ShareLink(item: fhirURL) {
-                    Label("Condividi FHIR", systemImage: "square.and.arrow.up")
-                }
-                .accessibilityIdentifier("patient-share-fhir-button")
-            }
-            if model.showsLombardyFeatures {
-                Button {
-                    Task { await model.openPrregHandoff() }
-                } label: {
-                    Label("Prescrittivo regionale", systemImage: "arrow.up.forward.app")
-                }
-                .accessibilityIdentifier("patient-prreg-handoff-button")
-            }
-            Divider()
-            Button(role: .destructive) {
-                patientLifecycleSheet = .delete
-            } label: {
-                Label("Elimina", systemImage: "trash")
-            }
-            .disabled(!model.canSoftDeletePatient)
-            .accessibilityIdentifier("soft-delete-patient-button")
-        } label: {
+        Menu { patientActions } label: {
             Label("Altre azioni", systemImage: "ellipsis.circle")
+                #if os(macOS)
                 .font(.caption)
-                #if os(iOS)
-                .frame(minWidth: 44, minHeight: 44)
-                .contentShape(Rectangle())
                 #endif
         }
         .labelStyle(.iconOnly)
         .accessibilityLabel("Altre azioni sul paziente")
         .accessibilityIdentifier("patient-actions-overflow")
+    }
+
+    @ViewBuilder
+    private var patientActions: some View {
+        #if os(iOS)
+        Button("Aggiorna scheda", systemImage: "arrow.clockwise") {
+            Task { await model.refreshPatientData() }
+        }
+        .disabled(!model.canRequestPatientDataRefresh)
+        .accessibilityIdentifier("patient-chart-refresh")
+        #endif
+        Divider()
+        if detail.isArchived == true {
+            Button {
+                patientLifecycleSheet = .unarchive
+            } label: {
+                Label("Riattiva", systemImage: "archivebox")
+            }
+            .disabled(!model.canUnarchivePatient)
+            .accessibilityIdentifier("unarchive-patient-button")
+        } else {
+            Button {
+                patientLifecycleSheet = .archive
+            } label: {
+                Label("Archivia", systemImage: "archivebox")
+            }
+            .disabled(!model.canArchivePatient)
+            .accessibilityIdentifier("archive-patient-button")
+        }
+        Button {
+            confirmsFHIRExport = true
+        } label: {
+            Label("Esporta FHIR", systemImage: "doc.badge.arrow.up")
+        }
+        .disabled(!model.canPrepareFHIRExport)
+        .accessibilityIdentifier("patient-export-fhir-button")
+        if let fhirURL = model.patientFHIRExportURL {
+            ShareLink(item: fhirURL) {
+                Label("Condividi FHIR", systemImage: "square.and.arrow.up")
+            }
+            .accessibilityIdentifier("patient-share-fhir-button")
+        }
+        if model.showsLombardyFeatures {
+            Button {
+                Task { await model.openPrregHandoff() }
+            } label: {
+                Label("Prescrittivo regionale", systemImage: "arrow.up.forward.app")
+            }
+            .accessibilityIdentifier("patient-prreg-handoff-button")
+        }
+        Divider()
+        Button(role: .destructive) {
+            patientLifecycleSheet = .delete
+        } label: {
+            Label("Elimina", systemImage: "trash")
+        }
+        .disabled(!model.canSoftDeletePatient)
+        .accessibilityIdentifier("soft-delete-patient-button")
     }
 
     private var patientHeaderActionsGrid: some View {
@@ -566,7 +546,7 @@ struct PairedPatientDetailSection: View {
         } label: {
             patientHeaderActionLabel("Modifica", systemImage: "pencil")
         }
-        .font(.caption)
+        .lumeRole(.recordMeta, mac: .caption)
         .disabled(model.isEditingPatient)
         .accessibilityIdentifier("edit-patient-button")
         if detail.isArchived == true {
@@ -575,7 +555,7 @@ struct PairedPatientDetailSection: View {
             } label: {
                 patientHeaderActionLabel("Riattiva", systemImage: "archivebox")
             }
-            .font(.caption)
+            .lumeRole(.recordMeta, mac: .caption)
             .disabled(!model.canUnarchivePatient)
             .accessibilityIdentifier("unarchive-patient-button")
         } else {
@@ -584,7 +564,7 @@ struct PairedPatientDetailSection: View {
             } label: {
                 patientHeaderActionLabel("Archivia", systemImage: "archivebox")
             }
-            .font(.caption)
+            .lumeRole(.recordMeta, mac: .caption)
             .disabled(!model.canArchivePatient)
             .accessibilityIdentifier("archive-patient-button")
         }
@@ -593,7 +573,7 @@ struct PairedPatientDetailSection: View {
         } label: {
             patientHeaderActionLabel("Elimina", systemImage: "trash")
         }
-        .font(.caption)
+        .lumeRole(.recordMeta, mac: .caption)
         .disabled(!model.canSoftDeletePatient)
         .accessibilityIdentifier("soft-delete-patient-button")
         Button {
@@ -601,13 +581,13 @@ struct PairedPatientDetailSection: View {
         } label: {
             patientHeaderActionLabel("Esporta FHIR", systemImage: "doc.badge.arrow.up")
         }
-        .font(.caption)
+        .lumeRole(.recordMeta, mac: .caption)
         .disabled(!model.canPrepareFHIRExport)
         .accessibilityIdentifier("patient-export-fhir-button")
         if let fhirURL = model.patientFHIRExportURL {
             ShareLink(item: fhirURL) {
                 patientHeaderActionLabel("Condividi FHIR", systemImage: "square.and.arrow.up")
-                    .font(.caption)
+                    .lumeRole(.recordMeta, mac: .caption)
             }
             .accessibilityIdentifier("patient-share-fhir-button")
         }
@@ -617,7 +597,7 @@ struct PairedPatientDetailSection: View {
             } label: {
                 patientHeaderActionLabel("Prescrittivo regionale", systemImage: "arrow.up.forward.app")
             }
-            .font(.caption)
+            .lumeRole(.recordMeta, mac: .caption)
             .accessibilityIdentifier("patient-prreg-handoff-button")
         }
     }
@@ -631,7 +611,11 @@ struct PairedPatientDetailSection: View {
 
     /* DOB preserves its stored civil day in every device time zone. */
     private func birthDateText(_ date: Date) -> String {
+        #if os(iOS)
+        ClinicalDatePresentation.recordBirthDate.string(from: date)
+        #else
         ClinicalDatePresentation.birthDate.string(from: date)
+        #endif
     }
 
     @ViewBuilder
@@ -651,8 +635,8 @@ struct PairedPatientDetailSection: View {
     private var patientEditForm: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Modifica anagrafica")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .lumeRole(.recordLabel, mac: .caption.weight(.semibold))
+                .foregroundStyle(.recordSecondary)
             // keep the submitted fields stable until acknowledgement;
             // explicit cancellation and session lock retain their own controls.
             Group {
@@ -718,8 +702,8 @@ struct PairedPatientDetailSection: View {
                 .disabled(model.isPatientFieldLocked(.notes))
             if !model.lockedPatientFields.isEmpty {
                 Label("Alcuni dati cifrati non sono disponibili e non verranno modificati.", systemImage: "lock.fill")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .lumeRole(.recordMeta, mac: .caption)
+                    .foregroundStyle(.recordSecondary)
                     .accessibilityIdentifier("edit-patient-locked-fields-message")
             }
             Toggle("Archiviato", isOn: $model.editPatientIsArchived)
@@ -733,15 +717,15 @@ struct PairedPatientDetailSection: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text("Diagnosi")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .lumeRole(.recordLabel, mac: .caption.weight(.semibold))
+                    .foregroundStyle(.recordSecondary)
                 if !model.isPatientFieldLocked(.diagnoses) && !model.canEditPatientField(.diagnoses) {
                     unreadableField("Diagnosi")
                 }
                 ForEach(Array(model.editPatientDiagnoses.enumerated()), id: \.offset) { index, diagnosis in
                     HStack {
                         Text(diagnosis.displayText)
-                            .font(.callout)
+                            .lumeRole(.recordText, mac: .callout)
                         Spacer(minLength: 8)
                         Button(role: .destructive) {
                             model.removeDiagnosis(at: IndexSet(integer: index))
@@ -772,7 +756,7 @@ struct PairedPatientDetailSection: View {
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
                                 ClinicalCodePill(icd.code)
                                 Text(icd.description)
-                                    .font(.subheadline)
+                                    .lumeRole(.recordData, mac: .subheadline)
                                     .multilineTextAlignment(.leading)
                                     .fixedSize(horizontal: false, vertical: true)
                                 Spacer(minLength: 4)
@@ -805,22 +789,22 @@ struct PairedPatientDetailSection: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text("Esenzioni")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .lumeRole(.recordLabel, mac: .caption.weight(.semibold))
+                    .foregroundStyle(.recordSecondary)
                 if model.isPatientFieldLocked(.exemptions) {
                     Label("Esenzioni protette. Sblocca la sessione per consultarle.", systemImage: "lock.fill")
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .lumeRole(.recordMeta, mac: .footnote).foregroundStyle(.recordSecondary)
                 } else if !model.canEditPatientField(.exemptions) {
                     unreadableField("Esenzioni")
                 } else if model.editPatientExemptions.isEmpty {
                     Text("Nessuna esenzione")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
+                        .lumeRole(.recordMeta, mac: .caption)
+                        .foregroundStyle(.recordTertiary)
                 }
                 ForEach(model.editPatientExemptions, id: \.self) { code in
                     HStack {
                         Text(code)
-                            .font(.callout)
+                            .lumeRole(.recordText, mac: .callout)
                             .registro()
                         Spacer(minLength: 8)
                         Button(role: .destructive) {
@@ -878,14 +862,14 @@ struct PairedPatientDetailSection: View {
                         ProgressView()
                             .controlSize(.small)
                         Text("Ricerca catalogo esenzioni")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .lumeRole(.recordMeta, mac: .caption2)
+                            .foregroundStyle(.recordSecondary)
                     }
                 }
                 if let status = model.exemptionCatalogStatusMessage {
                     Text(status)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .lumeRole(.recordMeta, mac: .caption2)
+                        .foregroundStyle(.recordSecondary)
                 }
                 ForEach(model.exemptionCatalogResults) { exemption in
                     Button {
@@ -893,10 +877,12 @@ struct PairedPatientDetailSection: View {
                     } label: {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Text(exemption.code)
+                                #if os(macOS)
                                 .font(.caption.monospaced().weight(.semibold))
+                                #endif
                                 .codice()
                             Text(exemption.description)
-                                .font(.caption)
+                                .lumeRole(.recordMeta, mac: .caption)
                                 .lineLimit(2)
                             Spacer(minLength: 4)
                             Image(systemName: "plus.circle")
@@ -912,7 +898,7 @@ struct PairedPatientDetailSection: View {
 
     private func unreadableField(_ field: String) -> some View {
         Label(PatientStructuredFields.unreadableMessage(field), systemImage: "lock.fill")
-            .font(.footnote).foregroundStyle(.secondary)
+            .lumeRole(.recordMeta, mac: .footnote).foregroundStyle(.recordSecondary)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier(field == "Diagnosi" ? "patient-diagnoses-unreadable" : (field == "Esenzioni" ? "patient-exemptions-unreadable" : "patient-document-insights-unreadable"))
     }
@@ -920,7 +906,7 @@ struct PairedPatientDetailSection: View {
     @ViewBuilder
     private func structuredSignal(_ icon: String, _ count: Int?, _ field: String, locked: Bool) -> some View {
         if locked {
-            Label("\(field): dato protetto", systemImage: "lock.fill").font(.footnote).foregroundStyle(.secondary)
+            Label("\(field): dato protetto", systemImage: "lock.fill").lumeRole(.recordMeta, mac: .footnote).foregroundStyle(.recordSecondary)
         } else if let count {
             signalTile(icon, .exact(count), field)
         } else {
@@ -942,20 +928,20 @@ struct PairedPatientDetailSection: View {
                     .font(.caption)
                     .foregroundStyle(PlatformColors.secondaryInk)
                     #else
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .lumeRole(.recordMeta)
+                    .foregroundStyle(.recordSecondary)
                     #endif
                 Text(signal.displayText)
                     #if os(macOS)
                     .font(.title3.weight(.semibold))
                     #else
-                    .font(.callout.weight(.semibold))
+                    .lumeRole(.recordRow)
                     #endif
                     .registro()
             }
             Text(label)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+                .lumeRole(.recordMeta, mac: .caption2)
+                .foregroundStyle(.recordSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             if dynamicTypeSize >= .accessibility1 {
                 Spacer(minLength: 4)
@@ -1029,14 +1015,14 @@ struct PairedPatientDetailSection: View {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 6) {
                         Image(systemName: "calendar.badge.clock")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .lumeRole(.recordMeta, mac: .caption2)
+                            .foregroundStyle(.recordSecondary)
                         nextFollowUpText(next)
                     }
                     VStack(alignment: .leading, spacing: 4) {
                         Image(systemName: "calendar.badge.clock")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .lumeRole(.recordMeta, mac: .caption2)
+                            .foregroundStyle(.recordSecondary)
                         nextFollowUpText(next)
                     }
                 }
@@ -1047,8 +1033,8 @@ struct PairedPatientDetailSection: View {
 
     private func nextFollowUpText(_ next: HomeBaseCheckupSummary) -> some View {
         Text("Prossimo follow-up: \(ClinicalDatePresentation.day.string(from: next.date)) · \(next.title)")
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            .lumeRole(.recordMeta, mac: .caption)
+            .foregroundStyle(.recordSecondary)
             .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -1058,7 +1044,7 @@ struct PairedPatientDetailSection: View {
 private extension PairedPatientDetailSection {
     var mobilePatientChart: some View {
         VStack(alignment: .leading, spacing: 0) {
-            PatientClinicalOverview(model: model, detail: detail, showsVisitChanges: showsVisitChanges)
+            PatientClinicalOverview(model: model, detail: detail)
             PatientChartGroup("Riepilogo della cartella") {
                 mobileChartCounts
             }
@@ -1069,7 +1055,7 @@ private extension PairedPatientDetailSection {
             if model.isPatientFieldLocked(.notes) {
                 PatientChartGroup("Note") {
                     Label("Dato protetto", systemImage: "lock.fill")
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .lumeRole(.recordMeta).foregroundStyle(.recordSecondary)
                 }
             } else if let notes = cleanedPatientWorkspaceValue(detail.notes) {
                 PatientChartGroup("Note") { PatientChartProse(text: notes) }
@@ -1101,7 +1087,7 @@ private extension PairedPatientDetailSection {
                     label: detail.identifierType == "none"
                         ? "Identificativo"
                         : PairedPatientsWorkspaceSupport.identifierTitle(detail.taxCode, type: detail.identifierType),
-                    value: .make(detail.identifierType == "none" ? "Non ancora disponibile" : detail.taxCode),
+                    value: .make(detail.identifierType == "none" ? PatientIdentityForm.label("none") : detail.taxCode),
                     isCode: detail.identifierType != "none")
                 if detail.birthDatePrecision == "estimated", let year = detail.birthYear {
                     PatientChartField(label: "Anno di nascita stimato", value: .make(String(year)))
@@ -1130,19 +1116,22 @@ private extension PairedPatientDetailSection {
             }
         }
         .toolbar {
-            if onShowAdjacentDiary != nil {
-                ToolbarItem(placement: .topBarLeading) { patientActionsOverflowMenu }
-                    .patientBarItem()
-                ToolbarItem(placement: .topBarTrailing) { primaryEditAction }
-                    .patientBarItem()
-            } else {
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    primaryEditAction
-                    patientActionsOverflowMenu
-                }
-                .patientBarItem()
-            }
+            ToolbarItem(placement: .topBarTrailing) { primaryEditAction }
+            patientOverflow
         }
+    }
+
+    @ToolbarContentBuilder
+    private var patientOverflow: some ToolbarContent {
+        #if compiler(>=6.4)
+        if #available(iOS 27.0, *) {
+            ToolbarOverflowMenu { patientActions }
+        } else {
+            ToolbarItem(placement: .topBarTrailing) { patientActionsOverflowMenu }
+        }
+        #else
+        ToolbarItem(placement: .topBarTrailing) { patientActionsOverflowMenu }
+        #endif
     }
 
     var ambulatoryName: String? {
@@ -1164,8 +1153,8 @@ private extension PairedPatientDetailSection {
                     ForEach(summary.rows) { row in
                         Button { model.activePatientSection = .documents } label: {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(row.title).font(.body.weight(.semibold))
-                                Text(row.detail).font(.footnote).foregroundStyle(.secondary)
+                                Text(row.title).lumeRole(.recordRow)
+                                Text(row.detail).lumeRole(.recordMeta).foregroundStyle(.recordSecondary)
                             }
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -1175,7 +1164,7 @@ private extension PairedPatientDetailSection {
                         .accessibilityIdentifier("patient-review-\(row.id.rawValue)")
                     }
                     if let note = summary.coverageNote {
-                        Text(note).font(.footnote).foregroundStyle(.secondary)
+                        Text(note).lumeRole(.recordMeta).foregroundStyle(.recordSecondary)
                     }
                 }
                 .accessibilityIdentifier("patient-review-queue")
@@ -1210,12 +1199,12 @@ private extension PairedPatientDetailSection {
                     else { model.activePatientSection = category.destination }
                 } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        Text(category.title).font(.body)
+                        Text(category.title).lumeRole(.recordText)
                         Spacer(minLength: 8)
-                        Text(count.displayText).font(.body.weight(.semibold)).monospacedDigit()
+                        Text(count.displayText).lumeRole(.recordRow).monospacedDigit()
                         Image(systemName: "chevron.right")
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(.secondary)
+                            .lumeRole(.recordLabel)
+                            .foregroundStyle(.recordSecondary)
                             .accessibilityHidden(true)
                     }
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -1235,8 +1224,8 @@ private extension PairedPatientDetailSection {
             }
             if let next = model.checkups.filter({ $0.deletedAt == nil && $0.status == "pending" && $0.date >= Date() })
                 .min(by: { $0.date < $1.date }) {
-                Text("Prossimo controllo: \(ClinicalDatePresentation.day.string(from: next.date)) · \(next.title)")
-                    .font(.footnote).foregroundStyle(.secondary)
+                Text("Prossimo controllo: \(ClinicalDatePresentation.recordDay.string(from: next.date)) · \(next.title)")
+                    .lumeRole(.recordMeta).foregroundStyle(.recordSecondary)
             }
         }
         .accessibilityElement(children: .contain)
@@ -1252,84 +1241,67 @@ private extension PairedPatientDetailSection {
     }
 }
 struct MobilePatientChartHeader: View {
+    @Environment(\.colorScheme) private var scheme
     @ObservedObject var model: PairedPatientsWorkspaceModel
     let detail: HomeBasePatientDetail
-    var showsFlags = true
     @State private var copiedIdentifier = false
 
     var body: some View {
+        let palette = MobileChartV2Palette(scheme: scheme)
         VStack(alignment: .leading, spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
+            MobileChartV2Flow(spacing: 8) {
                 Text("\(detail.lastName) \(detail.firstName)")
-                    .mobileChartRole(.patient)
+                    .lumeRole(.recordPerson)
+                    .foregroundStyle(palette.ink)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("patient-detail-name")
-                Text(PairedPatientsWorkspaceSupport.patientMetadata(
-                    birthDate: detail.birthDate, taxCode: "",
-                    birthDatePrecision: detail.birthDatePrecision, birthYear: detail.birthYear))
-                    .mobileChartRole(.value)
-                    .foregroundStyle(PlatformColors.secondaryInk)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("patient-detail-metadata")
+                identifier(palette: palette)
             }
-            VStack(alignment: .leading, spacing: 0) {
-                identifier
-                exemptions
-            }
-            if showsFlags {
-                MobileChartV2PatientFlags(
-                    allergies: PatientAllergiesCodec.decodeResult(detail.allergies).values?.map(\.displayText) ?? [],
-                    allergiesUnavailable: model.isPatientFieldLocked(.allergies)
-                        || PatientAllergiesCodec.decodeResult(detail.allergies).isUnreadable,
-                    isADI: detail.isAdi == true
-                )
-            }
+            detailsLine(palette: palette)
+            MobileChartV2PatientFlags(
+                allergies: PatientAllergiesCodec.decodeResult(detail.allergies).values?.map(\.displayText) ?? [],
+                allergiesUnavailable: model.isPatientFieldLocked(.allergies)
+                    || PatientAllergiesCodec.decodeResult(detail.allergies).isUnreadable,
+                isADI: detail.isAdi == true
+            )
             if detail.isArchived == true {
-                Text("Archiviato").mobileChartRole(.label).foregroundStyle(PlatformColors.secondaryInk)
+                Text("Archiviato").lumeRole(.recordLabel).foregroundStyle(palette.secondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            GeometryReader { geometry in
-                Color.clear.preference(key: PatientChartHeaderHiddenKey.self,
-                    value: geometry.frame(in: .named("patient-chart-scroll")).maxY <= 0)
-            }
-        }
     }
 
     @ViewBuilder
-    private var identifier: some View {
+    private func identifier(palette: MobileChartV2Palette) -> some View {
         if detail.identifierType != "none", let code = cleanedPatientWorkspaceValue(detail.taxCode) {
+            let shape = RoundedRectangle(cornerRadius: LumeGeometry.controlRadius, style: .continuous)
             Button {
                 UIPasteboard.general.setObjects([code as NSString], localOnly: true, expirationDate: Date(timeIntervalSinceNow: 120))
                 UIAccessibility.post(notification: .announcement, argument: "Identificativo copiato")
                 copiedIdentifier = true
             } label: {
-                let label = Text(PairedPatientsWorkspaceSupport.identifierLabel(code, type: detail.identifierType))
-                    .mobileChartRole(.metadata)
-                let value = HStack(spacing: 6) {
-                    Text(code).font(.system(.footnote, design: .monospaced))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
+                HStack(spacing: 8) {
+                    Text(PairedPatientsWorkspaceSupport.identifierLabel(code, type: detail.identifierType))
+                        .lumeRole(.recordLabel)
+                        .foregroundStyle(palette.secondary)
+                    Text(code)
+                        .lumeHeaderCode()
+                        .tracking(0.4)
+                        .foregroundStyle(palette.ink)
+                        .fixedSize(horizontal: false, vertical: true)
                     Image(systemName: copiedIdentifier ? "checkmark" : "doc.on.doc")
-                        .font(.caption)
+                        .lumeRole(.recordMeta)
+                        .foregroundStyle(palette.secondary)
                         .contentTransition(.symbolEffect(.replace))
                         .accessibilityHidden(true)
                 }
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 6) {
-                        label
-                        value.fixedSize()
-                    }
-                    VStack(alignment: .leading, spacing: 2) {
-                        label
-                        value
-                    }
-                }
-                .foregroundStyle(PlatformColors.secondaryInk)
-                .frame(minHeight: 36, alignment: .leading)
-                .contentShape(.interaction, Rectangle().inset(by: -4))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .frame(minHeight: LumeGeometry.rowHeight)
+                .background(palette.panel, in: shape)
+                .overlay(shape.strokeBorder(palette.border, lineWidth: 1))
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .task(id: copiedIdentifier) {
@@ -1343,25 +1315,80 @@ struct MobilePatientChartHeader: View {
         }
     }
 
-    private var exemptions: some View {
+    private var birthSummary: [String] {
+        var parts: [String] = []
+        if let age = PairedPatientsWorkspaceSupport.ageText(
+            birthDate: detail.birthDate, precision: detail.birthDatePrecision, birthYear: detail.birthYear
+        ) {
+            parts.append(age)
+        }
+        if let birth = PairedPatientsWorkspaceSupport.birthText(
+            birthDate: detail.birthDate, precision: detail.birthDatePrecision, birthYear: detail.birthYear
+        ) {
+            parts.append("Nascita \(birth)")
+        }
+        if detail.identifierType == "none" {
+            parts.append(PatientIdentityForm.label("none"))
+        }
+        return parts
+    }
+
+    private var exemptionSummary: String? {
+        if model.isPatientFieldLocked(.exemptions) { return "Esenzioni protette" }
         let read = PatientStructuredFields.exemptions(detail.exemptions)
-        return VStack(alignment: .leading, spacing: 0) {
-            if model.isPatientFieldLocked(.exemptions) {
-                Label("Esenzioni protette", systemImage: "lock.fill")
-                    .accessibilityIdentifier("patient-exemptions-locked")
-            } else if read.isUnreadable {
-                Text("Esenzioni non leggibili.")
-            } else if let codes = read.values, !codes.isEmpty {
-                Text("Esenzioni \(codes.joined(separator: ", "))")
+        if read.isUnreadable { return "Esenzioni non leggibili" }
+        return read.values.flatMap { $0.isEmpty ? nil : "Esenzioni \($0.joined(separator: ", "))" }
+    }
+
+    @ViewBuilder
+    private func detailsLine(palette: MobileChartV2Palette) -> some View {
+        let exemptions = exemptionSummary
+        let summary = (birthSummary + [exemptions].compactMap { $0 }).joined(separator: " · ")
+        if !summary.isEmpty {
+            let line = Text(summary)
+                .lumeRole(.recordData)
+                .foregroundStyle(palette.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("patient-detail-metadata")
+            if exemptions == nil {
+                line
             } else {
-                Text("Nessuna esenzione registrata.")
-                    .accessibilityIdentifier("patient-exemptions-empty")
+                line
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("patient-detail-exemptions")
             }
         }
-        .mobileChartRole(.metadata)
-        .foregroundStyle(PlatformColors.secondaryInk)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("patient-detail-exemptions")
+    }
+}
+
+struct MobilePatientPinnedIdentity: View {
+    @ObservedObject var model: PairedPatientsWorkspaceModel
+    let detail: HomeBasePatientDetail
+
+    var body: some View {
+        let read = PatientAllergiesCodec.decodeResult(detail.allergies)
+        let isUnavailable = model.isPatientFieldLocked(.allergies) || read.isUnreadable
+        let names = (read.values ?? []).compactMap { $0.substance.trimmedOrNil }
+        let age = PairedPatientsWorkspaceSupport.ageText(birthDate: detail.birthDate, precision: detail.birthDatePrecision, birthYear: detail.birthYear)
+        VStack(alignment: .leading, spacing: 2) {
+            Text(["\(detail.lastName) \(detail.firstName)", age].compactMap { $0 }.joined(separator: ", "))
+                .fontWeight(.semibold)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("patient-pinned-name")
+            Text(MobileVisitAllergies.shortText(names, isUnavailable: isUnavailable))
+                .foregroundStyle(isUnavailable ? PlatformColors.signal(.attention)
+                                 : names.isEmpty ? PlatformColors.secondaryInk : PlatformColors.signal(.critical))
+                .lineLimit(3)
+                .accessibilityIdentifier("patient-pinned-allergies")
+        }
+        .lumeRole(.recordData)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .foregroundStyle(PlatformColors.ink)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(PlatformColors.groupedBackground)
+        .overlay(alignment: .bottom) { PlatformColors.separator.frame(height: 1) }
     }
 }
 

@@ -30,7 +30,12 @@ struct PairedPatientCSVImportSheet: View {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("UTF-8, separatore punto e virgola, massimo 2 MiB e 500 righe. Usa le sei colonne del modello nello stesso ordine.")
                             Text(PatientCSV.headers.joined(separator: ";"))
-                                .font(.caption.monospaced()).textSelection(.enabled)
+                                #if os(macOS)
+                                .font(.caption.monospaced())
+                                #else
+                                .codice()
+                                #endif
+                                .textSelection(.enabled)
                             Text("Nome, cognome e codice fiscale sono obbligatori. Data di nascita facoltativa nel formato YYYY-MM-DD; indirizzo e telefono facoltativi. I campi tra virgolette possono contenere il separatore; solo l’indirizzo può contenere righe a capo.")
                             Text("Le righe vengono salvate una alla volta. Le schede confermate rimangono presenti anche dopo un’interruzione. Il file viene letto sul dispositivo; i campi protetti vengono cifrati prima dell’invio al computer.")
                         }
@@ -48,11 +53,11 @@ struct PairedPatientCSVImportSheet: View {
                     if model.busy { ProgressView("Operazione in corso…") }
                     if !model.rows.isEmpty {
                         Text("\(model.eligibleCount) da aggiungere · \(model.rows.count - model.eligibleCount) escluse · \(model.rows.count) righe totali")
-                            .font(.headline).accessibilityIdentifier("patient-csv-preview-count")
+                            .lumeRole(.recordIsland, mac: .headline).accessibilityIdentifier("patient-csv-preview-count")
                         LazyVStack(alignment: .leading, spacing: 16) {
                             ForEach(model.rows) { row in
                                 VStack(alignment: .leading, spacing: 6) {
-                                    Text("Riga \(row.id) · linea \(row.line) · \(row.eligible ? "Da aggiungere" : "Esclusa")").font(.headline)
+                                    Text("Riga \(row.id) · linea \(row.line) · \(row.eligible ? "Da aggiungere" : "Esclusa")").lumeRole(.recordIsland, mac: .headline)
                                     ForEach(Array(row.cells.enumerated()), id: \.offset) { column, value in
                                         LabeledContent(PatientCSV.headers[column]) {
                                             Text(value.isEmpty ? "Assente" : value).textSelection(.enabled)
@@ -78,15 +83,21 @@ struct PairedPatientCSVImportSheet: View {
                         .accessibilityIdentifier("patient-csv-confirm")
                     }
                     if !model.receipts.isEmpty && model.contextAvailable {
-                        Text("Esiti per riga").font(.title2)
+                        Text("Esiti per riga").lumeRole(.recordZone, mac: .title2)
                         Text("\(model.receipts.filter { $0.outcome == .confirmed }.count) confermate · \(model.receipts.filter { $0.outcome == .unknown }.count) sconosciute · \(model.receipts.filter { $0.outcome == .notSent }.count) non inviate · \(model.receipts.filter { $0.outcome == .excluded }.count) escluse · \(model.receipts.filter { $0.outcome == .observed }.count) osservate nella rilettura")
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier("patient-csv-receipt-count")
                         ForEach(model.receipts) { receipt in
                             VStack(alignment: .leading, spacing: 4) {
-                                Text("Riga \(receipt.id): \(receipt.outcome.rawValue)").font(.headline)
+                                Text("Riga \(receipt.id): \(receipt.outcome.rawValue)").lumeRole(.recordIsland, mac: .headline)
                                 if let id = receipt.patientID {
-                                    Text(id).font(.caption.monospaced()).textSelection(.enabled)
+                                    Text(id)
+                                        #if os(macOS)
+                                        .font(.caption.monospaced())
+                                        #else
+                                        .codice()
+                                        #endif
+                                        .textSelection(.enabled)
                                 }
                             }
                         }
@@ -95,7 +106,7 @@ struct PairedPatientCSVImportSheet: View {
                                 .disabled(model.busy).accessibilityIdentifier("patient-csv-reconcile")
                         }
                         Text("Il promemoria resta solo in memoria in questa finestra. Prima di chiudere l’app, annota gli identificativi ancora da verificare. La rilettura non ripete alcuna scrittura.")
-                            .font(.caption).fixedSize(horizontal: false, vertical: true)
+                            .lumeRole(.recordMeta, mac: .caption).fixedSize(horizontal: false, vertical: true)
                     }
                     if !model.busy && !model.hasUncertainResult && !model.canReadFile {
                         Button("Nuova importazione") { reviewed = false; fileError = nil; startNew() }
@@ -111,7 +122,7 @@ struct PairedPatientCSVImportSheet: View {
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(model.busy ? "Interrompi" : "Chiudi") {
+                    BarCommand(model.busy ? "Interrompi" : "Chiudi", symbol: model.busy ? "stop" : "xmark") {
                         model.cancel()
                         if !model.busy { dismiss() }
                     }

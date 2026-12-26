@@ -21,13 +21,30 @@ final class ClinicalWorkspaceSectionTests: XCTestCase {
     }
 
     func testCompactTabsReachEveryMobileArea() {
-        XCTAssertEqual(MobileWorkspaceTab.allCases.map(\.title), ["Pazienti", "Agenda", "Diario", "Strumenti", "Impostazioni"])
-        XCTAssertEqual(ClinicalWorkspaceSection.toolSections, [.analytics, .scales])
+        XCTAssertEqual(MobileWorkspaceTab.allCases.map(\.title), ["Oggi", "Pazienti", "Da decidere", "Impostazioni"])
+        let reached: [ClinicalWorkspaceSection: (MobileWorkspaceTab, [ClinicalWorkspaceSection])] = [
+            .agenda: (.today, []), .diary: (.today, [.diary]), .patients: (.patients, []), .scales: (.patients, []),
+            .settings: (.settings, []), .analytics: (.settings, [.analytics])
+        ]
         for section in ClinicalWorkspaceSection.clinicalSections + ClinicalWorkspaceSection.settingsSections {
-            let tab = MobileWorkspaceTab(showing: section)
-            XCTAssertEqual(tab == .tools, ClinicalWorkspaceSection.toolSections.contains(section))
-            if let root = tab.rootSection { XCTAssertEqual(root, section) }
+            let route = MobileWorkspaceRoute(showing: section)
+            let (tab, path) = reached[section]!
+            XCTAssertEqual(route.tab, tab, section.rawValue)
+            XCTAssertEqual(route.today + route.settings, path, section.rawValue)
         }
+    }
+
+    func testEachTabKeepsItsOwnPathUntilItsRootIsAskedFor() {
+        var route = MobileWorkspaceRoute(showing: .diary)
+        route.show(.analytics)
+        route.show(.patients)
+        XCTAssertEqual(route.today, [.diary])
+        XCTAssertEqual(route.settings, [.analytics])
+        route.show(.agenda)
+        XCTAssertTrue(route.today.isEmpty)
+        XCTAssertEqual(route.settings, [.analytics])
+        route.show(.settings)
+        XCTAssertTrue(route.settings.isEmpty)
     }
 
     func testSettingsSectionUsesDedicatedNavigationMetadata() {

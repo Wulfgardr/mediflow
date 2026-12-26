@@ -205,6 +205,26 @@ export const NEVER_REGRESS_ALLOWLIST = {
     ],
     externalUrls: [
         {
+            path: 'native/MediFlowMac/Sources/MediFlowAppleShared/MobileVisitPerson.swift',
+            pattern: '^\\s*return URL\\(string: "https://maps\\.apple\\.com/\\?daddr=\\\\\\(destination\\)"\\)$',
+            reason: 'WUL-629: directions link for one visit. Nothing leaves the phone until the physician taps Indicazioni and then Apri Mappe in the confirmation; the link is handed to the system Maps app and carries the written address only, never the name, the tax code or clinical data. MediFlow never fetches it.',
+        },
+        {
+            path: 'native/MediFlowMac/Sources/MediFlowAppleShared/MobileVisitSyntheticRuntime.swift',
+            pattern: '^\\s*(?:return \\(200, \\[\\["id": "observation-1", "patientId": "visit-synthetic-patient", "codeSystem": "http://loinc\\.org", "code": "29463-7", "display": "Peso",|"unitSystem": "http://unitsofmeasure\\.org", "unitCode": "kg", "value": "62\\.4",)$',
+            reason: 'WUL-629: canonical LOINC and UCUM system URIs inside one synthetic observation; identifiers, never fetched.',
+        },
+        {
+            path: 'native/MediFlowMac/Tests/MediFlowAppleSharedTests/MobileVisitTests.swift',
+            pattern: '^\\s*XCTAssertEqual\\(person\\.directions\\?\\.absoluteString, "https://maps\\.apple\\.com/\\?daddr=Via%20Inventata%2012%2C%20Test"\\)$',
+            reason: 'WUL-629: test oracle proving that the directions link carries the invented address only; never opened.',
+        },
+        {
+            path: 'native/MediFlowMac/Tests/MediFlowAppleSharedTests/MobileVisitTests.swift',
+            pattern: '^\\s*(?:\\["id": id, "patientId": "synthetic-patient", "codeSystem": "http://loinc\\.org", "code": display, "display": display,|"unitSystem": "http://unitsofmeasure\\.org", "unitCode": unit, "value": value, "observedAt": "\\\\\\(day\\)T09:00:00\\.000Z", "version": version\\])$',
+            reason: 'WUL-629: canonical LOINC and UCUM system URIs inside one synthetic observation; identifiers, never fetched.',
+        },
+        {
             path: 'lib/terminology.property.test.ts',
             pattern: "^\\s*'http://drive\\.aifa\\.gov\\.it/farmaci\\.csv',$",
             reason: 'WUL-988: synthetic non-HTTPS AIFA URL input to validateAifaManifestInput rejection property; never fetched.',
@@ -376,16 +396,6 @@ export const NEVER_REGRESS_ALLOWLIST = {
             reason: 'The canonical SISS URL registry is an explicit, user-driven integration boundary and is documented as such.',
         },
         {
-            path: 'lib/siss.ts',
-            pattern: 'https://operatorisiss.servizirl.it/',
-            reason: 'Explicit, user-driven SISS portal integration is allowed and documented.',
-        },
-        {
-            path: 'lib/siss-adapter.ts',
-            pattern: 'https://operatorisiss.servizirl.it/',
-            reason: 'The SISS adapter foundation preserves the documented user-driven portal handoff as an explicit transport mode.',
-        },
-        {
             path: 'lib/siss-session-observer.test.ts',
             pattern: 'https://operatorisiss.servizirl.it/',
             reason: 'SISS session observer tests use canonical operator URLs as synthetic Atlas history fixtures without performing runtime egress.',
@@ -422,11 +432,6 @@ export const NEVER_REGRESS_ALLOWLIST = {
         },
         {
             path: 'native/MediFlowMac/Sources/MediFlowCore/FHIRBundleGenerator.swift',
-            pattern: 'http://hl7\\.it/sid/codice-fiscale',
-            reason: 'FHIR identifier-system URI inside generated resources, mirroring lib/fhir/patient-adapter.ts; never fetched at runtime.',
-        },
-        {
-            path: 'native/MediFlowMac/Sources/MediFlowCore/FHIRBundleGenerator.swift',
             pattern: 'http://loinc\\.org',
             reason: 'FHIR coding-system URI inside generated resources, mirroring lib/fhir/clinical-adapter.ts; never fetched at runtime.',
         },
@@ -444,11 +449,6 @@ export const NEVER_REGRESS_ALLOWLIST = {
             path: 'native/MediFlowMac/Sources/MediFlowCore/FHIRBundleGenerator.swift',
             pattern: 'http://unitsofmeasure\\.org',
             reason: 'UCUM system URI inside generated observation resources, mirroring lib/fhir/clinical-adapter.ts; never fetched at runtime.',
-        },
-        {
-            path: 'lib/siss.test.ts',
-            pattern: 'https://operatorisiss.servizirl.it/',
-            reason: 'SISS handoff tests validate explicit user-driven portal URLs with synthetic fixtures and no background runtime egress.',
         },
         {
             path: 'native/MediFlowMac/Sources/MediFlowAppleShared/AppleFoundation/SystemActions.swift',

@@ -16,7 +16,15 @@ final class MobileChartV2PaletteTests: XCTestCase {
             XCTAssertEqual(hex(palette.liftedIsland), register.fieldHex)
             XCTAssertEqual(hex(palette.ink), register.inkPrimaryHex)
             XCTAssertEqual(hex(palette.secondary), register.inkMutedHex)
-            XCTAssertEqual(hex(palette.accent), register.mineraleHex)
+            XCTAssertEqual(hex(palette.accent), LumePalette.recordHex(for: .accent, using: register))
+            XCTAssertEqual(hex(palette.changed), LumePalette.recordHex(for: .change, using: register))
+            XCTAssertEqual(hex(palette.changedLine), LumePalette.recordHex(for: .changeRule, using: register))
+            XCTAssertEqual(hex(palette.allergy), LumePalette.resolvedHex(for: .critical, using: register))
+            XCTAssertEqual(hex(palette.allergyFill), LumePalette.recordHex(for: .criticalFill, using: register))
+            XCTAssertEqual(hex(palette.care), LumePalette.resolvedHex(for: .positive, using: register))
+            XCTAssertEqual(hex(palette.careFill), LumePalette.recordHex(for: .successFill, using: register))
+            XCTAssertEqual(hex(palette.warning), LumePalette.resolvedHex(for: .attention, using: register))
+            XCTAssertEqual(hex(palette.warningFill), LumePalette.recordHex(for: .warningFill, using: register))
             XCTAssertEqual(hex(palette.draft), register.pencilHex)
             XCTAssertEqual(hex(palette.line), register.ruleHex)
             XCTAssertEqual(hex(palette.border), register.strongRuleHex)
@@ -34,6 +42,9 @@ final class MobileChartV2PaletteTests: XCTestCase {
                     XCTAssertGreaterThanOrEqual(ratio, 4.5, "\(inkName) on \(surfaceName) in \(scheme): \(ratio)")
                 }
             }
+            XCTAssertGreaterThanOrEqual(contrast(palette.allergy, palette.allergyFill), 4.5)
+            XCTAssertGreaterThanOrEqual(contrast(palette.care, palette.careFill), 4.5)
+            XCTAssertGreaterThanOrEqual(contrast(palette.warning, palette.warningFill), 4.5)
             XCTAssertGreaterThanOrEqual(contrast(palette.onAccent, palette.accent), 4.5)
             XCTAssertGreaterThan(contrast(palette.border, palette.panel), contrast(palette.line, palette.panel))
         }

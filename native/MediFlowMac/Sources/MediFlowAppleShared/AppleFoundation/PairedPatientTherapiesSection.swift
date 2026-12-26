@@ -10,23 +10,23 @@ struct PairedPatientTherapiesSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                therapiesHeaderTitle
-                Spacer(minLength: 8)
-                therapiesOverflowMenu
-                therapiesStatusFilter
-            }
+            ChartSectionHeader { therapiesHeaderTitle } controls: { therapiesMenu }
+            therapiesContent.chartSectionCard()
+        }
+    }
 
+    private var therapiesContent: some View {
+        VStack(alignment: .leading, spacing: 10) {
             if model.therapies.isEmpty {
                 Text("Nessuna terapia caricata.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .lumeRole(.recordMeta, mac: .caption)
+                    .foregroundStyle(.recordSecondary)
             } else {
                 let filteredTherapies = TherapyFiltering.apply(model.therapies, filter: therapyStatusFilter)
                 if filteredTherapies.isEmpty {
                     Text("Nessuna terapia per questo filtro.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .lumeRole(.recordMeta, mac: .caption)
+                        .foregroundStyle(.recordSecondary)
                 } else {
                     ForEach(filteredTherapies, id: \.id) { therapy in
                         therapyRow(therapy)
@@ -65,8 +65,8 @@ struct PairedPatientTherapiesSection: View {
                     onSubmit: { Task { await model.updateEditingTherapy() } }
                 )
                 Text("Disponibile solo online. Se la versione non coincide, ricarica le terapie prima di riprovare.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .lumeRole(.recordMeta, mac: .caption2)
+                    .foregroundStyle(.recordSecondary)
             }
 
             Divider()
@@ -121,7 +121,7 @@ struct PairedPatientTherapiesSection: View {
         } label: {
             Label("Aggiorna", systemImage: "arrow.clockwise")
         }
-        .font(.caption)
+        .lumeRole(.recordData, mac: .caption)
         .disabled(model.isWorking || model.selectedPatient == nil)
         .accessibilityIdentifier("homebase-refresh-therapies-button")
 
@@ -129,7 +129,7 @@ struct PairedPatientTherapiesSection: View {
             model.generatePatientReportPDF()
         } label: {
             Label("Report PDF", systemImage: "doc.richtext")
-                .font(.caption)
+                .lumeRole(.recordData, mac: .caption)
         }
         .disabled(model.selectedPatient == nil)
         .accessibilityIdentifier("patient-report-pdf-button")
@@ -137,7 +137,7 @@ struct PairedPatientTherapiesSection: View {
         if let reportURL = model.patientReportURL {
             ShareLink(item: reportURL) {
                 Label("Condividi", systemImage: "square.and.arrow.up")
-                    .font(.caption)
+                    .lumeRole(.recordData, mac: .caption)
             }
             .accessibilityIdentifier("share-patient-report-pdf-button")
         }
@@ -149,38 +149,29 @@ struct PairedPatientTherapiesSection: View {
                 dateLabel: PairedPatientsWorkspaceSupport.entryDateFormatter.string(from: Date())
             )) {
                 Label("Esporta", systemImage: "square.and.arrow.up")
-                    .font(.caption)
+                    .lumeRole(.recordData, mac: .caption)
             }
             .accessibilityIdentifier("export-therapy-plan-button")
         }
     }
 
-    /// Last rung of the ladder. The same actions, with their labels at full
-    /// length inside the menu instead of squeezed into a header row.
-    private var therapiesOverflowMenu: some View {
-        Menu {
-            therapyActions
-        } label: {
-            Label("Azioni terapie", systemImage: "ellipsis.circle")
-                .font(.caption)
-        }
-        .labelStyle(.iconOnly)
-        .accessibilityLabel("Azioni terapie")
-        .accessibilityIdentifier("therapy-actions-overflow")
-    }
-
-    /// Stays visible at every width: it is not an action but the state of the
-    /// list below it, and its face states the active filter.
-    private var therapiesStatusFilter: some View {
+    private var therapiesMenu: some View {
         Menu {
             Picker("Stato terapie", selection: $therapyStatusFilter) {
                 ForEach(TherapyStatusFilter.allCases) { option in
                     Text(option.title).tag(option)
                 }
             }
+            .pickerStyle(.inline)
+            Divider()
+            therapyActions
         } label: {
-            Label(therapyStatusFilter.title, systemImage: "line.3.horizontal.decrease.circle")
-                .font(.caption)
+            Label(therapyStatusFilter.title, systemImage: "line.3.horizontal.decrease")
+                .lumeRole(.recordData, mac: .subheadline)
+                #if os(iOS)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(.rect)
+                #endif
         }
         .accessibilityIdentifier("therapy-status-filter")
     }
@@ -208,52 +199,60 @@ struct PairedPatientTherapiesSection: View {
                     .chartRowTitle()
                 Spacer(minLength: 8)
                 Text(PairedTherapyStatus(rawValue: therapy.status)?.title ?? therapy.status)
-                    .font(.caption.weight(.semibold))
+                    .lumeRole(.recordLabel, mac: .caption.weight(.semibold))
                     .foregroundStyle(therapyStatusColor(therapy))
             }
             Text(therapy.dosage)
-                .font(.callout)
+                .lumeRole(.recordData, mac: .callout)
                 .registro()
-                .foregroundStyle(therapy.deletedAt == nil ? .primary : .secondary)
+                .foregroundStyle(therapy.deletedAt == nil ? AnyShapeStyle(.primary) : .recordSecondary)
                 .lineLimit(2)
             if let activePrinciple = therapy.activePrinciple, !activePrinciple.isEmpty {
                 Text(activePrinciple)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .lumeRole(.recordMeta, mac: .caption2)
+                    .foregroundStyle(.recordSecondary)
                     .lineLimit(1)
             }
             if therapy.aic?.trimmedOrNil != nil || therapy.atc?.trimmedOrNil != nil {
                 HStack(spacing: 6) {
                     if let aic = therapy.aic?.trimmedOrNil {
                         Text("AIC \(aic)")
+                            #if os(macOS)
                             .font(.caption2.monospaced().weight(.semibold))
                             .registro()
-                            .foregroundStyle(.secondary)
+                            #else
+                            .codice()
+                            #endif
+                            .foregroundStyle(.recordSecondary)
                     }
                     if let atc = therapy.atc?.trimmedOrNil {
                         Text("ATC \(atc)")
+                            #if os(macOS)
                             .font(.caption2.monospaced().weight(.semibold))
                             .registro()
-                            .foregroundStyle(.secondary)
+                            #else
+                            .codice()
+                            #endif
+                            .foregroundStyle(.recordSecondary)
                     }
                 }
             }
             if therapy.lockedFields.contains(.motivation) {
                 Label("Dato protetto", systemImage: "lock.fill")
-                    .font(.caption2).foregroundStyle(.secondary)
+                    .lumeRole(.recordMeta, mac: .caption2).foregroundStyle(.recordSecondary)
             } else if let motivation = therapy.motivation, !motivation.isEmpty {
                 Text(motivation)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .lumeRole(.recordMeta, mac: .caption2)
+                    .foregroundStyle(.recordSecondary)
                     .lineLimit(2)
             }
             Text(PairedPatientsWorkspaceSupport.therapyDateLine(for: therapy))
-                .font(.caption2)
+                .lumeRole(.recordMeta, mac: .caption2)
                 .registro()
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.recordSecondary)
             if therapy.deletedAt != nil {
                 Text("Terapia annullata")
-                    .font(.caption2.weight(.semibold))
+                    .lumeRole(.recordLabel, mac: .caption2.weight(.semibold))
                     .foregroundStyle(toneColor(.attention))
             } else if model.canMutateTherapy(therapy) {
                 HStack(spacing: 8) {
@@ -262,7 +261,7 @@ struct PairedPatientTherapiesSection: View {
                     } label: {
                         Label("Modifica", systemImage: "pencil")
                     }
-                    .font(.caption)
+                    .lumeRole(.recordData, mac: .caption)
                     .accessibilityIdentifier("homebase-edit-therapy-button-\(therapy.id)")
 
                     Button(role: .destructive) {
@@ -271,7 +270,7 @@ struct PairedPatientTherapiesSection: View {
                     } label: {
                         Label("Annulla", systemImage: "xmark.circle")
                     }
-                    .font(.caption)
+                    .lumeRole(.recordData, mac: .caption)
                     .accessibilityIdentifier("homebase-delete-therapy-button-\(therapy.id)")
                 }
             }
@@ -386,14 +385,14 @@ struct PairedPatientTherapiesSection: View {
                     Button("Annulla") {
                         onCancel()
                     }
-                    .font(.caption)
+                    .lumeRole(.recordData, mac: .caption)
                 }
                 Button {
                     onSubmit()
                 } label: {
                     Label(primaryLabel, systemImage: "checkmark.circle")
                 }
-                .font(.caption)
+                .lumeRole(.recordData, mac: .caption)
                 .disabled(!canSubmit)
                 .accessibilityIdentifier(primaryIdentifier)
             }
@@ -415,14 +414,14 @@ struct PairedPatientTherapiesSection: View {
                         ProgressView()
                             .controlSize(.small)
                         Text("Ricerca catalogo AIFA")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .lumeRole(.recordMeta, mac: .caption2)
+                            .foregroundStyle(.recordSecondary)
                     }
                 }
                 if let statusMessage {
                     Text(statusMessage)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .lumeRole(.recordMeta, mac: .caption2)
+                        .foregroundStyle(.recordSecondary)
                 }
                 ForEach(results) { drug in
                     Button {

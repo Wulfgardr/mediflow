@@ -155,6 +155,12 @@ final class ClinicalNativeTextView: UITextView, ClinicalInlineEditingSurface {
     }
     func finishComposition() { if markedTextRange != nil { unmarkText() } }
     func invalidateEditorSize() { invalidateIntrinsicContentSize() }
+    func revealCaret() {
+        guard isFirstResponder, let end = selectedTextRange?.end,
+              let scroll = sequence(first: self as UIView, next: \.superview).dropFirst().lazy.compactMap({ $0 as? UIScrollView }).first
+        else { return }
+        scroll.scrollRectToVisible(convert(caretRect(for: end).insetBy(dx: 0, dy: -8), to: scroll), animated: false)
+    }
     // Read the pasteboard only for an explicit standard Paste action.
     override func paste(_ sender: Any?) {
         if let text = UIPasteboard.general.string { insertText(text) }
@@ -223,7 +229,10 @@ struct ClinicalInlineTextView: UIViewRepresentable {
             session = ClinicalInlineEditorSession(document: document, blockID: blockID, controller: controller)
         }
         func textViewDidBeginEditing(_ textView: UITextView) { session.activate() }
-        func textViewDidChange(_ textView: UITextView) { session.textChanged() }
+        func textViewDidChange(_ textView: UITextView) {
+            session.textChanged()
+            DispatchQueue.main.async { [weak textView] in (textView as? ClinicalNativeTextView)?.revealCaret() }
+        }
         func textViewDidChangeSelection(_ textView: UITextView) { session.selectionChanged() }
     }
 }

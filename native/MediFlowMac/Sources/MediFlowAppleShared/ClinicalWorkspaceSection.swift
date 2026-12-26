@@ -37,53 +37,51 @@ public enum ClinicalWorkspaceSection: String, CaseIterable, Identifiable, Sendab
     }
 
     static var clinicalSections: [ClinicalWorkspaceSection] { [.patients, .agenda, .diary, .analytics, .scales] }
-    static var toolSections: [ClinicalWorkspaceSection] { [.analytics, .scales] }
     static var referenceSections: [ClinicalWorkspaceSection] { [.repertori] }
     static var settingsSections: [ClinicalWorkspaceSection] { [.settings] }
 }
 
 enum MobileWorkspaceTab: String, CaseIterable, Identifiable {
-    case patients, agenda, diary, tools, settings
+    case today, patients, decisions, settings
 
     var id: String { rawValue }
 
-    init(showing section: ClinicalWorkspaceSection) {
-        switch section {
-        case .patients: self = .patients
-        case .agenda: self = .agenda
-        case .diary: self = .diary
-        case .analytics, .scales, .repertori: self = .tools
-        case .settings, .host: self = .settings
-        }
-    }
-
     var title: String {
         switch self {
+        case .today: "Oggi"
         case .patients: ClinicalWorkspaceSection.patients.title
-        case .agenda: ClinicalWorkspaceSection.agenda.title
-        case .diary: ClinicalWorkspaceSection.diary.title
-        case .tools: "Strumenti"
+        case .decisions: "Da decidere"
         case .settings: ClinicalWorkspaceSection.settings.title
         }
     }
 
     var symbolName: String {
         switch self {
-        case .patients: ClinicalWorkspaceSection.patients.symbolName
-        case .agenda: ClinicalWorkspaceSection.agenda.symbolName
-        case .diary: ClinicalWorkspaceSection.diary.symbolName
-        case .tools: "stethoscope"
+        case .today: "calendar.day.timeline.left"
+        case .patients: "person.2"
+        case .decisions: "tray.full"
         case .settings: ClinicalWorkspaceSection.settings.symbolName
         }
     }
+}
 
-    var rootSection: ClinicalWorkspaceSection? {
-        switch self {
-        case .patients: .patients
-        case .agenda: .agenda
-        case .diary: .diary
-        case .tools: nil
-        case .settings: .settings
+struct MobileWorkspaceRoute: Equatable {
+    var tab = MobileWorkspaceTab.patients
+    var today: [ClinicalWorkspaceSection] = []
+    var settings: [ClinicalWorkspaceSection] = []
+
+    init(showing section: ClinicalWorkspaceSection) { show(section) }
+
+    mutating func show(_ section: ClinicalWorkspaceSection) {
+        switch section {
+        case .patients, .scales:
+            tab = .patients
+        case .agenda, .diary:
+            tab = .today
+            today = section == .diary ? [.diary] : []
+        case .settings, .analytics, .host, .repertori:
+            tab = .settings
+            settings = section == .analytics ? [.analytics] : []
         }
     }
 }

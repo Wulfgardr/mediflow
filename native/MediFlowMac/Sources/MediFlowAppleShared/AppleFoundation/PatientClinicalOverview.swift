@@ -4,7 +4,6 @@ struct PatientClinicalOverview: View {
     @ObservedObject var model: PairedPatientsWorkspaceModel
     let detail: HomeBasePatientDetail
     var showsMonitoring = true
-    var showsVisitChanges = false
     #if os(iOS)
     @Environment(\.colorScheme) private var scheme
     #endif
@@ -23,22 +22,30 @@ struct PatientClinicalOverview: View {
         Group {
         #if os(iOS)
         VStack(alignment: .leading, spacing: 20) {
-            Text("Quadro").mobileChartRole(.zone).accessibilityAddTraits(.isHeader)
+            Text("Stabile").lumeRole(.recordZone).accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("patient-overview-heading")
             problems
             activeTherapies
-            if showsVisitChanges {
-                if model.selectedPatientEntriesRead {
-                    MobilePatientChanges(patientID: detail.id, entries: model.entries, observations: model.observations,
-                                         therapies: model.therapies, expandsFirstReading: false)
-                } else {
-                    table("Cambiato dall’ultima visita", count: nil, identifier: "changes") {
-                        Text("Diario non ancora letto.").foregroundStyle(PlatformColors.secondaryInk)
-                            .frame(minHeight: LumeGeometry.rowHeight)
-                    }
+            HStack(spacing: 8) {
+                Text("Cambiato").lumeRole(.recordZone).accessibilityAddTraits(.isHeader)
+                if model.selectedPatientEntriesRead,
+                   MobilePatientChanges.hasChanges(patientID: detail.id, entries: model.entries,
+                                                   observations: model.observations, therapies: model.therapies) {
+                    Circle().fill(MobileChartV2Palette(scheme: scheme).accent).frame(width: 8, height: 8)
+                        .accessibilityHidden(true)
+                }
+            }
+            if model.selectedPatientEntriesRead {
+                MobilePatientChanges(patientID: detail.id, entries: model.entries, observations: model.observations,
+                                     therapies: model.therapies)
+            } else {
+                table("Dall’ultima visita", count: nil, identifier: "changes") {
+                    Text("Diario non ancora letto.").lumeRole(.recordData).foregroundStyle(PlatformColors.secondaryInk)
+                        .frame(minHeight: LumeGeometry.rowHeight)
                 }
             }
             if showsMonitoring {
+                Text("Contesto").lumeRole(.recordZone).accessibilityAddTraits(.isHeader)
                 openCheckups
                 recentMeasures
             }
@@ -85,7 +92,7 @@ struct PatientClinicalOverview: View {
                             .accessibilityLabel(problem.diagnosis.displayText)
                     }
                 } else {
-                    Text("Nessuna diagnosi registrata.").foregroundStyle(.secondary)
+                    Text("Nessuna diagnosi registrata.").foregroundStyle(.recordSecondary)
                         .frame(minHeight: LumeGeometry.rowHeight)
                         .accessibilityIdentifier("patient-diagnoses-empty")
                 }
@@ -115,8 +122,8 @@ struct PatientClinicalOverview: View {
             if let date = diagnosis.date,
                let recorded = (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(date))
                    ?? (try? Date.ISO8601FormatStyle().parse(date)) {
-                Text(ClinicalDatePresentation.day.string(from: recorded))
-                    .mobileChartRole(.metadata).foregroundStyle(palette.secondary)
+                Text("Registrata il \(ClinicalDatePresentation.recordDay.string(from: recorded))")
+                    .lumeRole(.recordMeta).foregroundStyle(palette.secondary)
             }
         }
         #else
@@ -130,7 +137,7 @@ struct PatientClinicalOverview: View {
     private var activeTherapies: some View {
         table("Terapie attive", count: count(therapies.count, loaded: model.therapies.count), identifier: "therapies") {
             if therapies.isEmpty {
-                Text("Nessuna terapia attiva caricata.").foregroundStyle(.secondary)
+                Text("Nessuna terapia attiva caricata.").foregroundStyle(.recordSecondary)
                     .frame(minHeight: LumeGeometry.rowHeight)
             }
             rows(therapies) { therapy in
@@ -155,10 +162,22 @@ struct PatientClinicalOverview: View {
     private var recentMeasures: some View {
         table("Parametri recenti", count: count(measures.count, loaded: model.observations.count), identifier: "measures") {
             if measures.isEmpty {
-                Text("Nessuna misura caricata.").foregroundStyle(.secondary)
+                Text("Nessuna misura caricata.").foregroundStyle(.recordSecondary)
                     .frame(minHeight: LumeGeometry.rowHeight)
             }
             rows(measures) { measure in
+                #if os(iOS)
+                let palette = MobileChartV2Palette(scheme: scheme)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        Text(measure.display).lumeRole(.recordRow)
+                        Spacer(minLength: 0)
+                        Text("\(measure.value) \(measure.unitCode)").lumeRole(.recordRow)
+                    }
+                    Text(ClinicalDatePresentation.recordDay.string(from: measure.observedAt))
+                        .lumeRole(.recordMeta).foregroundStyle(palette.secondary)
+                }
+                #else
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
                         Text(measure.display)
@@ -167,6 +186,7 @@ struct PatientClinicalOverview: View {
                     }
                     Text(ClinicalDatePresentation.day.string(from: measure.observedAt)).font(.caption).foregroundStyle(.secondary)
                 }
+                #endif
             }
         }
     }
@@ -174,15 +194,25 @@ struct PatientClinicalOverview: View {
     private var openCheckups: some View {
         table("Controlli aperti", count: count(checkups.count, loaded: model.checkups.count), identifier: "checkups") {
             if checkups.isEmpty {
-                Text("Nessun controllo aperto caricato.").foregroundStyle(.secondary)
+                Text("Nessun controllo aperto caricato.").foregroundStyle(.recordSecondary)
                     .frame(minHeight: LumeGeometry.rowHeight)
             }
             rows(checkups) { checkup in
+                #if os(iOS)
+                let palette = MobileChartV2Palette(scheme: scheme)
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text(checkup.title).lumeRole(.recordText)
+                    Spacer(minLength: 0)
+                    Text(ClinicalDatePresentation.recordDay.string(from: checkup.date))
+                        .lumeRole(.recordMeta).foregroundStyle(palette.secondary)
+                }
+                #else
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     Text(checkup.title)
                     Spacer(minLength: 0)
                     Text(ClinicalDatePresentation.day.string(from: checkup.date)).font(.caption).foregroundStyle(.secondary)
                 }
+                #endif
             }
         }
     }

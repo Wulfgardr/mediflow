@@ -633,7 +633,7 @@ come accettazione: quella si fa sul candidato installato.
 | --- | --- | --- | --- | --- |
 | Sblocco | Schermata di blocco | Blocco nativo. Ripristino con PIN precedente e prima passphrase esclusi (G-0, X13) | Un campo con etichetta, un principale «Sblocca». Credenziale sbagliata: messaggio accanto al campo, fuoco sul campo | Da provare |
 | Primo avvio | Procedura iniziale | Da verificare nel censimento | Una domanda per volta, un principale, ritorno senza perdere le risposte | Da provare |
-| Navigazione | Colonna con sei aree, Impostazioni, Blocca | Colonna con le stesse aree | Area corrente con fondo e peso. In compatta quattro schede in basso | Da provare |
+| Navigazione | Colonna con sei aree, Impostazioni, Blocca | Colonna con le stesse aree | Area corrente con fondo e peso. Su iPhone e iPad quattro schede: Oggi, Pazienti, Da decidere, Impostazioni | Da provare |
 | Pazienti | `/`, W-21c | Pazienti. Archiviazione e cestino esclusi (X01) | Ricerca con etichetta, segmenti, tabella, «Nuova scheda» unico principale. La colonna del problema mostra una diagnosi documentata o resta vuota. Invio apre la scheda | Da provare |
 | Nuova scheda | `/patients/new` | Modulo nuova scheda | Obbligatori riconoscibili prima dell'invio. Scheda senza identificativo ammessa (ADR 0179). Revisione prima della registrazione | Da provare |
 | Importazione di pazienti | `/patients/import` | Esclusa (X16) | Anteprima delle righe prima della scrittura, errori per riga | Da provare |

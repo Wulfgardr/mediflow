@@ -31,11 +31,11 @@ struct PairedDiaryAttachmentUploadView: View {
             .disabled(!model.canUploadAttachment || batch.isRunning)
             .accessibilityIdentifier("diary-upload-new-files")
             Text("I documenti confermati vengono salvati nell’archivio e collegati alla bozza. Restano nell’archivio anche se non registri la voce.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+                .lumeRole(.recordMeta, mac: .footnote)
+                .foregroundStyle(.recordSecondary)
             ForEach(batch.results) { result in
                 Text("\(result.fileName): \(result.message)")
-                    .font(.footnote)
+                    .lumeRole(.recordMeta, mac: .footnote)
                     .accessibilityIdentifier("diary-upload-result-\(result.id)")
             }
             if !batch.results.isEmpty {
@@ -49,7 +49,7 @@ struct PairedDiaryAttachmentUploadView: View {
                     .accessibilityIdentifier("diary-upload-stop")
             }
             if let message = pickerError ?? model.errorMessage {
-                Text(message).foregroundStyle(LumePalette.critical).font(.footnote)
+                Text(message).foregroundStyle(LumePalette.critical).lumeRole(.recordMeta, mac: .footnote)
             }
         }
         .fileImporter(isPresented: $isPicking, allowedContentTypes: [.item], allowsMultipleSelection: true,
