@@ -6,21 +6,15 @@ import XCTest
 
 /* @Codex */
 final class HomeBasePairedStoreTests: XCTestCase {
-    private var suiteName: String!
     private var defaults: UserDefaults!
 
     override func setUp() {
         super.setUp()
-        suiteName = "HomeBasePairedStoreTests.\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: suiteName)
+        defaults = InMemoryUserDefaults.make()
     }
 
     override func tearDown() {
-        if let suiteName {
-            defaults.removePersistentDomain(forName: suiteName)
-        }
         defaults = nil
-        suiteName = nil
         super.tearDown()
     }
 

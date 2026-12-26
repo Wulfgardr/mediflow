@@ -454,8 +454,7 @@ final class PairedPatientsWorkspaceModelDocumentsTests: XCTestCase {
 
     @MainActor
     private func makeModel(source: DocumentsMockDataSource) -> PairedPatientsWorkspaceModel {
-        let suiteName = "PairedPatientsWorkspaceModelDocumentsTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
+        let defaults = InMemoryUserDefaults.make()
         let pairedStore = HomeBasePairedStore(
             userDefaults: defaults,
             keychainReader: { _, _ in .success(nil) },

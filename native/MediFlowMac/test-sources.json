@@ -68,6 +68,7 @@
     "HomeBaseWHOClientTests.swift",
     "HomeBaseWHOContractTests.swift",
     "ICDCatalogTests.swift",
+    "InMemoryUserDefaultsTests.swift",
     "LumeKitTests.swift",
     "LumePaletteParityTests.swift",
     "LumeToneMappingTests.swift",

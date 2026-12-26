@@ -339,7 +339,7 @@ final class PairedPatientsWorkspaceOfflineCacheTests: XCTestCase {
         configuration.protocolClasses = [OfflineCacheURLProtocol.self]
         let session = URLSession(configuration: configuration)
         let source = HomeBasePatientsClient(configuration: HomeBaseConnectionConfiguration(serverURLString: context.serverURL), session: session)
-        let defaults = UserDefaults(suiteName: id)!
+        let defaults = InMemoryUserDefaults.make()
         let pairedStore = HomeBasePairedStore(userDefaults: defaults,
             keychainReader: { _, _ in .success(nil) }, keychainWriter: { _, _, _ in .success(()) },
             keychainDeleter: { _, _ in .success(()) })
@@ -355,7 +355,6 @@ final class PairedPatientsWorkspaceOfflineCacheTests: XCTestCase {
         addTeardownBlock {
             session.invalidateAndCancel()
             OfflineCacheURLProtocol.remove(fixtureID: fixtureID)
-            defaults.removePersistentDomain(forName: id)
             if FileManager.default.fileExists(atPath: directory.path) { try FileManager.default.removeItem(at: directory) }
         }
         return (model, store, transport, context, clock)

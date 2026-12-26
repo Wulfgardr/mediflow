@@ -175,8 +175,7 @@ final class NativeOrdinaryModelTests: XCTestCase {
 
     func testFirstPatientWorkspacePublicationsKeepInitialMessageWithoutPreparing() {
         let suite = "NativeOrdinaryInitialStateTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = InMemoryUserDefaults.make()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
         defer { try? FileManager.default.removeItem(at: directory) }
         let pairedStore = HomeBasePairedStore(userDefaults: defaults,

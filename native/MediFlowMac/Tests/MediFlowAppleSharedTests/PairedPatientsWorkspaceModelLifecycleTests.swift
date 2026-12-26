@@ -263,7 +263,7 @@ final class PairedPatientsWorkspaceModelLifecycleTests: XCTestCase {
     @MainActor
     private func makeProductionFactoryModel() -> PairedPatientsWorkspaceModel {
         let suite = "ProductionFactoryTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
+        let defaults = InMemoryUserDefaults.make()
         let pairedStore = HomeBasePairedStore(userDefaults: defaults,
             keychainReader: { _, _ in .success(nil) },
             keychainWriter: { _, _, _ in .success(()) },
@@ -272,7 +272,6 @@ final class PairedPatientsWorkspaceModelLifecycleTests: XCTestCase {
         let cache = HomeBasePatientCacheStore(cacheDirectory: directory,
             keyProvider: { SymmetricKey(data: Data(repeating: 8, count: 32)) })
         addTeardownBlock {
-            defaults.removePersistentDomain(forName: suite)
             if FileManager.default.fileExists(atPath: directory.path) {
                 try FileManager.default.removeItem(at: directory)
             }
@@ -2325,10 +2324,7 @@ final class PairedPatientsWorkspaceModelLifecycleTests: XCTestCase {
     }
 
     func testChangePinDoesNotPersistToUserDefaultsOrPairedStore() async {
-        let suiteName = "PairedPatientsWorkspaceModelLifecycleTests.persistence.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defaults.removePersistentDomain(forName: suiteName)
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let defaults = InMemoryUserDefaults.make()
         let keychainWrites = Counter()
         let pairedStore = HomeBasePairedStore(
             userDefaults: defaults,
@@ -2353,11 +2349,11 @@ final class PairedPatientsWorkspaceModelLifecycleTests: XCTestCase {
             )
         }
         await model.configurePairedOnlineForTests(masterKey: masterKey)
-        let defaultsBefore = defaults.persistentDomain(forName: suiteName) ?? [:]
+        let defaultsBefore = defaults.contents
 
         await model.changePin(currentPin: "1357", newPin: "2468")
 
-        let defaultsAfter = defaults.persistentDomain(forName: suiteName) ?? [:]
+        let defaultsAfter = defaults.contents
         let persistedCalls = await source.pinChangeCalls
         XCTAssertEqual(defaultsAfter as NSDictionary, defaultsBefore as NSDictionary)
         XCTAssertEqual(keychainWrites.value, 0)
@@ -2431,8 +2427,7 @@ final class PairedPatientsWorkspaceModelLifecycleTests: XCTestCase {
 
     @MainActor
     private func makeModel(source: LifecycleMockDataSource) -> PairedPatientsWorkspaceModel {
-        let suiteName = "PairedPatientsWorkspaceModelLifecycleTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
+        let defaults = InMemoryUserDefaults.make()
         let pairedStore = HomeBasePairedStore(
             userDefaults: defaults,
             keychainReader: { _, _ in .success(nil) },
