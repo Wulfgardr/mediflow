@@ -1,3 +1,4 @@
+import { assertPublicReports } from '../e2e/reporters/public-files.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -151,12 +152,10 @@ function ciBinding(root, suite) {
   if (suite.stepIf !== undefined && stepIf !== suite.stepIf) throw new Error(`Required platform condition changed: ${suite.script}`);
   const workflowDefaults = runDefaults(workflow, 'workflow');
   const jobDefaults = runDefaults(job, 'job');
-  const effective = { ...workflowDefaults, ...jobDefaults, ...step };
-  const directory = effective['working-directory'];
+  const { 'working-directory': directory, shell } = { ...workflowDefaults, ...jobDefaults, ...step };
   if (suite.workingDirectory) {
     if (directory !== suite.workingDirectory) throw new Error('Required CI working directory changed');
   } else if (directory !== undefined && directory !== '.' && directory !== './') throw new Error('CI binding must run at repository root');
-  const shell = effective.shell;
   if (shell !== undefined && !['bash', 'sh', 'pwsh'].includes(shell)) throw new Error('Unsupported CI binding shell');
   return {
     workflow: suite.workflow, triggers: workflow.on ?? null, job: suite.job, stepIndex: index, stepName: step.name ?? null,
@@ -200,7 +199,7 @@ export const E2E_ACCEPTANCE_COMMANDS = Object.freeze([
   'for script in web-diary-revisions web-091; do',
   'npm run test:ui:cli -- --build "$E2E_ISOLATED_STANDALONE_DIR" --revision "$GITHUB_SHA" --out "$cli_temp" --file "e2e/ui-cli/$script.jsonl"',
   'nice -n 10 npm run e2e:gesti',
-  'npm run test:e2e -- e2e/official-ui.spec.ts --retries=0 --reporter=list,html --output=test-results/official-ui',
+  'npm run test:e2e -- e2e/official-ui.spec.ts --retries=0 --reporter=./e2e/reporters/playwright.mjs --output=test-results/official-ui',
   'npm run test:inventory-browser',
   'node scripts/chatgpt-product-focused-tests.mjs --browser-only',
   'npm run test:network:home-base-catalog-read',
@@ -235,6 +234,7 @@ export function collectShardedPlaywrightBinding(root) {
     throw new Error('Playwright suite must select its balanced shard from the matrix');
   }
   requireUnconditionalCommands(workflow, 'e2e-acceptance', E2E_ACCEPTANCE_COMMANDS);
+  assertPublicReports(workflow, binding.stepIndex);
   requireAggregateGate(workflow.jobs.e2e, 'Require every E2E job to succeed', [['SHARD_RESULT', 'e2e-shard'], ['ACCEPTANCE_RESULT', 'e2e-acceptance']]);
   return binding;
 }

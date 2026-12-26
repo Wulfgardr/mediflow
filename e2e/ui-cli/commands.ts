@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { maskDemoIdentifiers } from '../../lib/fixtures/demo-identifiers.mjs';
 
 const name = z.string().max(512);
 const selector = z.union([
@@ -36,3 +37,22 @@ export const actionSchema = z.discriminatedUnion('op', [
 
 export type Action = z.infer<typeof actionSchema>;
 export type Target = z.infer<typeof target>;
+
+const count = z.int().nonnegative();
+const publicEvent = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('ready'), surface: z.literal('web'), emptyArchive: z.literal(true),
+    chromiumSandbox: z.literal(true), build: z.object({ revision: z.string().regex(/^[a-f0-9]{40}$/u) }),
+  }),
+  z.object({
+    type: z.literal('step'), line: count, op: z.enum(actionSchema.options.map(action => action.shape.op.value)), ok: z.literal(true),
+  }),
+  z.object({ type: z.literal('result'), ok: z.boolean(), line: count.optional(), completed: count }),
+]);
+
+export function receiptLine(event: object, mode: 'public' | 'local' = 'public'): string {
+  if (mode === 'local') return maskDemoIdentifiers(JSON.stringify(event)) + '\n';
+  const parsed = publicEvent.safeParse(event);
+  if (!parsed.success) throw new Error('Evento di collaudo non valido.');
+  return JSON.stringify(parsed.data) + '\n';
+}

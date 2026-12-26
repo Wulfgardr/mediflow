@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { drive } from './browser';
-import { actionSchema } from './commands';
+import { actionSchema, receiptLine } from './commands';
 
 test('censisce e guida un controllo appena scoperto con ruolo e nome', async ({ page }, info) => {
   const output = info.outputDir;
@@ -14,6 +14,35 @@ test('censisce e guida un controllo appena scoperto con ruolo e nome', async ({ 
   await drive(page, { op: 'focus', target }, output);
   await drive(page, { op: 'press', key: 'Tab' }, output);
   await drive(page, { op: 'expect', target: { role: 'button', name: 'Continua' }, state: 'focused' }, output);
+});
+
+test('il campo contiene il valore di prova ma nella ricevuta resta il segnaposto', async ({ page }, info) => {
+  const marker = 'CF_TEST_00000055';
+  const target = { role: 'textbox', name: 'Codice fiscale' };
+  await page.setContent('<label>Codice fiscale<input></label>');
+  await drive(page, { op: 'fill', target, value: marker }, info.outputDir);
+  const value = await page.getByRole('textbox', { name: target.name }).inputValue();
+  expect(value.length).toBe(16);
+  expect(value === marker).toBe(false);
+  const data = await drive(page, { op: 'discover' }, info.outputDir);
+  const line = receiptLine({ type: 'step', data }, 'local');
+  expect(line.includes(value)).toBe(false);
+  expect(JSON.parse(line).data.tree.includes(marker)).toBe(true);
+  const failure = receiptLine({ type: 'result', ok: false, error: value }, 'local');
+  expect(JSON.parse(failure).error === marker).toBe(true);
+});
+
+test('la ricevuta pubblica conserva gli esiti senza testo della pagina o degli errori', async ({ page }, info) => {
+  await page.setContent('<label>Campo di prova<input value="TESTO_PRIVATO"></label>');
+  const data = await drive(page, { op: 'discover' }, info.outputDir);
+  expect(data).toMatchObject({ tree: expect.stringContaining('TESTO_PRIVATO') });
+  const step = { type: 'step', line: 1, op: 'discover', ok: true };
+  expect(JSON.parse(receiptLine({ ...step, data }))).toEqual(step);
+  const failure = { type: 'result', ok: false, line: 2, completed: 1 };
+  expect(JSON.parse(receiptLine({ ...failure, requests: [{ path: '/TESTO_PRIVATO' }], error: 'TESTO_PRIVATO' }))).toEqual(failure);
+  const ready = { type: 'ready', surface: 'web', emptyArchive: true, chromiumSandbox: true, build: { revision: 'a'.repeat(40) } };
+  expect(JSON.parse(receiptLine({ ...ready, output: 'TESTO_PRIVATO', build: { ...ready.build, extra: 'TESTO_PRIVATO' } }))).toEqual(ready);
+  expect(() => receiptLine({ ...step, op: 'TESTO_PRIVATO' })).toThrow(/^Evento di collaudo non valido\.$/);
 });
 
 test('blocca un controllo ambiguo, anche se il primo sarebbe azionabile', async ({ page }, info) => {

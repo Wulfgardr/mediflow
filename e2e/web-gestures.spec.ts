@@ -1,6 +1,7 @@
 import { activate, addCatalogTherapy, createFromEmptySearch, readCreatedPatient, write } from './fixtures/clinical-gestures';
 import { expect as baseExpect, test, type Page } from '@playwright/test';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { publicGestureReport } from './reporters/gestures.mjs';
 import path from 'node:path';
 import { bootstrapUnlockedSession, openPatientSection, unlockIfNeeded } from './utils';
 import { installGestureMeter, type GestureReading } from './fixtures/gesture-meter';
@@ -110,7 +111,7 @@ test('sei compiti Web: conti di base su archivio sintetico', async ({ page }, in
       await openStartingDocument(page, `/?area=incarico&paziente=${patients[1]}`);
       const search = page.getByRole('searchbox', { name: 'Cerca nella lista pazienti', exact: true });
       await expect(search).toBeVisible();
-      await measure('1', mode, ['Elenco pazienti', mode === 'puntatore' ? 'Clic ricerca' : '/ apre ricerca', `Scrivi ${name} (due omonimi)`,
+      await measure('1', mode, ['Elenco pazienti', mode === 'puntatore' ? 'Clic ricerca' : '/ apre ricerca', 'Scrivi il cognome di prova (due omonimi)',
         mode === 'puntatore' ? 'Clic sul nome del nato nel 1972: apre la scheda' : 'Freccia dal campo verso il nato nel 1972 (↓ primo, ↑ ultimo)', mode === 'puntatore' ? 'Scheda aperta' : 'Invio apre la scheda'], async () => {
         if (mode === 'tastiera') { await page.keyboard.press('/'); await page.keyboard.type(name); }
         else await write(page, search, name, mode);
@@ -202,6 +203,10 @@ test('sei compiti Web: conti di base su archivio sintetico', async ({ page }, in
       condizioni: { runtime: process.env.GESTURE_RUNTIME, bundler: process.env.GESTURE_BUNDLER, node: process.versions.node, viewport: '1440x960', sintetico: true }, measurements };
     const body = JSON.stringify(report, null, 2) + '\n';
     if (process.env.GESTURE_RESULT_PATH) writeFileSync(process.env.GESTURE_RESULT_PATH, body);
+    if (process.env.GESTURE_PUBLIC_REPORT) {
+      const counts = publicGestureReport(report);
+      writeFileSync(process.env.GESTURE_PUBLIC_REPORT, JSON.stringify(counts, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+    }
     await info.attach('conti.json', { body, contentType: 'application/json' });
     console.log(JSON.stringify(measurements.map(({ id, modo, gesti, clic, tasti, comandi, fermateDataOra }) => ({ id, modo, gesti, clic, tasti, comandi, fermateDataOra }))));
   }

@@ -3,10 +3,13 @@ import { appendFile, mkdtemp } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { parseArgs } from 'node:util';
-import { actionSchema } from './commands.ts';
+import { maskDemoIdentifiers } from '../../lib/fixtures/demo-identifiers.mjs';
+import { actionSchema, receiptLine } from './commands.ts';
 import { drive, openBrowser } from './browser.ts';
 import type { Action } from './commands.ts';
 import { launchRuntime } from './runtime.ts';
+
+const publicRun = process.env.GITHUB_ACTIONS !== undefined || process.env.CI !== undefined;
 
 async function openWeb(build: string, output: string, revision: string, signal: AbortSignal) {
   const runtime = await launchRuntime(build, output, revision, signal);
@@ -41,7 +44,7 @@ async function main() {
   const output = await mkdtemp(join(resolve(values.out), `${values.surface}-`));
   const receipt = join(output, 'ricevuta.jsonl');
   const emit = async (event: object) => {
-    const line = JSON.stringify(event) + '\n';
+    const line = receiptLine(event, publicRun ? 'public' : 'local');
     await appendFile(receipt, line, { mode: 0o600 });
     process.stdout.write(line);
   };
@@ -96,6 +99,6 @@ async function main() {
 }
 
 main().catch(error => {
-  console.error(error instanceof Error ? error.message : String(error));
+  console.error(publicRun ? 'Collaudo interrotto.' : maskDemoIdentifiers(error instanceof Error ? error.message : String(error)));
   process.exitCode = 1;
 });

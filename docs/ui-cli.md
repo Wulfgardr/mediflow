@@ -41,6 +41,12 @@ Un target è `{"role":"button","name":"Avanti"}` o `{"label":"Passphrase"}`. Sul
 
 La cartella della singola esecuzione contiene `ricevuta.jsonl`, i log e le catture richieste. La prima riga identifica la build verificata, il browser e l’archivio inizialmente vuoto. Le verifiche registrano lo stato osservato. Al termine il banco chiude il suo Chrome effimero e il suo server e rimuove la copia della build, l’archivio di prova e i download.
 
+Nei copioni di prova, la CLI sostituisce il segnaposto del codice fiscale quando compila il campo. In locale, quando legge la schermata, riporta il segnaposto nel terminale e nel file `ricevuta.jsonl`. Le catture possono mostrare il valore generato. Conserva in privato le catture e le ricevute locali.
+
+Su GitHub Actions, o se è impostata la variabile `CI`, il terminale e la ricevuta riportano la revisione della build, le condizioni di avvio, la riga del copione, l’azione e l’esito. Per leggere il testo di `discover` o il dettaglio di un errore, ripeti la prova in locale.
+
+Su GitHub, il rapporto Playwright indica il file e la riga della prova, l’esito atteso, il risultato e la durata di ogni tentativo. Segnala anche i casi ammessi in quarantena. Il rapporto sui gesti mostra i conteggi e i tempi. Per vedere la sequenza dei comandi, le schermate, i filmati e le tracce occorre ripetere la prova in locale.
+
 Il browser usa Chrome sandboxato e può raggiungere soltanto l’origine loopback assegnata al banco. Le azioni passano dai controlli del prodotto, comprese le conferme di primo avvio. Usa esclusivamente dati inventati. La CLI accetta i testi sintetici degli allegati in linea, senza percorsi di file da caricare. I gesti fisici, Touch ID, le operazioni riservate al medico e il collaudo su postazioni personali restano manuali. Il plugin `mediflow-local-ui` conserva il proprio mandato di navigazione.
 
 ## Copioni per la seduta sintetica
