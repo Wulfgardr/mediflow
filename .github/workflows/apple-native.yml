@@ -293,7 +293,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        idiom: [iPhone, iPad]
+        idiom: [iPhone, iPhone-visite, iPad]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -344,6 +344,10 @@ jobs:
               -only-testing:MediFlowMobileAppUITests/MediFlowMobileAppUITests/testIPadKeepsTheOpenChartAcrossRotation
               -only-testing:MediFlowMobileAppUITests/MediFlowMobileAppUITests/testEveryIPadTabOpensAReadableSurface
             )
+          elif [[ "${{ matrix.idiom }}" == "iPhone-visite" ]]; then
+            only_testing=(-only-testing:MediFlowMobileAppUITests/MobileVisitProductUITests)
+          else
+            only_testing=(-skip-testing:MediFlowMobileAppUITests/MobileVisitProductUITests)
           fi
           xcodebuild test \
             -project native/MediFlowAppleApp/MediFlowAppleApp.xcodeproj \
