@@ -36,8 +36,7 @@ final class HomeBaseTLSPinningTests: XCTestCase {
         let server = try LocalLoopbackTLSServer(identity: Self.legitimateIdentity) { _ in nil }
         defer { server.stop() }
         let name = UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
+        let defaults = InMemoryUserDefaults.make()
         let paired = HomeBasePairedStore(userDefaults: defaults, keychainReader: { _, _ in .success(nil) },
             keychainWriter: { _, _, _ in .success(()) }, keychainDeleter: { _, _ in .success(()) })
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(name)
@@ -93,8 +92,7 @@ final class HomeBaseTLSPinningTests: XCTestCase {
             }
             defer { server.stop() }
             let name = UUID().uuidString
-            let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
-            defer { defaults.removePersistentDomain(forName: name) }
+            let defaults = InMemoryUserDefaults.make()
             let store = HomeBasePairedStore(userDefaults: defaults, keychainReader: { _, _ in .success(token) },
                 keychainWriter: { _, _, _ in .success(()) }, keychainDeleter: { _, _ in .success(()) })
             let settings = HomeBasePairedSettings(serverURL: "https://localhost:3443", tlsPin: pin,

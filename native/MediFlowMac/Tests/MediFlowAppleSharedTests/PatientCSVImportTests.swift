@@ -175,8 +175,7 @@ final class PatientCSVImportTests: XCTestCase {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("PatientCSV-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
         let suite = "PatientCSV.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = InMemoryUserDefaults.make()
         let store = HomeBasePairedStore(userDefaults: defaults, keychainReader: { _, _ in .success(nil) },
             keychainWriter: { _, _, _ in .success(()) }, keychainDeleter: { _, _ in .success(()) })
         let cache = HomeBasePatientCacheStore(cacheDirectory: directory,
@@ -382,7 +381,7 @@ final class PatientCSVImportTests: XCTestCase {
     private func makeWorkspace() -> PairedPatientsWorkspaceModel {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("PatientCSV-\(UUID())")
         let suite = "PatientCSV.\(UUID())"
-        let defaults = UserDefaults(suiteName: suite)!
+        let defaults = InMemoryUserDefaults.make()
         let store = HomeBasePairedStore(userDefaults: defaults, keychainReader: { _, _ in .success(nil) },
             keychainWriter: { _, _, _ in .success(()) }, keychainDeleter: { _, _ in .success(()) })
         let cache = HomeBasePatientCacheStore(cacheDirectory: directory,
@@ -392,7 +391,6 @@ final class PatientCSVImportTests: XCTestCase {
         let session = URLSession(configuration: configuration)
         addTeardownBlock {
             session.invalidateAndCancel()
-            defaults.removePersistentDomain(forName: suite)
             try? FileManager.default.removeItem(at: directory)
         }
         let client = HomeBasePatientsClient(configuration: HomeBaseConnectionConfiguration(serverURLString: "https://localhost:3443"),

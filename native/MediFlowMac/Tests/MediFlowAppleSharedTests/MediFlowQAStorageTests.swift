@@ -21,7 +21,7 @@ final class MediFlowQAStorageTests: XCTestCase {
     func testQAPairingOperationsNeverRouteToOrdinaryIdentity() throws {
         var seen: [(String, String)] = []
         let store = HomeBasePairedStore(
-            userDefaults: UserDefaults(suiteName: "MediFlowQAStorageTests.\(UUID())")!,
+            userDefaults: InMemoryUserDefaults.make(),
             service: "com.mediflow.home-base-paired.qa.\(namespaceA)",
             keychainReader: { service, account in seen.append((service, account)); return .success(nil) },
             keychainWriter: { service, account, _ in seen.append((service, account)); return .success(()) },

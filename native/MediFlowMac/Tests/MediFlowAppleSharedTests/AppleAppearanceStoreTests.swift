@@ -7,12 +7,10 @@ final class AppleAppearanceStoreTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        defaults = UserDefaults(suiteName: "AppleAppearanceStoreTests")!
-        defaults.removePersistentDomain(forName: "AppleAppearanceStoreTests")
+        defaults = InMemoryUserDefaults.make()
     }
 
     override func tearDown() {
-        defaults.removePersistentDomain(forName: "AppleAppearanceStoreTests")
         defaults = nil
         super.tearDown()
     }

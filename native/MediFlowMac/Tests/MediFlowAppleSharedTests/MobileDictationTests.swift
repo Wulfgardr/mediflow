@@ -106,8 +106,7 @@ final class MobileDictationTests: XCTestCase {
     private let stop = UUID()
     private let pcm = Data(repeating: 37, count: 64_000)
     private let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    private let suite = "MobileDictationTests." + UUID().uuidString
-    private lazy var preferences = UserDefaults(suiteName: suite)!
+    private let preferences = InMemoryUserDefaults.make()
     private var ticks: Double = 100_000
     private var instant = Date(timeIntervalSinceReferenceDate: 10_000)
     private var store: MobileDictationStore!
@@ -128,10 +127,6 @@ final class MobileDictationTests: XCTestCase {
     }
 
     override func tearDown() async throws {
-        defer {
-            preferences.removePersistentDomain(forName: suite)
-            preferences.synchronize()
-        }
         keys.cannotDelete = false
         keys.fault = { false }
         try store.revoke()
@@ -1436,7 +1431,7 @@ extension MobileDictationTests {
     func testUnreadableEntryOfAnUnknownOwnerBlocksTheFirstUnlockUntilItIsRead() async throws {
         for (ledgerSurvives, next) in [(false, "second"), (true, "third")] {
             let old = try saved()
-            preferences.removePersistentDomain(forName: suite)
+            preferences.removeAll()
             if !ledgerSurvives { try FileManager.default.removeItem(at: directory) }
             keys.unreadable = old.id
             store = fresh()
@@ -1511,7 +1506,7 @@ extension MobileDictationTests {
     func testForeignEntryThatAppearsLaterLeavesTheNewNotesAlone() async throws {
         for relaunched in [false, true] {
             let old = try saved()
-            preferences.removePersistentDomain(forName: suite)
+            preferences.removeAll()
             try FileManager.default.removeItem(at: directory)
             keys.hidden = true
             store = fresh()
