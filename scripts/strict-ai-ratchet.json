@@ -288,9 +288,6 @@
   "app/da-decidere/visit-queue.tsx": {
     "exact-optional-property-types": 3
   },
-  "app/diary/page.tsx": {
-    "exact-optional-property-types": 1
-  },
   "app/page.tsx": {
     "exact-optional-property-types": 1,
     "type-assertion": 2
@@ -302,7 +299,7 @@
   },
   "app/patients/[id]/modules/page.tsx": {
     "catch-discards-error": 1,
-    "exact-optional-property-types": 30,
+    "exact-optional-property-types": 20,
     "no-misused-promises": 3,
     "type-assertion": 1
   },
@@ -574,8 +571,7 @@
     "type-assertion": 1
   },
   "components/kree8/kree8-clinical-cockpit.tsx": {
-    "exact-optional-property-types": 6,
-    "type-assertion": 3
+    "exact-optional-property-types": 3
   },
   "components/kree8/kree8-command-center.tsx": {
     "no-unchecked-indexed-access": 2
@@ -598,8 +594,7 @@
   },
   "components/observation-manager.tsx": {
     "exact-optional-property-types": 3,
-    "no-misused-promises": 2,
-    "no-unchecked-indexed-access": 11
+    "no-misused-promises": 2
   },
   "components/onboarding-wizard.tsx": {
     "no-misused-promises": 1
@@ -3176,7 +3171,7 @@
     "catch-discards-error": 2,
     "no-unchecked-indexed-access": 27,
     "switch-default-over-union": 1,
-    "type-assertion": 3
+    "type-assertion": 2
   },
   "lib/domain/documents/dossier-origin-host.ts": {
     "no-unchecked-indexed-access": 3
@@ -3257,8 +3252,7 @@
     "no-unchecked-indexed-access": 10
   },
   "lib/domain/documents/lab-report-parser.ts": {
-    "exact-optional-property-types": 1,
-    "no-unchecked-indexed-access": 5
+    "exact-optional-property-types": 1
   },
   "lib/domain/documents/patient-review-queue-summary.test.ts": {
     "exact-optional-property-types": 1,
@@ -3638,10 +3632,10 @@
   "lib/local-voice/web-bridge.ts": {
     "catch-discards-error": 1,
     "no-unchecked-indexed-access": 1,
-    "type-assertion": 9
+    "type-assertion": 2
   },
   "lib/local-voice/web-request.ts": {
-    "catch-discards-error": 2
+    "catch-discards-error": 1
   },
   "lib/locked-field-guard.test.ts": {
     "no-unchecked-indexed-access": 2,
@@ -4023,9 +4017,6 @@
     "exact-optional-property-types": 1,
     "no-unchecked-indexed-access": 3
   },
-  "lib/patient-module-rail-mapping.property.test.ts": {
-    "exact-optional-property-types": 2
-  },
   "lib/patient-module-rail-mapping.test.ts": {
     "no-unchecked-indexed-access": 5
   },
@@ -4393,7 +4384,7 @@
     "type-assertion": 5
   },
   "lib/report-service.ts": {
-    "exact-optional-property-types": 2,
+    "exact-optional-property-types": 1,
     "no-unchecked-indexed-access": 4
   },
   "lib/retention-gpui-contract.test.ts": {
@@ -5201,8 +5192,7 @@
     "type-assertion": 26
   },
   "lib/siss-prescriptive-context-projection.test.ts": {
-    "no-explicit-any": 2,
-    "no-unchecked-indexed-access": 1
+    "no-explicit-any": 2
   },
   "lib/siss-session-observer.ts": {
     "catch-discards-error": 1,
