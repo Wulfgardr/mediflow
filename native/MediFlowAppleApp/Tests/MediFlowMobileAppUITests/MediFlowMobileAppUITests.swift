@@ -3808,11 +3808,13 @@ final class MediFlowMobileAppUITests: XCTestCase {
 
     private func selectDependentAnswer(for question: String) {
         let row = app.buttons["scale-question-\(question)"]
-        for _ in 0..<4 where !row.exists {
+        let form = app.collectionViews.containing(NSPredicate(format: "identifier BEGINSWITH %@", "scale-question-")).firstMatch
+        for _ in 0..<4 where !(row.exists && form.exists && form.frame.contains(row.frame)) {
             app.collectionViews.allElementsBoundByIndex.last?.swipeUp(velocity: .slow)
         }
         tapInteropButton("scale-question-\(question)")
         let answer = app.buttons.matching(NSPredicate(format: "label == %@", "Dipendente"))
+        XCTAssertTrue(answer.element.waitForExistence(timeout: 5))
         XCTAssertEqual(answer.count, 1)
         answer.element.tap()
     }

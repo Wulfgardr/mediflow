@@ -144,6 +144,10 @@ test('Xcode mobile UI rejects divergent argv instead of claiming source coverage
     ['test omitted', expansion, `${expansion} -skip-testing:MediFlowMobileAppUITests/MobileVisitProductUITests`],
     ['target narrowed', expansion, '-only-testing:MediFlowMobileAppUITests/MediFlowMobileAppUITests'],
     ['iPad filters disconnected', expansion, ''],
+    ['iPhone halves no longer complementary', '-skip-testing:MediFlowMobileAppUITests/MobileVisitProductUITests',
+      '-skip-testing:MediFlowMobileAppUITests/MobileFoldUITests'],
+    ['visit half narrowed', '-only-testing:MediFlowMobileAppUITests/MobileVisitProductUITests)',
+      '-only-testing:MediFlowMobileAppUITests/MobileVisitProductUITests/testMissing)'],
   ]) {
     await t.test(name, child => {
       const root = xcodeFixture(child);
@@ -163,5 +167,7 @@ test('Xcode mobile UI rejects divergent argv instead of claiming source coverage
   }
 });
 
-
-
+test('the class that splits the iPhone jobs exists in the UI test target', () => {
+  const source = readFileSync(path.join(sourceRoot, mobileUiFiles.find(name => name.endsWith('MobileVisitProductUITests.swift'))), 'utf8');
+  assert.match(source, /^final class MobileVisitProductUITests: XCTestCase\b/mu);
+});
