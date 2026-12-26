@@ -232,13 +232,14 @@ jobs:
           # clinical-scales-validation scrive scale vere: gira solo su questo
           # archivio sintetico isolato e su loopback.
           E2E_SCALES_SYNTHETIC_ONLY: "1"
+          MEDIFLOW_PUBLIC_E2E: "1"
           MEDIFLOW_E2E_SHARD: ${{ matrix.shard }}/6
         run: npm run test:e2e
 
       - name: Synthetic Web gesture ratchet
         if: matrix.shard == 2
         env:
-          GESTURE_OUTPUT_DIR: ${{ runner.temp }}/web-gestures
+          GESTURE_PUBLIC_REPORT: ${{ runner.temp }}/web-gestures-public.json
         run: nice -n 10 npm run e2e:gesti
 
       - name: Upload Web gesture measurements
@@ -246,15 +247,14 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: web-gesture-measurements
-          path: ${{ runner.temp }}/web-gestures
-          if-no-files-found: ignore
+          path: ${{ runner.temp }}/web-gestures-public.json
+          if-no-files-found: error
           retention-days: 7
 
       - name: Official UI production acceptance
         env:
           E2E_BASE_URL: http://127.0.0.1:3252
           MEDIFLOW_TEST_OFFICIAL_UI: "1"
-          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/official-ui
         run: |
           export MEDIFLOW_DATA_DIR="$(mktemp -d /tmp/mf-official.XXXXXX)"
           export MEDIFLOW_E2E_DATA_DIR="$MEDIFLOW_DATA_DIR"
@@ -271,7 +271,8 @@ jobs:
           done
           curl -fsS "$E2E_BASE_URL/api/auth/check" > /dev/null
           # Keep the main suite quarantine report; these six cases have no exemptions.
-          npm run test:e2e -- e2e/official-ui.spec.ts --retries=0 --reporter=list,html --output=test-results/official-ui
+          mkdir "$RUNNER_TEMP/official-ui"
+          RUNNER_TEMP="$RUNNER_TEMP/official-ui" npm run test:e2e -- e2e/official-ui.spec.ts --retries=0 --reporter=./e2e/reporters/playwright.mjs --output=test-results/official-ui
 
       - name: Synthetic component browser contracts
         run: npm run test:inventory-browser
@@ -330,9 +331,9 @@ jobs:
         with:
           name: playwright-report-shard-${{ matrix.shard }}
           path: |
-            playwright-report
-            test-results
-          if-no-files-found: ignore
+            ${{ runner.temp }}/playwright-public.json
+            ${{ runner.temp }}/official-ui/playwright-public.json
+          if-no-files-found: error
           retention-days: 7
 
       - name: Upload AnyDoc diagnostic metadata

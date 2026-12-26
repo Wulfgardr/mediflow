@@ -11,7 +11,9 @@ export default defineConfig({
   expect: { timeout: 10_000 },
   fullyParallel: false,
   retries: 1,
-  reporter: [['./scripts/e2e-quarantine-playwright.mjs'], ['list'], ['html', { open: 'never' }]],
+  reporter: process.env.MEDIFLOW_PUBLIC_E2E === '1'
+    ? [['./scripts/e2e-quarantine-playwright.mjs'], ['./e2e/reporters/playwright.mjs']]
+    : [['./scripts/e2e-quarantine-playwright.mjs'], ['list'], ['html', { open: 'never' }]],
   use: {
     ...secureBrowserUse,
     ...browserChannelUse,
