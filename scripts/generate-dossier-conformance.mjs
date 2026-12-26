@@ -1,3 +1,4 @@
+import { maskDemoIdentifiers } from '../lib/fixtures/demo-identifiers.mjs';
 import { build } from 'esbuild';
 import { mkdtemp, readFile, writeFile, mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -29,6 +30,6 @@ try {
   }
   const calls = (await Promise.all(testNames.map(async n => JSON.parse(await readFile(path.join(scratch, `${n}.json`), 'utf8'))))).flat();
   const unique = [...new Map(calls.map(c => [JSON.stringify(c), c])).values()];
-  await writeFile(path.join(directory, 'ts-cases.json'), JSON.stringify(unique));
+  await writeFile(path.join(directory, 'ts-cases.json'), maskDemoIdentifiers(JSON.stringify(unique)));
   console.log(`Casi TS del verificatore: ${unique.length}`);
 } finally { await rm(scratch, { recursive: true, force: true }); }

@@ -4,16 +4,16 @@ import CryptoKit
 
 final class PatientCSVImportTests: XCTestCase {
     private let header = PatientCSV.headers.joined(separator: ";") + "\n"
-    private let first = "Qax;Sintetica;CF_TEST_00000001;2000-02-29;Via prova;123"
-    private let second = "Qaj;Inventata;CF_TEST_00000070;;;"
+    private let first = "Qax;Sintetica;\(demoIdentifier(1));2000-02-29;Via prova;123"
+    private let second = "Qaj;Inventata;\(demoIdentifier(70));;;"
 
     func testWebFormatBOMQuotedSeparatorsEscapedQuotesAndPhysicalLines() throws {
-        let csv = "\u{FEFF}" + header + "Qax;Sintetica;cf_test_00000001;2000-02-29;\"Via; \\\"prova\\\"\nseconda linea\";123"
+        let csv = "\u{FEFF}" + header + "Qax;Sintetica;\(demoIdentifier(1).lowercased());2000-02-29;\"Via; \\\"prova\\\"\nseconda linea\";123"
         let repaired = csv.replacingOccurrences(of: "\\\"", with: "\"\"")
         let rows = try PatientCSV.parse(Data(repaired.utf8))
         XCTAssertEqual(rows.count, 1)
         XCTAssertEqual(rows[0].line, 2)
-        XCTAssertEqual(rows[0].taxCode, "CF_TEST_00000001")
+        XCTAssertEqual(rows[0].taxCode, demoIdentifier(1))
         XCTAssertEqual(rows[0].cells[4], "Via; \"prova\"\nseconda linea")
         XCTAssertTrue(rows[0].eligible)
     }
@@ -33,11 +33,11 @@ final class PatientCSVImportTests: XCTestCase {
     func testMalformedEncodingHeaderQuotesAndLimitsFailClosed() throws {
         let invalid: [Data] = [Data([0xff]), Data(("\n" + header).utf8),
             Data((header + "\"unterminated").utf8), Data((header + first + ";extra").utf8),
-            Data((header + "Qax;Sintetica;CF_TEST_00000001;;" + String(repeating: "a", count: 1025) + ";").utf8),
+            Data((header + "Qax;Sintetica;\(demoIdentifier(1));;" + String(repeating: "a", count: 1025) + ";").utf8),
             Data(repeating: 65, count: PatientCSV.maximumBytes + 1),
             Data((header + Array(repeating: second, count: 501).joined(separator: "\n")).utf8)]
         for bytes in invalid { XCTAssertThrowsError(try PatientCSV.parse(bytes)) }
-        let controls = try PatientCSV.parse(Data((header + "Ad\ta;Sintetica;CF_TEST_00000001;;;").utf8))
+        let controls = try PatientCSV.parse(Data((header + "Ad\ta;Sintetica;\(demoIdentifier(1));;;").utf8))
         XCTAssertFalse(controls[0].eligible)
     }
 
@@ -56,7 +56,7 @@ final class PatientCSVImportTests: XCTestCase {
     func testReviewRequiredExistingTombstoneAndFileDuplicatesNeverSend() async {
         var sent = 0
         let model = PatientCSVImportModel(destination: "Sintetico", isCurrent: { true }, read: {
-            [self.summary("existing", "CF_TEST_00000001", deleted: true)]
+            [self.summary("existing", demoIdentifier(1), deleted: true)]
         }, create: { _, id in sent += 1; return HomeBaseCreatedResource(id: id, version: 1) })
         await model.load(Data((header + first + "\n" + second).utf8))
         XCTAssertEqual(model.eligibleCount, 1)
@@ -75,7 +75,7 @@ final class PatientCSVImportTests: XCTestCase {
         var time = Date(timeIntervalSince1970: 1000)
         let model = PatientCSVImportModel(destination: "Sintetico", isCurrent: { true }, read: {
             reads += 1
-            if reads == 2 { return [self.summary("new", "CF_TEST_00000001")] }
+            if reads == 2 { return [self.summary("new", demoIdentifier(1))] }
             return []
         }, create: { _, id in sent += 1; return HomeBaseCreatedResource(id: id, version: 1) }, now: { time })
         await model.load(Data((header + first).utf8))
@@ -158,8 +158,8 @@ final class PatientCSVImportTests: XCTestCase {
     }
 
     func testOptionalDTOFieldsBindUUIDAndDestinationAndKeepManualCreateCompatible() throws {
-        let manual = HomeBasePatientCreatePayload(firstName: "Qax", lastName: "Sintetica", taxCode: "CF_TEST_00000001")
-        let pinned = HomeBasePatientCreatePayload(id: "synthetic-id", ambulatoryId: "synthetic-scope", firstName: "Qax", lastName: "Sintetica", taxCode: "CF_TEST_00000001")
+        let manual = HomeBasePatientCreatePayload(firstName: "Qax", lastName: "Sintetica", taxCode: demoIdentifier(1))
+        let pinned = HomeBasePatientCreatePayload(id: "synthetic-id", ambulatoryId: "synthetic-scope", firstName: "Qax", lastName: "Sintetica", taxCode: demoIdentifier(1))
         let encoder = JSONEncoder()
         let manualJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(manual)) as? [String: Any])
         let pinnedJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(pinned)) as? [String: Any])
@@ -186,7 +186,7 @@ final class PatientCSVImportTests: XCTestCase {
         let client = HomeBasePatientsClient(configuration: HomeBaseConnectionConfiguration(serverURLString: "https://localhost:3443"),
             session: URLSession(configuration: configuration))
         let key = SymmetricKey(data: Data(repeating: 7, count: 32))
-        var stored: [HomeBasePatientSummary] = [summary("existing", "CF_TEST_00000065")]
+        var stored: [HomeBasePatientSummary] = [summary("existing", demoIdentifier(65))]
         var creates = 0, refreshes = 0
         CSVURLProtocol.configure { request in
             if request.url?.path == "/api/auth/native/logout" { return Data("{\"success\":true}".utf8) }
@@ -253,7 +253,7 @@ final class PatientCSVImportTests: XCTestCase {
     @MainActor
     func testWorkspaceRefreshesTwoConfirmedRowsAndExcludesExistingTombstoneWithoutResending() async throws {
         let workspace = makeWorkspace()
-        let existing = summary("existing", "CF_TEST_00000065", deleted: true)
+        let existing = summary("existing", demoIdentifier(65), deleted: true)
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         var stored = [existing]
@@ -277,7 +277,7 @@ final class PatientCSVImportTests: XCTestCase {
         defer { CSVURLProtocol.configure(nil) }
         workspace.preparePatientCSVImport()
         let csv = try XCTUnwrap(workspace.patientCSVImport)
-        await csv.load(Data((header + first + "\n" + second + "\nAlfa;Esistente;CF_TEST_00000065;;;").utf8))
+        await csv.load(Data((header + first + "\n" + second + "\nAlfa;Esistente;\(demoIdentifier(65));;;").utf8))
         XCTAssertEqual(csv.eligibleCount, 2)
         await csv.confirm(reviewed: false)
         XCTAssertEqual(creates, 0)
@@ -359,7 +359,7 @@ final class PatientCSVImportTests: XCTestCase {
             }
             if request.url?.query == "include=diagnoses" {
                 await gate.pause()
-                return try JSONEncoder().encode([self.summary("late-patient", "CF_TEST_00000001")])
+                return try JSONEncoder().encode([self.summary("late-patient", demoIdentifier(1))])
             }
             return Data("[]".utf8)
         }

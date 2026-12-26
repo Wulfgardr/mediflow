@@ -1,3 +1,4 @@
+import { demoIdentifier } from './fixtures/demo-identifiers.mjs';
 import { generateMasterKey, encryptData } from './security/security';
 import { currentPresence } from './domain/documents/dossier-import';
 import assert from 'node:assert/strict';
@@ -35,11 +36,11 @@ test('the dossier reads the current account physician code and refuses failed pr
     globalThis.fetch = (async (input, init) => {
         assert.equal(input, '/api/auth/profile');
         assert.equal(init?.cache, 'no-store');
-        return Response.json({ doctorTaxCode: 'CF_TEST_00000011' }, { status });
+        return Response.json({ doctorTaxCode: demoIdentifier(11) }, { status });
     }) as typeof fetch;
     try {
         const ports = createDossierPorts();
-        assert.equal(await ports.physicianTaxCode!(new AbortController().signal), 'CF_TEST_00000011');
+        assert.equal(await ports.physicianTaxCode!(new AbortController().signal), demoIdentifier(11));
         status = 401;
         await assert.rejects(ports.physicianTaxCode!(new AbortController().signal));
     } finally { globalThis.fetch = original; }

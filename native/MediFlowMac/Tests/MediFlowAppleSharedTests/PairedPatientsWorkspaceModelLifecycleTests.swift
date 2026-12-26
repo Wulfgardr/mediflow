@@ -14,7 +14,7 @@ final class PairedPatientsWorkspaceModelLifecycleTests: XCTestCase {
             model.startCreatingPatient()
             model.newPatientFirstName = "Qax"
             model.newPatientLastName = "Sintetica"
-            model.newPatientTaxCode = "CF_TEST_00000001"
+            model.newPatientTaxCode = demoIdentifier(1)
             model.newPatientHasBirthDate = true
             model.newPatientBirthDate = ISO8601DateFormatter().date(from: "1980-02-29T00:00:00Z")!
         }
@@ -88,7 +88,7 @@ final class PairedPatientsWorkspaceModelLifecycleTests: XCTestCase {
 
     func testADR0179UnrelatedEditOmitsIdentityIncludingNoIdentifier() async throws {
         for (type, value) in [("passport", "Doc-Abc"), ("none", ""), ("cf", "CF-STORICO-ERRATO"),
-                              ("stp", "STP_TEST_0000171"), ("eni", "ENI_TEST_0000172"), ("other", "Altro-42")] {
+                              ("stp", demoIdentifier(171)), ("eni", demoIdentifier(172)), ("other", "Altro-42")] {
             let patient = detail(id: "p1", archived: false, version: 4, taxCode: value,
                                  identifierType: type, birthDatePrecision: "estimated", birthYear: 1974)
             let source = LifecycleMockDataSource(details: ["p1": patient])
@@ -107,7 +107,7 @@ final class PairedPatientsWorkspaceModelLifecycleTests: XCTestCase {
     }
 
     func testADR0179CreateAllIdentifierTypesWithEstimatedYear() async throws {
-        for (type, code) in [("none", ""), ("stp", "stp_test_0000171"), ("eni", "eni_test_0000172"),
+        for (type, code) in [("none", ""), ("stp", "\(demoIdentifier(171).lowercased())"), ("eni", "\(demoIdentifier(172).lowercased())"),
                              ("passport", "Doc-Abc"), ("other", "Identità-42")] {
             let source = LifecycleMockDataSource()
             let model = await makeModel(source: source)
@@ -161,13 +161,13 @@ final class PairedPatientsWorkspaceModelLifecycleTests: XCTestCase {
 
     @MainActor
     func testADR0179IdentityValidationMatchesWebContract() {
-        XCTAssertNil(PatientIdentityForm.identifierError(type: "cf", value: "CF_TEST_00000001"))
-        XCTAssertNil(PatientIdentityForm.identifierError(type: "cf", value: "CF_TEST_00000003"))
-        for code in ["CF_TEST_00000002", "CF_TEST_00000096", "CF_TEST_00000142", "CF_ESEMPIO_046"] {
+        XCTAssertNil(PatientIdentityForm.identifierError(type: "cf", value: demoIdentifier(1)))
+        XCTAssertNil(PatientIdentityForm.identifierError(type: "cf", value: demoIdentifier(3)))
+        for code in [demoIdentifier(2), demoIdentifier(96), demoIdentifier(142), "à" + demoIdentifier(1).dropFirst()] {
             XCTAssertNotNil(PatientIdentityForm.identifierError(type: "cf", value: code), code)
         }
         XCTAssertNotNil(PatientIdentityForm.identifierError(type: "stp", value: "STP123"))
-        XCTAssertNotNil(PatientIdentityForm.identifierError(type: "eni", value: "STP_TEST_0000171"))
+        XCTAssertNotNil(PatientIdentityForm.identifierError(type: "eni", value: demoIdentifier(171)))
         XCTAssertNil(PatientIdentityForm.identifierError(type: "passport", value: "INVALIDO"))
         XCTAssertNotNil(PatientIdentityForm.identifierError(type: "other", value: "A\nB"))
         XCTAssertNotNil(PatientIdentityForm.identifierError(type: "other", value: String(repeating: "a", count: 129)))
@@ -799,7 +799,7 @@ final class PairedPatientsWorkspaceModelLifecycleTests: XCTestCase {
             model.startCreatingPatient()
             model.newPatientFirstName = "Qax"
             model.newPatientLastName = "Zexample"
-            model.newPatientTaxCode = "CF_TEST_00000146"
+            model.newPatientTaxCode = demoIdentifier(146)
             model.newPatientIdentifierType = "other"
             model.newPatientAddress = "Via Demo 1"
             model.newPatientPhone = "+39 00 000 0006"
@@ -2465,7 +2465,7 @@ final class PairedPatientsWorkspaceModelLifecycleTests: XCTestCase {
             firstName: "Xdemo",
             lastName: "Zcase",
             birthDate: nil,
-            taxCode: "CF_TEST_00000001",
+            taxCode: demoIdentifier(1),
             isAdi: false,
             isArchived: archived,
             version: version,
@@ -2483,7 +2483,7 @@ final class PairedPatientsWorkspaceModelLifecycleTests: XCTestCase {
         deleted: Bool = false,
         encryptedValue: String? = nil,
         birthDate: Date? = nil,
-        taxCode: String = "CF_TEST_00000001",
+        taxCode: String = demoIdentifier(1),
         identifierType: String? = nil,
         birthDatePrecision: String? = nil,
         birthYear: Int? = nil,

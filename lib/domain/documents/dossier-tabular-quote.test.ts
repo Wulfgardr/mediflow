@@ -1,3 +1,4 @@
+import { demoIdentifier } from '../../fixtures/demo-identifiers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -12,7 +13,7 @@ import {
 import { anchorTabularQuote, extractMarkdownTableRows } from './dossier-tabular-quote';
 
 const NOW = new Date('2026-11-24T12:00:00.000Z');
-const CF_A = 'CF_TEST_00000007';
+const CF_A = demoIdentifier(7);
 
 function makeSource(fileName: string, sha256: string, cf: string, facts: PreparedFactInput[]): PreparedSource {
     return {

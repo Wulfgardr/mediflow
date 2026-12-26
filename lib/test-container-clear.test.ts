@@ -1,3 +1,4 @@
+import { demoIdentifier } from './fixtures/demo-identifiers.mjs';
 // WUL-322 (ADR 0066 Slice 3): behavioral coverage for the membership-based
 // test-container clear. Fixture rule: no real PHI/PII, ever.
 import assert from 'node:assert/strict';
@@ -43,7 +44,7 @@ function insertFakePatient(
         id,
         firstName: 'Xdemo',
         lastName: 'Zcase',
-        taxCode: 'CF_TEST_00000005',
+        taxCode: demoIdentifier(5),
         version,
         ambulatoryId: legacyAmbulatoryId,
     }).run();

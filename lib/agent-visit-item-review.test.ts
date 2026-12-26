@@ -1,3 +1,4 @@
+import { demoIdentifier } from './fixtures/demo-identifiers.mjs';
 import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
@@ -8,7 +9,7 @@ import { agentItemAwaitsDecision, agentVisitAwaitsReview, clearVisitItems, inspe
 import type { AgentItemKind } from './agent-cassette-crypto';
 import { decryptData } from './security/security';
 
-const cf = 'CF_TEST_00000007';
+const cf = demoIdentifier(7);
 const quote = 'LOINC 2345-7. Glucosio 100 mg/dL intervallo 70 110';
 const observation = { code: '2345-7', display: 'Glucosio', value: '100', unitCode: 'mg/dL', unit: 'mg/dL', observedAt: '2026-11-17', refLow: '70', refHigh: '110', refText: '70 110' };
 const pdfText = (text: string) => async () => ({ text, beyondText: false });
@@ -206,7 +207,7 @@ test('the first visit uses only the chosen therapy status and still requires the
         assert.equal(therapy.values.drugName, 'FARMACO SINTETICO 150MG');
         assert.equal(therapy.values.dosage, 'non indicata nel documento');
         assert.deepEqual(JSON.parse(String(await f.opened(therapy.values.motivation))).physicianFields, ['status']);
-        assert.equal(await prepareAgentApplication(review, signal, { ...identity, taxCode: 'CF_TEST_00000011' }, {
+        assert.equal(await prepareAgentApplication(review, signal, { ...identity, taxCode: demoIdentifier(11) }, {
             [f.proposalId]: { decision: 'correct', correction: { status: 'active' } },
         }), null);
     } finally { f.close(); }

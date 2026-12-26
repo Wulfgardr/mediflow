@@ -1,3 +1,4 @@
+import { demoIdentifier } from '../fixtures/demo-identifiers.mjs';
 import { syntheticWebClientRequest as localRequest } from './loopback-ingress-test-fixture';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -119,7 +120,7 @@ test('keeps the committed setup recoverable through ordinary login when final P3
             username: USERNAME, password: PIN,
             encryptedMasterKey: 'synthetic-wrapped-key', salt: 'synthetic-salt',
             displayName: 'Synthetic Recovery Operator', ambulatoryName: 'Synthetic Recovery Ambulatory',
-            doctorTaxCode: 'cf_test_00000007',
+            doctorTaxCode: demoIdentifier(7).toLowerCase(),
         }, setupControl));
     } finally { dbServer.transaction = transaction; }
 
@@ -131,7 +132,7 @@ test('keeps the committed setup recoverable through ordinary login when final P3
     const persisted = await dbServer.select({ id: users.id }).from(users).limit(1);
     assert.match(persisted[0]?.id ?? '', /^[0-9a-f-]{36}$/u);
     const savedSettings = await dbServer.select().from(settings);
-    assert.equal(savedSettings.find((row) => row.key === `accountProfile.doctorTaxCode:${persisted[0]?.id}`)?.value, 'CF_TEST_00000007');
+    assert.equal(savedSettings.find((row) => row.key === `accountProfile.doctorTaxCode:${persisted[0]?.id}`)?.value, demoIdentifier(7));
     const initialAmbulatories = await dbServer.select().from(ambulatories);
     assert.equal(initialAmbulatories.length, 1);
     assert.equal(initialAmbulatories[0]?.name, 'Synthetic Recovery Ambulatory');

@@ -1,3 +1,4 @@
+import { demoIdentifier, expandDemoIdentifiers } from '../../fixtures/demo-identifiers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -18,10 +19,10 @@ import {
 import { extractMarkdownTableRows } from './dossier-tabular-quote';
 
 const NOW = new Date('2026-11-24T12:00:00.000Z');
-const CF_A = 'CF_TEST_00000007';
-const CF_B = 'CF_TEST_00000147';
-const CF_C = 'CF_TEST_00000075';
-const CF_D = 'CF_TEST_00000112';
+const CF_A = demoIdentifier(7);
+const CF_B = demoIdentifier(147);
+const CF_C = demoIdentifier(75);
+const CF_D = demoIdentifier(112);
 
 function buildSyntheticPdf(streamContent: string): Buffer {
     const objects = [
@@ -229,7 +230,7 @@ function buildFiveSyntheticPromemoria(): SyntheticPromemoria[] {
     const p5 = (() => {
         let s = '0.5 w\n';
         s += pdfTextOp(40, 810, 'PROMEMORIA SPECIALISTICA E FARMACEUTICA', 10);
-        s += pdfTextOp(40, 792, `NRE: NRE_TEST_000010   CF: ${CF_D}   Data: 20/11/2026`, 9);
+        s += pdfTextOp(40, 792, `NRE: ${expandDemoIdentifiers('NRE_TEST_000010')}   CF: ${CF_D}   Data: 20/11/2026`, 9);
         s += pdfTextOp(40, 765, 'CODICE', 8) + pdfTextOp(120, 765, 'PRESTAZIONE', 8) + pdfTextOp(420, 765, 'QTA', 8) + pdfTextOp(470, 765, 'PRIORITA', 8);
         s += pdfTextOp(40, 745, '89.7A.3', 9) + pdfTextOp(120, 745, 'VISITA CARDIOLOGICA DI CONTROLLO', 9) + pdfTextOp(425, 745, '1', 9) + pdfTextOp(475, 745, 'D', 9);
         s += pdfTextOp(120, 732, 'Quesito: cardiopatia ischemica cronica', 8);

@@ -243,8 +243,7 @@ async function runRestorePreflight(artifactModule, value, targetDataDir) {
 
 function syntheticOnly(artifact) {
   const text = JSON.stringify(artifact);
-  return !/CF_TEST_00000001/i.test(text)
-    && !/[A-Z]{6}\d{2}[A-Z]\d{2}[A-Z]\d{3}[A-Z]/.test(text)
+  return !/[A-Z]{6}[0-9LMNPQRSTUV]{2}[A-Z][0-9LMNPQRSTUV]{2}[A-Z][0-9LMNPQRSTUV]{3}[A-Z]/i.test(text)
     && !/@/.test(text);
 }
 

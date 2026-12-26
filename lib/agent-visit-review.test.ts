@@ -1,3 +1,4 @@
+import { demoIdentifier } from './fixtures/demo-identifiers.mjs';
 import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
@@ -17,7 +18,7 @@ import { UNREADABLE_LIST } from './encrypted-list';
 
 const pdfText = (text: string) => async () => ({ text, beyondText: false });
 
-const cfA = 'CF_TEST_00000007', cfB = 'CF_TEST_00000011';
+const cfA = demoIdentifier(7), cfB = demoIdentifier(11);
 function patient(cf: string): Patient { return { id: 'synthetic-' + cf, taxCode: cf, firstName: 'Persona', lastName: 'Sintetica',
     address: '', phone: '', updatedAt: new Date(), createdAt: new Date(), version: 1 }; }
 async function fixture(cf = cfA, wrongHash = false, proposal?: { kind: 'service' | 'observation' | 'therapy' | 'diagnosis' | 'exemption' | 'allergy'; values: Record<string, string>; quote: string },
@@ -442,7 +443,7 @@ test('an observation code absent from its cited source remains a proposal with a
 });
 
 test('WUL-925: RefertoSpecialistico with specialist CF in header, footer, or signature passes without profile physician CF, while unlabeled CF blocks', async () => {
-    const specialistCf = 'CF_TEST_00000018';
+    const specialistCf = demoIdentifier(18);
     const reports = [
         `ASST Sintetica - U.O. Cardiologia - Medico refertante: Dott. Xset Zsample - C.F.: ${specialistCf}\nAssistito: Xdemo Zcase\nCodice fiscale assistito: ${cfA}`,
         `RefertoSpecialistico\nAssistito codice fiscale ${cfA}\nIl medico\nDott. Xset Zsample\nC.F.: ${specialistCf}`,

@@ -1,3 +1,4 @@
+import { demoIdentifier } from './fixtures/demo-identifiers.mjs';
 import { BackupLineDecoder, MAX_BACKUP_ROW_BYTES } from './backup-row-layout';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
@@ -82,7 +83,7 @@ const basePayload = {
             id: 'pat-1',
             firstName: 'Xdemo',
             lastName: 'Zcase',
-            taxCode: 'CF_TEST_00000001',
+            taxCode: demoIdentifier(1),
             address: 'ENC:iv:cipher',
             phone: 'ENC:iv:cipher',
             ambulatoryId: 'amb-1',

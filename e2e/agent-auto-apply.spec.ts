@@ -1,3 +1,4 @@
+import { demoIdentifier, expandDemoIdentifiers } from '../lib/fixtures/demo-identifiers.mjs';
 import { expect, test } from './fixtures/isolated-runtime';
 import { randomUUID, createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
@@ -13,7 +14,7 @@ import { documentRequests } from './fixtures/trusted-web-request';
 
 const execute = promisify(execFile);
 const repository = path.resolve(__dirname, '..');
-const fiscalCode = 'CF_TEST_00000007';
+const fiscalCode = demoIdentifier(7);
 const sentinel = 'SYNTHETIC_AUTO_VISIT_20261117';
 test.describe.configure({ retries: 0 });
 
@@ -85,7 +86,7 @@ for (const reviewed of process.env.MEDIFLOW_VISIT_MAC_TRIAL ? [false] : [false, 
     };
     const writeVisitInput = async (directory: string, taxCode: string) => {
         const heading = reviewed ? ['Ricetta cartacea'] : [];
-        const stamp = reviewed ? ['Dott. QADD CASON CF: CF_TEST_00000011'] : [];
+        const stamp = reviewed ? [expandDemoIdentifiers('Dott. QADD CASON CF: CF_TEST_00000011')] : [];
         const original = await makePdf([...heading, 'Paziente CF ' + taxCode, sentinel, therapy, service, diagnosis, exemption, ...stamp]);
         const notePdf = await makePdf(['Codice fiscale paziente: ' + taxCode, 'Data visita: 2026-11-17', '', ...note]);
         const document = (bytes: Buffer, fileName: string, facts: unknown[]) => ({ sha256: createHash('sha256').update(bytes).digest('hex'), fileName,
@@ -283,13 +284,13 @@ for (const reviewed of process.env.MEDIFLOW_VISIT_MAC_TRIAL ? [false] : [false, 
         catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
     }
     if (reviewed) {
-        const doubtfulId = randomUUID(), doubtfulCf = 'CF_TEST_00000011';
+        const doubtfulId = randomUUID(), doubtfulCf = demoIdentifier(11);
         const doubtfulFile = path.join(source, 'estrazione-dubbia.json');
         writeFileSync(doubtfulFile, JSON.stringify({ ...extraction, sources: extraction.sources.map(document =>
             ({ ...document, patient: { taxCode: doubtfulCf } })) }), { mode: 0o600 });
         const doubtful = await cli('deposita', '--agente', access.agentRef, '--estrazione', doubtfulFile, '--cf', doubtfulCf, '--visita', doubtfulId);
         expect(doubtful.status).toBe('closed');
-        const concurrentCf = 'CF_TEST_00000040';
+        const concurrentCf = demoIdentifier(40);
         const concurrentPatient = await createPatient(concurrentCf);
         const concurrentId = randomUUID(), concurrentSource = path.join(source, 'visita-concorrente');
         mkdirSync(concurrentSource, { mode: 0o700 });
@@ -390,7 +391,7 @@ test('a kit visit creates the missing chart at review while mismatched and mixed
     await page.getByRole('button', { name: 'Approva ' + pairing.code, exact: true }).click();
     const access = await completeAgentPairing(credentials, pairing.requestId);
     if (access.status !== 'approved') throw new Error('Synthetic mandate unavailable');
-    const anotherCf = 'CF_TEST_00000011';
+    const anotherCf = demoIdentifier(11);
     const note = 'S: Visita sintetica.\nO: Dati sintetici.\nA: Controllo.\nP: Prescrizioni.';
     const therapy = 'Prescrivo Farmaco Sintetico.';
     const service = 'Prescritta visita pneumologica di controllo.';

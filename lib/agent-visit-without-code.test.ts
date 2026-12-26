@@ -1,3 +1,4 @@
+import { demoIdentifier } from './fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import test, { mock } from 'node:test';
 import { randomUUID } from 'node:crypto';
@@ -35,7 +36,7 @@ const { agentVisitAwaitsReview, inspectAgentVisit, newAgentPatientBlock, prepare
 const database = dbServer.$client, actor = fixture.session.userId, generation = archiveGenerationForSession(fixture.session)!;
 const clinic = 'synthetic-clinic', masterKey = await generateMasterKey();
 const taxCode = (body: string) => [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map(letter => body + letter).find(isValidItalianTaxCode)!;
-const ownCode = taxCode('CF_TEST_0000158'), motherCode = taxCode('CF_TEST_0000152'), doctorCode = taxCode('CF_TEST_0000166');
+const ownCode = taxCode(demoIdentifier(158)), motherCode = taxCode(demoIdentifier(152)), doctorCode = taxCode(demoIdentifier(166));
 const withoutCode = { identifierType: 'none' };
 
 db.setKey(masterKey);
@@ -163,7 +164,7 @@ test('un’àncora vuota o malformata resta come oggi', async () => {
 
 test('la scheda scelta diventa il destinatario, qualunque sia il suo identificativo', async () => {
     const visit = await deposit([['transcription', 'Paziente Xdemo Zcase.']]);
-    const identified: ChartFields[] = [{}, { taxCode: 'STP_TEST_0000169', identifierType: 'stp' }, { taxCode: 'DOC_TEST_001', identifierType: 'passport' }, { taxCode: taxCode('CF_TEST_0000164'), identifierType: 'cf' }];
+    const identified: ChartFields[] = [{}, { taxCode: demoIdentifier(169), identifierType: 'stp' }, { taxCode: 'DOC_TEST_001', identifierType: 'passport' }, { taxCode: taxCode(demoIdentifier(164)), identifierType: 'cf' }];
     for (const fields of identified) {
         const chartId = addChart(fields), review = await read(visit, chosen(chartId));
         assert.deepEqual([review.patient?.id, review.newPatient, review.blockers], [chartId, null, []]);
@@ -186,7 +187,7 @@ test('la nota dà i nomi solo quando manca la trascrizione', async () => {
 
 test('un codice nel testo chiede di chi è prima di scegliere o creare', async () => {
     const own = addChart({ taxCode: ownCode, identifierType: 'cf' }), mother = addChart({ firstName: 'Enote', lastName: 'Casoy', taxCode: motherCode, identifierType: 'cf' });
-    const open = addChart(), other = addChart({ taxCode: taxCode('CF_TEST_0000161'), identifierType: 'cf' });
+    const open = addChart(), other = addChart({ taxCode: taxCode(demoIdentifier(161)), identifierType: 'cf' });
     const visit = await deposit([['note', `Medico ${doctorCode}. Codice ${ownCode}.`], ['transcription', `Neonato Xset Casoy. Codice fiscale della mamma ${motherCode}.`]]);
     const asked = await read(visit, chosen(open));
     assert.deepEqual(asked.recipient?.codes.map(({ taxCode, passage }) => [taxCode, passage.relative, passage.document]), [[motherCode, true, null], [ownCode, false, 'Nota']]);
@@ -427,7 +428,7 @@ test('se una voce è già in una scheda, lo schermo spiega perché la visita res
     assert.deepEqual([shown(visit)?.patient?.id, page.ready, page.footer], [first, true, `|${reason}|Scarta la visita|Zcase Xdemo|anno stimato 1963 · senza codice fiscale|Applica le voci rimaste|`]);
     assert.equal(await incoming.applyReviewedAgentVisits([visit.visitId]), 1);
     assert.deepEqual([entries(first).length, entries(second).length], [2, 0]);
-    const code = taxCode('CF_TEST_0000157'), owner = addChart({ taxCode: code, identifierType: 'cf' }), coded = await queued([['note', `Codice fiscale ${code}.`]]);
+    const code = taxCode(demoIdentifier(157)), owner = addChart({ taxCode: code, identifierType: 'cf' }), coded = await queued([['note', `Codice fiscale ${code}.`]]);
     await choose(coded, '', { [code]: 'patient' });
     assert.equal(shown(coded)?.patient?.id, owner);
     assert.ok(!(await drawn(coded)).footer.includes(reason));
@@ -461,7 +462,7 @@ test('«Applica tutte» prende la visita solo dopo la scelta', async () => {
 });
 
 test('la conferma con impronta non parte per una visita senza codice, neanche dopo la scelta', async () => {
-    const chartId = addChart({ taxCode: taxCode('CF_TEST_0000167'), identifierType: 'cf' }), visit = await queued([['note', 'Tosse.']]);
+    const chartId = addChart({ taxCode: taxCode(demoIdentifier(167)), identifierType: 'cf' }), visit = await queued([['note', 'Tosse.']]);
     await choose(visit, chartId);
     confirmationTicket = { reference: randomUUID(), visitId: visit.visitId, revision: shown(visit)!.visit.cassette.revision };
     await incoming.attemptNativeConfirmation(db.getSessionReadSignal());

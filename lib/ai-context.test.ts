@@ -1,3 +1,4 @@
+import { demoIdentifier } from './fixtures/demo-identifiers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -89,7 +90,7 @@ async function withHarness(options: HarnessOptions = {}) {
                 firstName: 'Xinput',
                 lastName: 'Zsample',
                 birthDate: new Date('1980-01-01T00:00:00Z'),
-                taxCode: 'CF_TEST_00000056',
+                taxCode: demoIdentifier(56),
                 notes: '**Quadro attuale:** stale ai output [S1]',
                 monitoringProfile: 'Controllo PA domiciliare',
                 diagnoses: options.diagnoses ?? [
@@ -2102,6 +2103,7 @@ test('il contesto ordina le diagnosi per rilevanza clinica, toglie la provenienz
             'ICD-10 Z90.4: Pregressa resezione del retto, esiti descritti',
         ]);
         assert.doesNotMatch(snapshot.prompt, /documentat[oaie]\s+(?:il\s+)?\d|data del documento|Zsample|Xinput|CF_TEST_00000056/iu);
+        assert.doesNotMatch(snapshot.prompt, new RegExp(demoIdentifier(56), 'iu'));
         assert.match(snapshot.prompt, /DATI BASE: Eta: \d+/u);
         assert.deepEqual(snapshot.patientName, { firstName: 'Xinput', lastName: 'Zsample' });
     } finally {

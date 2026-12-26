@@ -1,3 +1,4 @@
+import { demoIdentifier } from './fixtures/demo-identifiers.mjs';
 // WUL-306 (ADR 0066): behavioral coverage for the patient soft-delete tombstone.
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -30,7 +31,7 @@ function insertFakePatient(db: BetterSQLite3Database, id: string, version: numbe
         id,
         firstName: 'Xdemo',
         lastName: 'Zcase',
-        taxCode: 'CF_TEST_00000005',
+        taxCode: demoIdentifier(5),
         version,
     }).run();
 }

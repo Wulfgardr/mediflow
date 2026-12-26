@@ -1,3 +1,4 @@
+import { demoIdentifier } from '../fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -26,12 +27,12 @@ const { desktopAgentCall, previewDesktopRequest, confirmDesktopRequest } = await
 const database = openDbServer();
 const generation = readSqliteArchiveGeneration(database);
 const actor = 'synthetic-proposal-doctor', patientId = 'local-proposal-subject', otherPatientId = 'local-other-subject';
-const fiscalCode = 'CF_TEST_00000001';
+const fiscalCode = demoIdentifier(1);
 const day = Date.parse(clinicalDayInRome()) / 86_400_000;
 const isoDay = (offset = 0) => new Date((day + offset) * 86_400_000).toISOString().slice(0, 10);
 database.prepare('INSERT INTO users(id,username,role,password_hash,encrypted_master_key,salt) VALUES (?,?,?,?,?,?)')
     .run(actor, actor, 'admin', 'synthetic', 'synthetic', 'synthetic');
-for (const [id, code] of [[patientId, fiscalCode], [otherPatientId, 'CF_TEST_00000104']]) {
+for (const [id, code] of [[patientId, fiscalCode], [otherPatientId, demoIdentifier(104)]]) {
     database.prepare('INSERT INTO patients(id,tax_code,first_name,last_name,address) VALUES (?,?,?,?,?)').run(id, code, 'PrivateGiven', 'PrivateFamily', 'PrivateAddress');
 }
 database.prepare("INSERT INTO observations(id,patient_id,code_system,code,display,unit_system,unit_code,value,observed_at,notes) VALUES ('pressure',?,'LOINC','8480-6','PrivateLabel','UCUM','mm[Hg]','125',?,'PrivateNote')").run(patientId, day * 86400 - 43200);

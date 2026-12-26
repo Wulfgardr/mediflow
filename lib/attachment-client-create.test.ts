@@ -1,3 +1,4 @@
+import { expandDemoIdentifiers } from './fixtures/demo-identifiers.mjs';
 /* encrypted browser payload against the authoritative creation schema. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -52,7 +53,7 @@ test('il salvataggio porta le attese scelte e dice se sono cambiate', async t =>
     let refreshed = 0;
     t.after(subscribeDbChange(() => { refreshed += 1; }, ['service_prescription_items']));
     const closes = [{ id: 'synthetic-item', version: 3 }];
-    const shown = closes.map(wait => ({ ...wait, name: 'Esame in chiaro', requestedAt: '2026-11-30', reference: 'NRE_TEST_000001' }));
+    const shown = closes.map(wait => ({ ...wait, name: 'Esame in chiaro', requestedAt: '2026-11-30', reference: expandDemoIdentifiers('NRE_TEST_000001') }));
     await ports.createAttachment(input, []);
     assert.equal(refreshed, 0);
     await ports.createAttachment(input, [], shown);

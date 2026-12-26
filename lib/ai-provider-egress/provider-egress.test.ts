@@ -1,3 +1,4 @@
+import { demoIdentifier, expandDemoIdentifiers, wideIdentifier } from '../fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -171,9 +172,9 @@ test('minaccia 4: date e identificativi in chiaro nei byte finali fermano l’us
     assert.deepEqual(egressIdentifierSpans({ text: JSON.parse(trial.body).messages[0].content }), []);
     const leaks = [
         `${synthetic()}\nNato il 17/03/1948.`,
-        'Paziente CF_TEST_00000007 con febbre.',
-        'Paziente CF_ESEMPIO_023 con febbre.',
-        'Paziente CF_ESEMPIO_048 con febbre.',
+        expandDemoIdentifiers('Paziente CF_TEST_00000007 con febbre.'),
+        `Paziente ${demoIdentifier(7).replace(/^(.{11})/u, '$1\u200B')} con febbre.`,
+        `Paziente ${wideIdentifier(7)} con febbre.`,
         'Visita del 17​/03/1948.',
         'Telefono 300 0000001.',
     ];
@@ -182,7 +183,7 @@ test('minaccia 4: date e identificativi in chiaro nei byte finali fermano l’us
     }
     assert.deepEqual(prepareProviderEgress({ provider: 'anthropic', input: 'Il signor Qai Casom ha febbre.', known: { names: ['Qai Casom'] } }),
         { kind: 'denied', reason: 'identifiers_in_clear' });
-    const forged = { ...trial, body: trial.body.replace('[1.1]', '[1.1] CF_TEST_00000007') };
+    const forged = { ...trial, body: trial.body.replace('[1.1]', expandDemoIdentifiers('[1.1] CF_TEST_00000007')) };
     await assert.rejects(sendToProvider(forged, sha256(forged.body)));
     assert.equal(calls.length, 0);
 });

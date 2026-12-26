@@ -1,3 +1,4 @@
+import { demoIdentifier } from '../lib/fixtures/demo-identifiers.mjs';
 import { documentRequests } from './fixtures/trusted-web-request';
 import { test, expect } from './fixtures/isolated-runtime';
 import { bootstrapUnlockedSession, openPatientSection, openUnlockedDocument } from './utils';
@@ -60,7 +61,7 @@ test('J-3: catalogo di un’altra agenzia con fonte, colonne, anteprima e confer
   await bootstrapUnlockedSession(page, SYNTHETIC_PIN);
   const patientId = await page.evaluate(async () => {
     const response = await fetch('/api/patients', { method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ firstName: 'Catalogo', lastName: 'Agenzia', taxCode: 'CF_TEST_00000074', birthDate: '1980-01-01T00:00:00.000Z', diagnoses: [] }) });
+      body: JSON.stringify({ firstName: 'Catalogo', lastName: 'Agenzia', taxCode: demoIdentifier(74), birthDate: '1980-01-01T00:00:00.000Z', diagnoses: [] }) });
     if (!response.ok) throw new Error(`Synthetic patient: HTTP ${response.status}`);
     return (await response.json() as { id: string }).id;
   });

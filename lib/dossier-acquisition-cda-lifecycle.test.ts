@@ -1,3 +1,4 @@
+import { demoIdentifier } from './fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -112,7 +113,7 @@ test('another subject, an unverifiable identity or two charts with the same code
         [{ patients: [{ ...chart[0], taxCode: other }] }, 'identity_mismatch'],
         [{ subject: other }, 'identity_mismatch'],
         [{ patients: [...chart, { ...chart[0], id: randomUUID() }] }, 'identity_duplicate'],
-        [{ subject: 'CF_TEST_00000159' }, 'identity_unverified'],
+        [{ subject: demoIdentifier(159) }, 'identity_unverified'],
     ];
     for (const [item, reason] of cases) {
         const decision = await decide(item);

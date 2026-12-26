@@ -1,3 +1,4 @@
+import { demoIdentifier } from '../lib/fixtures/demo-identifiers.mjs';
 import { expect, test } from './fixtures/isolated-runtime';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -60,7 +61,7 @@ test('a background reread keeps the batch available and preserves a new chart ch
     const resumeReread = Promise.withResolvers<void>();
     try {
         const { mandate, token } = await pairSyntheticVisitAgent(page, agent, ['visita.apri', 'visita.nota', 'visita.chiudi']);
-        const knownCode = 'CF_TEST_00000001';
+        const knownCode = demoIdentifier(1);
         const created = await page.evaluate(async taxCode => {
             const response = await fetch('/api/patients', { method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ firstName: 'Persona', lastName: 'Sintetica', taxCode, address: '', phone: '', diagnoses: [] }) });
@@ -83,7 +84,7 @@ test('a background reread keeps the batch available and preserves a new chart ch
             return visitId;
         };
         for (let index = 1; index <= 20; index++) await deposit(knownCode, 'Visita sintetica ' + index);
-        const newVisit = await deposit('CF_TEST_00000011', 'Nota sintetica per una nuova scheda');
+        const newVisit = await deposit(demoIdentifier(11), 'Nota sintetica per una nuova scheda');
         await page.getByRole('complementary', { name: 'MediFlow', exact: true }).getByRole('link', { name: 'Da decidere' }).click();
         await page.getByRole('button', { name: 'Aggiorna', exact: true }).click();
         await expect(page.getByText('20 visite pronte', { exact: false })).toBeVisible();

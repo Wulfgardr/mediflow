@@ -1,3 +1,4 @@
+import { demoIdentifier } from '../lib/fixtures/demo-identifiers.mjs';
 import { expect, test, type Page, type Locator, type Response } from '@playwright/test';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -12,7 +13,7 @@ const phase = `${baseline ? 'baseline' : 'candidate'}${visualSupplement ? '-visu
 const titleSuffix = visualSupplement ? ' [visual-only supplement]' : '';
 const patientId = '10000000-0000-4000-8000-000000000001';
 const patient = { id: patientId, firstName: 'Sintetica Xreferenca Xdema Nomedemoz',
-    lastName: 'Dimostrativa Cognome composto molto lungo per verifica visiva', taxCode: 'CF_TEST_00000111',
+    lastName: 'Dimostrativa Cognome composto molto lungo per verifica visiva', taxCode: demoIdentifier(111),
     birthDate: '1980-01-01T00:00:00.000Z', createdAt: '2026-10-27T00:00:00.000Z', updatedAt: '2026-10-27T00:00:00.000Z' };
 type ReadMode = 'ready' | 'pending' | 'error' | 'empty' | 'missing';
 function artifactDirectory() {

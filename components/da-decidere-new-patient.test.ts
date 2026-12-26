@@ -1,3 +1,4 @@
+import { demoIdentifier } from '../lib/fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
@@ -11,7 +12,7 @@ registerHooks({
         ? { format: 'commonjs', shortCircuit: true, source: 'module.exports = {};' } : next(url, context),
 });
 
-const deposited = 'CF_TEST_00000007', corrected = 'CF_TEST_00000011';
+const deposited = demoIdentifier(7), corrected = demoIdentifier(11);
 const xdemo = { firstName: 'Xdemo', lastName: 'Zcase' }, unnamed = { firstName: '', lastName: '' };
 const otherCode = 'la visita non si collega: è stata depositata con un altro codice fiscale.';
 const chart = (id: string, fields: Partial<ListedPatient> = {}): ListedPatient => ({ id, ...xdemo, taxCode: '', version: 1, ...fields });
@@ -84,9 +85,12 @@ test('cambiare codice, nome o cognome annulla «È un’altra persona», anche s
 });
 
 test('la schermata non nega ciò che non sa riconoscere: tace sul codice e non esclude il nome', async () => {
-    const dictated = await draw({ ...unnamed, taxCode: deposited }, [], 'Codice fiscale CF_ESEMPIO_016, signor xdemo zcase.');
+    const digits = ['zero', 'uno', 'due', 'tre', 'quattro', 'cinque', 'sei', 'sette', 'otto', 'nove'];
+    const ending = [...deposited.slice(8)].map(c => digits[Number(c)] ?? c);
+    const dictation = [deposited.slice(0, 3), deposited.slice(3, 6), 'ottanta', ...ending].join(' ');
+    const dictated = await draw({ ...unnamed, taxCode: deposited }, [], `Codice fiscale ${dictation}, signor xdemo zcase.`);
     assert.match(dictated, /nato il 01\/01\/80<\/p><p role="status"[^>]*>Nessun nome trovato che corrisponda al codice\.<\/p>/u);
-    assert.match(await draw({ ...unnamed, taxCode: deposited }, [], `Codice fiscale ${deposited}.`), /nato il 01\/01\/80<\/p><div[^>]*><blockquote[^>]*>Codice fiscale CF_TEST_00000007\.<\/blockquote>/u);
+    assert.match(await draw({ ...unnamed, taxCode: deposited }, [], `Codice fiscale ${deposited}.`), new RegExp(String.raw`nato il 01\/01\/80<\/p><div[^>]*><blockquote[^>]*>Codice fiscale ${demoIdentifier(7)}\.<\/blockquote>`, 'u'));
 });
 
 const nobody: AgentPatientIdentity = { ...unnamed, taxCode: '' };

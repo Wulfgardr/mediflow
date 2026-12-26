@@ -362,7 +362,7 @@ final class ClinicalWorkspaceViewsTests: XCTestCase {
     }
 
     private func detail(id: String, diagnoses: String? = nil) -> HomeBasePatientDetail {
-        HomeBasePatientDetail(id: id, firstName: "Xone", lastName: "Zcase", birthDate: Date(timeIntervalSince1970: 0), taxCode: "CF_TEST_00000119", address: nil, phone: nil, caregiver: nil, exemptions: nil, diagnoses: diagnoses, monitoringProfile: nil, statusReason: nil, notes: nil, aiSummary: nil, documentInsights: nil, isAdi: false, isArchived: false, version: 1, ambulatoryId: nil, createdAt: nil, updatedAt: nil)
+        HomeBasePatientDetail(id: id, firstName: "Xone", lastName: "Zcase", birthDate: Date(timeIntervalSince1970: 0), taxCode: demoIdentifier(119), address: nil, phone: nil, caregiver: nil, exemptions: nil, diagnoses: diagnoses, monitoringProfile: nil, statusReason: nil, notes: nil, aiSummary: nil, documentInsights: nil, isAdi: false, isArchived: false, version: 1, ambulatoryId: nil, createdAt: nil, updatedAt: nil)
     }
 
     private func details(_ detail: HomeBasePatientDetail) -> [String: HomeBasePatientDetail] {

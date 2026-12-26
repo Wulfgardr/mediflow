@@ -1,3 +1,4 @@
+import { demoIdentifier } from '../lib/fixtures/demo-identifiers.mjs';
 import { expect, test } from './fixtures/isolated-runtime';
 import { randomUUID, createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -10,7 +11,7 @@ import { sealAgentItemNode } from '../packages/agent-client/src/cassette-crypto'
 import { documentRequests } from './fixtures/trusted-web-request';
 import { assertSummaryLabelColumn } from './utils';
 
-const fiscalCode = 'CF_TEST_00000007';
+const fiscalCode = demoIdentifier(7);
 const captures = process.env.MEDIFLOW_DA_DECIDERE_CAPTURES;
 test.describe.configure({ retries: 0 });
 
@@ -254,7 +255,7 @@ test('WUL-973: Da decidere keeps closed deposits after lock and renewal, includi
     const mandateA = await retrieveAgentMandate(credentials, access.agentRef);
     const context = await loadAgentVisitContext(credentials, access.agentRef);
     const legacyId = randomUUID(), openId = randomUUID(), preparedId = randomUUID();
-    const anotherCf = 'CF_TEST_00000011';
+    const anotherCf = demoIdentifier(11);
     const call = async (data: object) => {
         const response = await fetch(isolatedRuntime.url + '/api/agent/v1/visits', {
             method: 'POST', headers: { Authorization: 'Bearer ' + context.access.token, 'Content-Type': 'application/json' },
@@ -328,7 +329,7 @@ test('WUL-973: Da decidere keeps closed deposits after lock and renewal, includi
             await cf.fill('ERRATO');
             await expect(apply(legacyId)).toBeDisabled();
             await expect(region(legacyId).getByText('Controlla il codice fiscale della visita.', { exact: true })).toBeVisible();
-            await cf.fill('CF_TEST_00000040');
+            await cf.fill(demoIdentifier(40));
         }
         if (await newName(preparedId).isVisible()) await newName(preparedId).fill('Qax Xdema');
         await page.screenshot({ path: info.outputPath('prima-della-conferma.png'), fullPage: true });
@@ -338,7 +339,7 @@ test('WUL-973: Da decidere keeps closed deposits after lock and renewal, includi
             await expect.soft(region(id)).toHaveCount(0, { timeout: 5000 });
         }
         const patient = database.prepare('SELECT first_name, last_name, tax_code FROM patients WHERE id=?');
-        expect.soft(patient.get(legacyId)).toEqual({ first_name: 'Qaw', last_name: 'Sintetica', tax_code: 'CF_TEST_00000040' });
+        expect.soft(patient.get(legacyId)).toEqual({ first_name: 'Qaw', last_name: 'Sintetica', tax_code: demoIdentifier(40) });
         expect.soft(patient.get(preparedId)).toEqual({ first_name: 'Qax Xdema', last_name: 'Sintetica', tax_code: fiscalCode });
         const entries = database.prepare('SELECT count(*) FROM entries WHERE patient_id=?').pluck();
         expect.soft(entries.get(legacyId)).toBe(1);
@@ -380,7 +381,7 @@ async function openVisitDecisionFixture(page: Page, runtime: Runtime, info: Info
         return visitId;
     };
     const ready = await deposit({ fiscalCode }, [['note', { text: 'Nota sintetica pronta.' }]]);
-    const newChart = await deposit({ fiscalCode: 'CF_TEST_00000011', firstName: 'Qax', lastName: 'Sintetica' },
+    const newChart = await deposit({ fiscalCode: demoIdentifier(11), firstName: 'Qax', lastName: 'Sintetica' },
         [['note', { text: 'Nota sintetica da tenere.' }], ['transcription', { text: 'Trascrizione sintetica da scartare.' }]]);
     const blocked = await deposit({ fiscalCode }, [['therapy', { values: { drugName: 'Farmaco sintetico', status: 'active' } }]]);
     const extra: string[] = [];
@@ -395,7 +396,7 @@ test('WUL-852: codice corretto con voci rimandate, la terapia va nella scheda ap
     test.setTimeout(150000);
     await page.setViewportSize({ width: 1440, height: 900 });
     const { visit, deposit, credentials, agentRef, token } = await openVisitDecisionFixture(page, isolatedRuntime, info);
-    const original = 'CF_TEST_00000040', corrected = 'CF_TEST_00000001';
+    const original = demoIdentifier(40), corrected = demoIdentifier(1);
     const line = 'FARMACO SINTETICO 150MG 28 compresse';
     const { sha256, fileName } = await syntheticSources(info.outputPath(''), { taxCode: corrected })(
         ['Paziente CF ' + corrected, 'Data Prescrizione: 23/11/2026', 'Rp/', line], null, []);
@@ -442,7 +443,7 @@ async function captureVisitDecision(page: Page, info: Info, name: string) {
 test('WUL-852: il medico sceglie il nome letto nel dettato, riconosce gli omonimi e chiude la visita senza rideposito', async ({ page, isolatedRuntime }, info) => {
     test.setTimeout(240000);
     const { visit, deposit } = await openVisitDecisionFixture(page, isolatedRuntime, info);
-    const code = 'CF_TEST_00000011', otherCode = 'CF_TEST_00000040';
+    const code = demoIdentifier(11), otherCode = demoIdentifier(40);
     const addChart = (firstName: string, lastName: string, birthYear: number) => page.evaluate(async chart => {
         const response = await fetch('/api/patients', { method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ ...chart, identifierType: 'none', taxCode: '', birthDatePrecision: 'estimated', address: '', phone: '', diagnoses: [] }) });
@@ -677,7 +678,7 @@ test('WUL-976: a first visit applies the therapy status chosen before creating t
     const { credentials, agentRef } = await pairKitAndCreatePatient(page, isolatedRuntime, info);
     const directory = info.outputPath('first-visit');
     mkdirSync(directory, { mode: 0o700 });
-    const taxCode = 'CF_TEST_00000011';
+    const taxCode = demoIdentifier(11);
     const source = syntheticSources(directory, { taxCode, firstName: 'Qax', lastName: 'Sintetica' });
     const drug = 'FARMACO SINTETICO 150MG 28 compresse';
     const recipe = await source(['Paziente CF ' + taxCode, 'Data Prescrizione: 23/11/2026', 'Rp/', drug, 'Confezioni: 1'], null, [

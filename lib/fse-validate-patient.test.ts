@@ -1,3 +1,4 @@
+import { demoIdentifier } from './fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -22,7 +23,7 @@ test('validatePatientExport ignores soft-deleted therapies and observations', as
         id: patientId,
         firstName: 'Xinput',
         lastName: 'Zsample',
-        taxCode: 'CF_TEST_00000039',
+        taxCode: demoIdentifier(39),
         version: 1,
     }).run();
     dbServer.insert(schema.therapies).values({

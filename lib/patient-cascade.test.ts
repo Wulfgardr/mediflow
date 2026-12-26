@@ -1,3 +1,4 @@
+import { expandDemoIdentifiers } from './fixtures/demo-identifiers.mjs';
 // WUL-306 (ADR 0066): behavioral coverage for the canonical patient cascade.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -78,7 +79,7 @@ function insertPatientWithChildren(sqlite: Database.Database, patientId: string)
         "INSERT OR IGNORE INTO ambulatories (id, name) VALUES ('amb-test', 'Ambulatorio Test')"
     ).run();
     sqlite.prepare(
-        "INSERT INTO patients (id, first_name, last_name, tax_code) VALUES (?, 'Xdemo', 'Zcase', 'CF_TEST_00000005')"
+        expandDemoIdentifiers("INSERT INTO patients (id, first_name, last_name, tax_code) VALUES (?, 'Xdemo', 'Zcase', 'CF_TEST_00000005')")
     ).run(patientId);
     const digest = (value: string): string => createHash('sha256').update(value).digest('hex');
     const currentnessRef = digest(patientId);

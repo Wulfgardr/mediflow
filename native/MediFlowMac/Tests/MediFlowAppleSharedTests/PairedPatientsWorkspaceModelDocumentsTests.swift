@@ -484,7 +484,7 @@ final class PairedPatientsWorkspaceModelDocumentsTests: XCTestCase {
 
     private func detail(id: String) -> HomeBasePatientDetail {
         HomeBasePatientDetail(
-            id: id, firstName: "Xdemo", lastName: "Zcase", birthDate: nil, taxCode: "CF_TEST_00000001",
+            id: id, firstName: "Xdemo", lastName: "Zcase", birthDate: nil, taxCode: demoIdentifier(1),
             address: nil, phone: nil, caregiver: nil, exemptions: nil, diagnoses: nil, monitoringProfile: nil,
             statusReason: nil, notes: nil, aiSummary: nil, documentInsights: nil, isAdi: false, isArchived: false,
             version: 1, ambulatoryId: "AMB-1", createdAt: nil, updatedAt: Date(timeIntervalSince1970: 1_750_000_000),
@@ -526,7 +526,7 @@ final class PairedPatientsWorkspaceModelDocumentsTests: XCTestCase {
         ]
         """
         return HomeBasePatientDetail(
-            id: id, firstName: "Xdemo", lastName: "Zcase", birthDate: nil, taxCode: "CF_TEST_00000001",
+            id: id, firstName: "Xdemo", lastName: "Zcase", birthDate: nil, taxCode: demoIdentifier(1),
             address: nil, phone: nil, caregiver: nil, exemptions: nil, diagnoses: nil, monitoringProfile: nil,
             statusReason: nil, notes: nil, aiSummary: nil, documentInsights: json, isAdi: false, isArchived: false,
             version: 1, ambulatoryId: "AMB-1", createdAt: nil, updatedAt: Date(timeIntervalSince1970: 1_750_000_000),

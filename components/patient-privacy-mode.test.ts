@@ -1,3 +1,4 @@
+import { demoIdentifier } from '../lib/fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
@@ -196,7 +197,7 @@ const samplePatient: Patient = {
     id: patientId,
     firstName: 'Qax',
     lastName: 'Sintetica',
-    taxCode: 'CF_TEST_00000150',
+    taxCode: demoIdentifier(150),
     birthDate: new Date('1975-01-01T00:00:00Z'),
     address: 'Via Inventata 10',
     phone: '3330001122',
@@ -269,7 +270,7 @@ test('Diario globale, scelta codice ICD e intestazione fonte: coprono i dati e n
             patientCount: 1,
             activeCount: 1,
             entries: [{
-                id: 'e1', patientId, patientName: 'Qax Sintetica', patientCode: 'CF_TEST_00000150',
+                id: 'e1', patientId, patientName: 'Qax Sintetica', patientCode: demoIdentifier(150),
                 patientHref: `/patients/${patientId}`, title: 'Visita sintetica', preview: 'Decorso sintetico',
                 dateLabel: '01 nov', typeLabel: 'Visita', attachmentCount: 0, deleted: false,
                 presentation: { source: 'Referto esterno sintetico', author: 'Dott. Sintetico', registration: 'Registrata da Dott. Sintetico', state: 'recorded', stateLabel: 'Registrata' },
@@ -406,7 +407,7 @@ test('scheda paziente: anagrafica, note in cartella, timeline, suggerimenti e az
                 diagnoses: sampleProblems,
                 exemptions: ['031'],
             }))),
-            sentinels: ['Qax Sintetica', 'CF_TEST_00000150', '01/01/1975', '51 anni', 'Via Inventata 10', '3330001122'],
+            sentinels: ['Qax Sintetica', demoIdentifier(150), '01/01/1975', '51 anni', 'Via Inventata 10', '3330001122'],
         },
         {
             name: 'Note in cartella',
@@ -683,7 +684,7 @@ test('intestazione scheda: copre ADI attiva e sostanza allergia, lascia visibile
     ]);
     const render = () => renderToStaticMarkup(createElement(PrivacyProvider, null, createElement(PatientHeaderIdentity, {
         name: 'Xdue Zero',
-        details: { ageLabel: '72 anni', birthDateLabel: '01/01/1954', taxCode: 'CF_TEST_00000090', allergies: ['Penicillina sintetica'], exemptions: ['031'], adi: true },
+        details: { ageLabel: '72 anni', birthDateLabel: '01/01/1954', taxCode: demoIdentifier(90), allergies: ['Penicillina sintetica'], exemptions: ['031'], adi: true },
     })));
     privacyState.isPrivacyMode = false;
     const offText = visibleText(stripMaskedSubtrees(render()));
@@ -732,7 +733,7 @@ test('proposta di controllo, conservazione, nuova scheda duplicata e modifica da
         }],
         holds: [{ id: 'hold-1', patientId: 'pat-ret', reason: 'litigation', scope: 'patient', placedAt: 1780000000000 }],
     };
-    const retentionPatient = { id: 'pat-ret', firstName: 'Xdue', lastName: 'Zero', taxCode: 'CF_TEST_00000098' };
+    const retentionPatient = { id: 'pat-ret', firstName: 'Xdue', lastName: 'Zero', taxCode: demoIdentifier(98) };
     const retentionHarness = mountContract('components/settings/retention-panel.tsx', 'RetentionPanel', {
         states: {
             0: retentionOverview, 1: false, 2: new Map([['pat-ret', retentionPatient]]), 3: {}, 4: false,
@@ -778,7 +779,7 @@ test('proposta di controllo, conservazione, nuova scheda duplicata e modifica da
         '@/components/privacy-blur': contractPrivacyBlur,
         '@/lib/patient-identity': { patientDisplayName, PatientIdentifierConflictError: Error },
         '@/lib/db': { db: { getSessionReadSignal: () => new AbortController().signal } },
-        '@/lib/workspace-patient-directory': { readWorkspacePatientDirectory: async () => [{ id: 'dup-1', firstName: 'Xtre', lastName: 'One', taxCode: 'CF_TEST_00000140', identifierType: 'cf' }] },
+        '@/lib/workspace-patient-directory': { readWorkspacePatientDirectory: async () => [{ id: 'dup-1', firstName: 'Xtre', lastName: 'One', taxCode: demoIdentifier(140), identifierType: 'cf' }] },
         '@/components/patient-form': { __esModule: true, default: (props: Record<string, unknown>) => element('form', props) },
         '@/components/dossier-import-panel': { DossierNewPatientImport: () => element('div', {}) },
         '@/components/runtime-twin-design': { useRuntimeTwinDesign: () => ({}) },
@@ -795,7 +796,7 @@ test('proposta di controllo, conservazione, nuova scheda duplicata e modifica da
     });
     const newForm = find(expandTree(newMod.exports.default!()), node => node.type === 'form');
     assert.equal(typeof newForm.props.onSubmit, 'function');
-    if (typeof newForm.props.onSubmit === 'function') await newForm.props.onSubmit({ taxCode: 'CF_TEST_00000140', identifierType: 'cf' });
+    if (typeof newForm.props.onSubmit === 'function') await newForm.props.onSubmit({ taxCode: demoIdentifier(140), identifierType: 'cf' });
     const dupConfirm = confirms.at(-1);
     assert.ok(dupConfirm?.message);
     assert.equal(unmaskedTreeText(expandTree(dupConfirm.message)).includes('One'), false, 'conferma duplicato espone il nome del paziente');
@@ -810,7 +811,7 @@ test('proposta di controllo, conservazione, nuova scheda duplicata e modifica da
             '@/components/patient-edit-form': { __esModule: true, default: () => element('div', {}) },
             '@/lib/live-query': {
                 useLiveQueryState: () => ({
-                    data: { id: 'p-arch', firstName: 'Xdue', lastName: 'Zero', taxCode: 'CF_TEST_00000098', isArchived: true, archiveReason: 'deceased', archiveNote: 'Nota archivio sintetica riservata', version: 2 },
+                    data: { id: 'p-arch', firstName: 'Xdue', lastName: 'Zero', taxCode: demoIdentifier(98), isArchived: true, archiveReason: 'deceased', archiveNote: 'Nota archivio sintetica riservata', version: 2 },
                     loading: false, error: null, refresh: () => {},
                 }),
             },

@@ -22,10 +22,10 @@ final class PatientsFilteringTests: XCTestCase {
     }
 
     private lazy var sample: [HomeBasePatientSummary] = [
-        patient("1", last: "Zcase", first: "Xdemo", tax: "CF_TEST_00000001", updated: 300),
-        patient("2", last: "Zasample", first: "Xone", tax: "CF_TEST_00000051", updated: 200),
-        patient("3", last: "Casoy", first: "Xunit", tax: "CF_TEST_00000061", archived: true, updated: 100),
-        patient("4", last: "Zrow", first: "Xloga", tax: "CF_TEST_00000077", archived: true, updated: 400, deleted: true, deletionReason: "duplicato")
+        patient("1", last: "Zcase", first: "Xdemo", tax: demoIdentifier(1), updated: 300),
+        patient("2", last: "Zasample", first: "Xone", tax: demoIdentifier(51), updated: 200),
+        patient("3", last: "Casoy", first: "Xunit", tax: demoIdentifier(61), archived: true, updated: 100),
+        patient("4", last: "Zrow", first: "Xloga", tax: demoIdentifier(77), archived: true, updated: 400, deleted: true, deletionReason: "duplicato")
     ]
 
     func testActiveFilterExcludesArchived() {
@@ -56,7 +56,7 @@ final class PatientsFilteringTests: XCTestCase {
     }
 
     func testSearchByTaxCode() {
-        let result = PatientsFiltering.apply(patients: sample, query: "zsmxno", viewMode: .active, sortMode: .alpha)
+        let result = PatientsFiltering.apply(patients: sample, query: String(demoIdentifier(51).prefix(6)).lowercased(), viewMode: .active, sortMode: .alpha)
         XCTAssertEqual(result.map(\.id), ["2"])
     }
 

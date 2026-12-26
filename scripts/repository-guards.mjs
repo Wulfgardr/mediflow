@@ -13,7 +13,7 @@ export const guardScriptBody = 'node scripts/repository-guards.mjs';
 export const guardManifest = 'scripts/repository-guards.json';
 
 const setup = 'npm ci && npm run prepare:dependencies';
-const baseRefDefault = 'origin/main';
+const baseRefDefault = 'origin/' + (process.env.GITHUB_BASE_REF || 'main');
 const baseRefCommands = new Set([
     'npm run check:defect-registry -- --base-ref origin/main',
     'npm run check:openapi:drift -- --base-ref origin/main',

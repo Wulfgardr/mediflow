@@ -1112,7 +1112,7 @@ private func detail(id: String) -> HomeBasePatientDetail {
         firstName: "Xdemo",
         lastName: "Zcase",
         birthDate: nil,
-        taxCode: "CF_TEST_00000001",
+        taxCode: demoIdentifier(1),
         address: nil,
         phone: nil,
         caregiver: nil,

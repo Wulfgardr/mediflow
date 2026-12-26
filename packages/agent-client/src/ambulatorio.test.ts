@@ -1,3 +1,4 @@
+import { demoIdentifier, expandDemoIdentifiers } from '../../../lib/fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
@@ -48,7 +49,7 @@ test('the visit worker returns only the last four characters of a proposed tax c
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mediflow-ambulatorio-cf-test-'));
     try {
         fs.chmodSync(root, 0o700);
-        const proposed = 'CF_TEST_00000011';
+        const proposed = demoIdentifier(11);
         const dettato = 'Visita sintetica senza codice fiscale.';
         const today = new Date();
         const date = [today.getFullYear(), today.getMonth() + 1, today.getDate()].map(part => String(part).padStart(2, '0')).join('-');
@@ -70,8 +71,8 @@ test('the visit worker returns only the last four characters of a proposed tax c
             assert.equal(result.status, 0, result.stderr);
             const response = JSON.parse(result.stdout);
             assert.equal(response.visitId, visit.id, result.stdout);
-            assert.equal(response.cf_proposto_suffisso, visit.cf_proposto ? '002S' : null);
-            assert.equal(response.ultime_4, visit.cf ? '002S' : null);
+            assert.equal(response.cf_proposto_suffisso, visit.cf_proposto?.slice(-4) ?? null);
+            assert.equal(response.ultime_4, visit.cf?.slice(-4) ?? null);
             assert.equal('cf_proposto' in response, false);
             assert.doesNotMatch(result.stdout, /[A-Z]{6}[0-9LMNPQRSTUV]{2}[A-Z][0-9LMNPQRSTUV]{2}[A-Z][0-9LMNPQRSTUV]{3}[A-Z]/iu);
             assert.doesNotMatch(result.stdout, /\u2014|\\u2014/u);
@@ -328,8 +329,8 @@ function syntheticVisit(root: string, id: string, overrides: Record<string, unkn
     const today = new Date();
     const date = [today.getFullYear(), today.getMonth() + 1, today.getDate()].map(part => String(part).padStart(2, '0')).join('-');
     const manifest = {
-        id, date, from: 0, closed: 0, until: 0, cf: 'CF_TEST_00000011', cf_origine: 'dettato valido', cf_proposto: null,
-        pdf: { [pdf]: { patients: ['CF_TEST_00000011'], doctors: [] } }, pdf_accettati: [pdf], pdf_letti: [pdf],
+        id, date, from: 0, closed: 0, until: 0, cf: demoIdentifier(11), cf_origine: 'dettato valido', cf_proposto: null,
+        pdf: { [pdf]: { patients: [demoIdentifier(11)], doctors: [] } }, pdf_accettati: [pdf], pdf_letti: [pdf],
         frozen: true, dossier, raccolta_completa: true, avvisi: [], correzioni: [{ ora: 'sintetica', testo: 'correzione sintetica' }],
         dettatoSha256: createHash('sha256').update(dettato).digest('hex'), ...overrides,
     };
@@ -417,7 +418,9 @@ test('the visit worker clears plain copies only 24 hours after a confirmed close
         assert.deepEqual(residual.pdf_accettati, [deposited.pdf]);
         assert.deepEqual(residual.ricevuta, aged);
         assert.equal(residual.frozen, true);
-        assert.doesNotMatch(fs.readFileSync(path.join(deposited.folder, 'manifest.json'), 'utf8'), /CF_TEST_00000011|correzione sintetica/u);
+        const persisted = fs.readFileSync(path.join(deposited.folder, 'manifest.json'), 'utf8');
+        assert.doesNotMatch(persisted, /CF_TEST_00000011|correzione sintetica/u);
+        assert.doesNotMatch(persisted, new RegExp(demoIdentifier(11), 'u'));
 
         for (const visit of [attempted, running, historical, foreign, renamed]) kept(visit);
         assert.equal(fs.readFileSync(path.join(downloads, 'esterno.pdf'), 'utf8'), '%PDF-esterno');
@@ -466,7 +469,7 @@ test('copies stay until a coherent closed receipt for the same visit is 24 hours
         visits.forEach((visit, index) => {
             assert.ok(fs.existsSync(path.join(visit.folder, 'trascrizione.txt')), String(index));
             assert.ok(fs.existsSync(path.join(visit.folder, visit.pdf + '.pdf')), String(index));
-            assert.equal(visit.manifest().cf, 'CF_TEST_00000011', String(index));
+            assert.equal(visit.manifest().cf, demoIdentifier(11), String(index));
         });
         assert.deepEqual(fs.readdirSync(closed.folder).filter(name => name !== 'manifest.json' && !name.startsWith('dossier-')), []);
     } finally {
@@ -484,7 +487,7 @@ test('an interrupted clean-up resumes from the reduced manifest without touching
         const reduced = { ...interrupted.manifest() };
         for (const field of ['cf', 'cf_origine', 'cf_proposto', 'pdf', 'pdf_letti', 'dossier', 'avvisi', 'correzioni']) delete reduced[field];
         fs.writeFileSync(path.join(interrupted.folder, 'manifest.json'), JSON.stringify({ ...reduced, copie_rimosse: 1, ricevuta: confirmedDaysAgo(reduced.id, 2) }), { mode: 0o600 });
-        fs.writeFileSync(path.join(interrupted.folder, '.scrittura-abc123'), '{"cf":"CF_TEST_00000011"}', { mode: 0o600 });
+        fs.writeFileSync(path.join(interrupted.folder, '.scrittura-abc123'), expandDemoIdentifiers('{"cf":"CF_TEST_00000011"}'), { mode: 0o600 });
         const sameDay = syntheticVisit(root, '88888888-8888-4888-8888-888888888888', { frozen: false, dossier: null, pdf_accettati: [] });
 
         visitWorker(root, 'receipt', { visitId: sameDay.manifest().id, revisione: 1, stato: 'closed' });

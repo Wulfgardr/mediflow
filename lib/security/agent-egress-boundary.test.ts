@@ -1,3 +1,4 @@
+import { demoIdentifier } from '../fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -44,7 +45,7 @@ async function agent(provider: AgentMandateInput['provider'], allowsClinicalEgre
     const principal = database.transaction(() => pairings.principal(token)!).immediate();
     const seal = (visitId: string, itemId: string, kind: AgentItemKind, value: unknown) =>
         sealAgentItemNode(publicKey, { mandateRef: mandate.id, visitId, itemId, kind }, new TextEncoder().encode(JSON.stringify(value)));
-    const anchor = (visitId: string) => seal(visitId, visitId, 'anchor', { fiscalCode: 'CF_TEST_00000001' });
+    const anchor = (visitId: string) => seal(visitId, visitId, 'anchor', { fiscalCode: demoIdentifier(1) });
     const item = <K extends Exclude<AgentItemKind, 'anchor'>>(visitId: string, kind: K) => {
         const id = randomUUID(), bytes = new TextEncoder().encode(JSON.stringify({ text: sentinel }));
         return { id, kind, envelope: seal(visitId, id, kind, { text: sentinel }), byteLength: bytes.length, documentHash: kind === 'pdf' ? 'a'.repeat(64) : null };
@@ -136,7 +137,7 @@ test('J3: the mandate context stays readable without clinical content while clin
     assert.deepEqual(Object.keys(body).sort(), ['agentRef', 'allowsClinicalEgress', 'expiresAt', 'identityTypes', 'mandateRef', 'modelProvider', 'operations', 'publicKey']);
     assert.equal(body.modelProvider, 'anthropic');
     assert.equal(body.allowsClinicalEgress, false);
-    for (const forbidden of [sentinel, prior.visitId, 'CF_TEST_00000001', wrappedPrivateKey, denied.token, actor]) assert.equal(text.includes(forbidden), false);
+    for (const forbidden of [sentinel, prior.visitId, demoIdentifier(1), wrappedPrivateKey, denied.token, actor]) assert.equal(text.includes(forbidden), false);
     const visitId = randomUUID();
     assert.equal((await post('/api/agent/v1/visits', denied.headers, { operation: 'visita.apri', visitId, anchor: denied.anchor(visitId) })).status, 403);
 });
@@ -168,7 +169,7 @@ for (const [provider, allowsClinicalEgress] of [['local', false], ['openai', tru
         const closed = await post('/api/agent/v1/visits', allowed.headers, { operation: 'visita.chiudi', visitId, expectedRevision: (await note.json()).receipt.revision });
         assert.equal(closed.status, 201);
         const wire = await closed.text();
-        for (const privateValue of [sentinel, 'CF_TEST_00000001', allowed.token, wrappedPrivateKey]) assert.ok(!wire.includes(privateValue));
+        for (const privateValue of [sentinel, demoIdentifier(1), allowed.token, wrappedPrivateKey]) assert.ok(!wire.includes(privateValue));
         const receipt = JSON.parse(wire).receipt;
         assert.equal(receipt.modelProvider, provider);
         assert.equal(receipt.allowsClinicalEgress, allowsClinicalEgress);

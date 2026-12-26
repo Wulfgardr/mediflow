@@ -1,3 +1,4 @@
+import { demoIdentifier } from './fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
@@ -13,7 +14,7 @@ test('portal handoff transport returns canonical URL and PHI-safe audit metadata
     const result = await executeSissAdapterRequest(
         {
             action: 'prescription.create',
-            fiscalCode: 'CF_TEST_00000011',
+            fiscalCode: demoIdentifier(11),
         },
         {
             transport: createSissPortalHandoffTransport(),
@@ -75,7 +76,7 @@ test('invalid fiscal code fails before transport invocation', async () => {
 
 test('an unknown action is rejected instead of falling back to PRREG', async () => {
     let calls = 0;
-    const request: SissAdapterRequest = { action: 'fse.lookup', fiscalCode: 'CF_TEST_00000011' };
+    const request: SissAdapterRequest = { action: 'fse.lookup', fiscalCode: demoIdentifier(11) };
     Object.defineProperty(request, 'action', { value: 'legacy.action' });
 
     await assert.rejects(
@@ -107,7 +108,7 @@ test('transient transport errors retry once and then succeed', async () => {
     const result = await executeSissAdapterRequest(
         {
             action: 'fse.lookup',
-            fiscalCode: 'DEMO0000001',
+            fiscalCode: '1'.padStart(11, '0'),
         },
         {
             transport: async () => {
@@ -147,7 +148,7 @@ test('auth failures are surfaced without retry', async () => {
         executeSissAdapterRequest(
             {
                 action: 'prescription.create',
-                fiscalCode: 'CF_TEST_00000011',
+                fiscalCode: demoIdentifier(11),
             },
             {
                 transport: async () => {

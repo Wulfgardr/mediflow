@@ -1,3 +1,4 @@
+import { demoIdentifier } from '../lib/fixtures/demo-identifiers.mjs';
 import { expect, test } from './fixtures/isolated-runtime';
 import { execFile, spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
@@ -22,7 +23,7 @@ for (const withCode of [true, false]) test(withCode ? 'con codice fiscale la cha
             body: JSON.stringify({ firstName: 'Enote', lastName: 'Sintetica', ...identity, birthDate: '1980-01-01', diagnoses: [] }) });
         if (!response.ok) throw new Error('synthetic_patient_unavailable');
         return (await response.json()).id as string;
-    }, withCode ? { taxCode: 'CF_TEST_00000007' } : { identifierType: 'none', taxCode: '' });
+    }, withCode ? { taxCode: demoIdentifier(7) } : { identifierType: 'none', taxCode: '' });
     await openSyntheticPatient(page, 'Sintetica', 'Sintetica', id);
     const child = spawn(process.execPath, [script, 'stdio', host, isolatedRuntime.url, pairing.requestId], { env });
     const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();

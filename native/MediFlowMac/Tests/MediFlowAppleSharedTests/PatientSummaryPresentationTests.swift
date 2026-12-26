@@ -284,29 +284,29 @@ final class PatientSummaryPresentationTests: XCTestCase {
 
     /* @Codex */
     func testCompactTaxCodeKeepsOnlyLastSixCharacters() {
-        XCTAssertEqual(PairedPatientsWorkspaceSupport.compactTaxCode("CF_TEST_00000001"), "…000001")
+        XCTAssertEqual(PairedPatientsWorkspaceSupport.compactTaxCode(demoIdentifier(1)), "…" + String(demoIdentifier(1).suffix(6)))
     }
 
     /* @Codex */
     func testIdentifierCarriesItsName() {
-        XCTAssertEqual(PairedPatientsWorkspaceSupport.labeledCompactTaxCode("CF_TEST_00000001"), "CF …1X001T")
-        XCTAssertEqual(PairedPatientsWorkspaceSupport.labeledCompactTaxCode("STP_TEST_0000169"), "STP …000123")
-        XCTAssertEqual(PairedPatientsWorkspaceSupport.labeledCompactTaxCode("eni_test_0000170"), "ENI …000123")
+        XCTAssertEqual(PairedPatientsWorkspaceSupport.labeledCompactTaxCode(demoIdentifier(1)), "CF …1X251C")
+        XCTAssertEqual(PairedPatientsWorkspaceSupport.labeledCompactTaxCode(demoIdentifier(169)), "STP …000169")
+        XCTAssertEqual(PairedPatientsWorkspaceSupport.labeledCompactTaxCode(demoIdentifier(170).lowercased()), "ENI …000170")
         XCTAssertEqual(PairedPatientsWorkspaceSupport.labeledCompactTaxCode("  "), "")
-        XCTAssertEqual(PairedPatientsWorkspaceSupport.identifierLabel("CF_TEST_00000034"), "CF")
-        XCTAssertEqual(PairedPatientsWorkspaceSupport.identifierLabel("CF_TEST_00000037"), "CF")
+        XCTAssertEqual(PairedPatientsWorkspaceSupport.identifierLabel(demoIdentifier(34)), "CF")
+        XCTAssertEqual(PairedPatientsWorkspaceSupport.identifierLabel(demoIdentifier(37)), "CF")
     }
 
     /// The declared type wins over the prefix (ADR 0179): a passport number that
     /// happens to look like an STP code is still a document, and a patient with
     /// no identifier shows none instead of an empty "CF".
     func testDeclaredIdentifierTypeWinsOverPrefix() {
-        XCTAssertEqual(PairedPatientsWorkspaceSupport.labeledCompactTaxCode("STP_TEST_0000169", type: "passport"), "Documento …000123")
+        XCTAssertEqual(PairedPatientsWorkspaceSupport.labeledCompactTaxCode(demoIdentifier(169), type: "passport"), "Documento …000169")
         XCTAssertEqual(PairedPatientsWorkspaceSupport.labeledCompactTaxCode("AB1234567", type: "other"), "Identificativo …234567")
-        XCTAssertEqual(PairedPatientsWorkspaceSupport.labeledCompactTaxCode("STP_TEST_0000169", type: "stp"), "STP …000123")
+        XCTAssertEqual(PairedPatientsWorkspaceSupport.labeledCompactTaxCode(demoIdentifier(169), type: "stp"), "STP …000169")
         XCTAssertEqual(PairedPatientsWorkspaceSupport.labeledCompactTaxCode("", type: "none"), "")
-        XCTAssertEqual(PairedPatientsWorkspaceSupport.identifierTitle("CF_TEST_00000001"), "Codice fiscale")
-        XCTAssertEqual(PairedPatientsWorkspaceSupport.identifierTitle("ENI_TEST_0000170", type: "eni"), "Codice ENI")
+        XCTAssertEqual(PairedPatientsWorkspaceSupport.identifierTitle(demoIdentifier(1)), "Codice fiscale")
+        XCTAssertEqual(PairedPatientsWorkspaceSupport.identifierTitle(demoIdentifier(170), type: "eni"), "Codice ENI")
         XCTAssertEqual(PairedPatientsWorkspaceSupport.identifierTitle("X", type: "passport"), "Documento")
     }
 
@@ -337,9 +337,9 @@ final class PatientSummaryPresentationTests: XCTestCase {
                                                         birthDatePrecision: "unknown", birthYear: nil),
             [Row(label: "Identificativo", value: "Non ancora disponibile", isCode: false)])
         XCTAssertEqual(
-            PairedPatientsWorkspaceSupport.identityRows(taxCode: "CF_TEST_00000091", identifierType: nil, birthDate: nil,
+            PairedPatientsWorkspaceSupport.identityRows(taxCode: demoIdentifier(91), identifierType: nil, birthDate: nil,
                                                         birthDatePrecision: nil, birthYear: nil),
-            [Row(label: "Codice fiscale", value: "CF_TEST_00000091", isCode: true)])
+            [Row(label: "Codice fiscale", value: demoIdentifier(91), isCode: true)])
     }
 
     func testCompactTaxCodeDoesNotExpandShortValues() {

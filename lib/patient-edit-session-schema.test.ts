@@ -1,3 +1,4 @@
+import { demoIdentifier } from './fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PatientEditSession, type PatientEditPort, type PatientEditRecord } from './patient-edit-session.ts';
@@ -10,7 +11,7 @@ import { revivePatientStructuredFields } from './patient-structured-fields.ts';
 function fixture(): PatientEditRecord {
     return {
         id: 'synthetic-schema-patient', version: 3,
-        firstName: 'Test', lastName: 'Fixture', taxCode: 'CF_TEST_00000001',
+        firstName: 'Test', lastName: 'Fixture', taxCode: demoIdentifier(1),
         birthDate: new Date('1980-02-03T12:34:56.789Z'),
         diagnoses: [{ system: 'ICD-11', code: 'TEST-A', description: 'Synthetic diagnosis', date: new Date('2020-01-02T12:34:56.789Z') }],
         checkups: [{ id: 'synthetic-schema-checkup', patientId: 'synthetic-schema-patient', version: 5,

@@ -1,9 +1,10 @@
+import { demoIdentifier } from './fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { daySessionCandidates, indexDaySessionPatients, readDaySession } from './day-session';
 import { openDaySession, recordDaySessionDecision, replaceDaySession } from './day-session-storage';
 
-const taxCode = 'CF_TEST_00000007';
+const taxCode = demoIdentifier(7);
 const correct = { id: 'matched', firstName: 'Demo', lastName: 'Esempio', taxCode, birthDate: new Date('1980-01-01') };
 const homonym = { ...correct, id: 'homonym', taxCode: '', birthDate: new Date('1985-01-01') };
 const start = 1795593600;
@@ -81,10 +82,10 @@ test('retains only decisions for unchanged evidence on reimport and rejects stal
 });
 
 test('l’indice di seduta conserva l’ordine, le omonimie, i nomi composti e i soli indizi di codice', async () => {
-    const patients = [correct, homonym, { ...correct, id: 'multi', firstName: 'Dèmo Xdema' }, { ...correct, id: 'deleted', deletedAt: start }];
+    const patients = [correct, homonym, { ...correct, id: 'multi', firstName: 'Dèmo Caso' }, { ...correct, id: 'deleted', deletedAt: start }];
     const find = indexDaySessionPatients(patients);
     const pdf = { origine: '/synthetic/ricetta.pdf', mtime: start, esito: 'candidato', cf_presenti: [taxCode], promemoria: true };
-    for (const files of [visitFiles({}, 'Esempio Demo Xdema'), visitFiles({}, 'Paziente Demo'), visitFiles({}, 'Demo Esempio, nata il 01/01/1980'),
+    for (const files of [visitFiles({}, 'Esempio Demo Caso'), visitFiles({}, 'Paziente Demo'), visitFiles({}, 'Demo Esempio, nata il 01/01/1980'),
         visitFiles({ cf_dettato_parziale: 'RSSM' }, ''), visitFiles({ pdf: [pdf] }, ''), visitFiles({}, 'Nessun riscontro')]) {
         const [row] = await readDaySession(files);
         assert.ok(row);

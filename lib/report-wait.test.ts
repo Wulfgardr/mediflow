@@ -1,3 +1,4 @@
+import { expandDemoIdentifiers } from './fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 
@@ -8,7 +9,7 @@ import { settleAcquiredWaits, settleReportWaits, unconfirmedReportWaits } from '
 import { LOCKED_DATA_PLACEHOLDER } from './locked-field-guard';
 import { chosenReportWaits, matchReportWaits, reportWaitLabel, reportWaitRevision, reportWaitsOf, type ReportDocument, type ReportWait } from './report-wait';
 
-const NRE = 'NRE_TEST_000001';
+const NRE = expandDemoIdentifiers('NRE_TEST_000001');
 const wait = (id: string, name: string, changes: Partial<ReportWait> = {}): ReportWait =>
     ({ id, version: 1, name, requestedAt: '2026-11-30', ...changes });
 const abdomen = wait('eco', 'Ecografia addome', { reference: NRE });
@@ -16,7 +17,7 @@ const blood = wait('emo', 'Emocromo', { loinc: '58410-2' });
 const heart = wait('cardio', 'Visita cardiologica');
 const waits = [heart, blood, abdomen];
 const report = (changes: Partial<ReportDocument> = {}): ReportDocument => ({
-    key: 'a', classification: 'imaging_report', date: '2026-12-20', facts: [], request: false, text: `REFERTO\nNRE: NRE_TEST_000001`, ...changes,
+    key: 'a', classification: 'imaging_report', date: '2026-12-20', facts: [], request: false, text: `REFERTO\nNRE: ${NRE.slice(0, 5)} ${NRE.slice(5)}`, ...changes,
 });
 const result = (changes: Partial<DossierFact> = {}): DossierFact => ({
     factId: 'f', kind: 'observation', origin: 'parser:lab', evidence: null, negated: false, decision: 'pending',
@@ -43,7 +44,7 @@ test('nessuna attesa nasce scelta, qualunque cosa dica il foglio', () => {
     const visit = { ...heart, reference: NRE };
     const recipe = `Ricetta ${NRE}`;
     for (const lines of [['REFERTO VISITA CARDIOLOGICA', recipe], ['REFERTO PARZIALE', recipe], ['REFERTO VISITA CARDIOLOGICA', recipe, 'Esame non svolto'],
-        ['REFERTO VISITA OCULISTICA', `In anamnesi visita cardiologica con ricetta ${NRE}`], ['REFERTO VISITA OCULISTICA', 'Ricetta NRE_TEST_000002', recipe],
+        ['REFERTO VISITA OCULISTICA', `In anamnesi visita cardiologica con ricetta ${NRE}`], ['REFERTO VISITA OCULISTICA', `Ricetta ${expandDemoIdentifiers('NRE_TEST_000002').match(/.{5}/gu)?.join('-')}`, recipe],
         ['CONSENSO INFORMATO', recipe], ['Prossimo appuntamento: visita cardiologica']]) {
         const proposal = matchReportWaits(sheet('2026-12-20__visita_specialistica__cardio.pdf', [...lines, 'Data: 20/12/2026']), [visit]);
         assert.deepEqual([proposal.possible, chosenReportWaits(proposal, {})], [[visit], []], lines[0]);
@@ -68,8 +69,8 @@ test('l’attesa chiesta dopo la data del documento, o un documento senza data, 
 });
 
 test('il numero di ricetta si trova anche spezzato e deve essere un numero di ricetta', () => {
-    assert.deepEqual(possible(report({ text: 'REFERTO NRE_TEST_000001' })), ['eco']);
-    assert.deepEqual(possible(report({ text: 'REFERTO NRE_TEST_000014' })), []);
+    assert.deepEqual(possible(report({ text: `REFERTO ${NRE.match(/.{5}/gu)?.join('-')}` })), ['eco']);
+    assert.deepEqual(possible(report({ text: `REFERTO ${expandDemoIdentifiers('NRE_TEST_000014').slice(0, 5)} ${expandDemoIdentifiers('NRE_TEST_000014').slice(5)}` })), []);
     assert.deepEqual(possible(report({ text: 'REFERTO 12' }), [{ ...heart, reference: '12' }]), []);
 });
 

@@ -1,3 +1,4 @@
+import { demoIdentifier } from './fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { SISS_PORTAL_URLS } from './siss-adapter';
@@ -30,7 +31,7 @@ test('createSissPatientContextHandoff takes title, message and URL of every CF a
     for (const descriptor of cfActions) {
         const result = await createSissPatientContextHandoff({
             patientId: `patient-ctx-${descriptor.action}`,
-            patientTaxCode: 'cf_test_00000011',
+            patientTaxCode: demoIdentifier(11).toLowerCase(),
             action: descriptor.action,
         });
 
@@ -39,9 +40,10 @@ test('createSissPatientContextHandoff takes title, message and URL of every CF a
         assert.equal(result.title, descriptor.label);
         assert.equal(result.mode, 'portal-handoff');
         assert.equal(result.handoffUrl, SISS_ACTION_URLS[descriptor.action]);
-        assert.equal(result.clipboardText, 'CF_TEST_00000011');
+        assert.equal(result.clipboardText, demoIdentifier(11));
         assert.equal(result.message, descriptor.handoffMessage);
         assert.doesNotMatch(result.message, /CF_TEST_00000011/i);
+        assert.doesNotMatch(result.message, new RegExp(demoIdentifier(11), 'i'));
         assert.match(result.correlationId, /^siss-/);
         assert.equal(isSissPatientContextHandoffResult(result), true);
     }
@@ -113,7 +115,7 @@ test('createSissPatientContextHandoff maps adapter errors to API-safe failures',
         createSissPatientContextHandoff(
             {
                 patientId: 'patient-ctx-4',
-                patientTaxCode: 'CF_TEST_00000011',
+                patientTaxCode: demoIdentifier(11),
                 action: 'prescription.create',
             },
             {

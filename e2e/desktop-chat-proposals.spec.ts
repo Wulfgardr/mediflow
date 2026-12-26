@@ -1,3 +1,4 @@
+import { demoIdentifier } from '../lib/fixtures/demo-identifiers.mjs';
 import { expect, test } from './fixtures/isolated-runtime';
 import Database from 'better-sqlite3';
 import { execFile, spawn } from 'node:child_process';
@@ -33,7 +34,7 @@ test('the chat deposits a note, a therapy, a new checkup and a diagnosis; the ch
     } finally { catalog.close(); }
     const id = await page.evaluate(async () => {
         const response = await fetch('/api/patients', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ firstName: 'Enote', lastName: 'Sintetica', taxCode: 'CF_TEST_00000007', birthDate: '1980-01-01', diagnoses: [] }) });
+            body: JSON.stringify({ firstName: 'Enote', lastName: 'Sintetica', taxCode: demoIdentifier(7), birthDate: '1980-01-01', diagnoses: [] }) });
         if (!response.ok) throw new Error('synthetic_patient_unavailable');
         return (await response.json()).id as string;
     });
@@ -97,7 +98,7 @@ test('the chat deposits a note, a therapy, a new checkup and a diagnosis; the ch
         }
         expect(chart()).toEqual(before);
         expect(database.prepare('SELECT COUNT(*) FROM agent_cassettes').pluck().get()).toBe(1);
-        for (const local of ['Sintetica', 'CF_TEST_00000007', 'Metformina sintetica', 'Synthetic amber condition', id]) expect(wire.join('\n')).not.toContain(local);
+        for (const local of ['Sintetica', demoIdentifier(7), 'Metformina sintetica', 'Synthetic amber condition', id]) expect(wire.join('\n')).not.toContain(local);
 
         await expect(dialog.getByRole('status')).toContainText('Proposta ricevuta');
         const inbox = dialog.getByRole('link', { name: 'Rivedi la proposta' });

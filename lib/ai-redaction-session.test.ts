@@ -1,3 +1,4 @@
+import { demoIdentifier, expandDemoIdentifiers } from './fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createRedactionSession } from './ai-redaction-session';
@@ -97,9 +98,9 @@ test('rejects malformed spans and input before allocating tokens', () => {
 });
 
 test('preserves Layer 1 tax specificity and maps other identifiers', () => {
-    const text = 'CF_TEST_00000001 CF_TEST_00000002 NRE_TEST_000006 TEAM_TEST_0000000007';
+    const text = expandDemoIdentifiers('CF_TEST_00000001 CF_TEST_00000002 NRE_TEST_000006 TEAM_TEST_0000000007');
     const session = createRedactionSession();
-    const prepared = session.prepare({ text, entities: [entity(text, 'CF_TEST_00000001', 'identifier')] });
+    const prepared = session.prepare({ text, entities: [entity(text, demoIdentifier(1), 'identifier')] });
     assert.deepEqual(prepared.entityCounts, { tax_id: 2, identifier: 2 });
     assert.equal(prepared.rehydrate(prepared.redactedText), text);
     session.close();

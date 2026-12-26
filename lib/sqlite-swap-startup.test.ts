@@ -288,7 +288,7 @@ function earlierAdmission(t: { after: (callback: () => void) => void }, revision
     return path.join(dir, 'sqlite-maintenance-admission.mjs');
 }
 
-for (const [release, revision] of [['0.9.1 candidate', '20cfca118e9d40568cf82d36e0fbe483dd9a2ca1'], ['0.9.0', 'e0012acb98e4e19b4f28b70e00fce7611927262e']]) {
+for (const [release, revision] of [['0.9.1 candidate', 'e40726641a2be4c7356c594b641e9878bb41a27a'], ['0.9.0', 'a4a46bd71c9aef8705d057ff86ddb2983d1c840f']]) {
     test(`after a recovery the ${release} admission still opens the archive`, t => {
         const f = fixture(t);
         interrupt(f, 'retired');
@@ -316,7 +316,7 @@ const killedCloser = `
     participant.closeSync();
 `;
 
-for (const [release, revision] of [['0.9.1 candidate', '20cfca118e9d40568cf82d36e0fbe483dd9a2ca1'], ['0.9.0', 'e0012acb98e4e19b4f28b70e00fce7611927262e']]) {
+for (const [release, revision] of [['0.9.1 candidate', 'e40726641a2be4c7356c594b641e9878bb41a27a'], ['0.9.0', 'a4a46bd71c9aef8705d057ff86ddb2983d1c840f']]) {
     test(`after retiring the gate and lease of a killed Web process the ${release} admission still opens the archive`, async t => {
         const f = fixture(t);
         const killed = spawnSync(process.execPath, ['--input-type=module', '-e', killedCloser], {
@@ -336,8 +336,8 @@ for (const [release, revision] of [['0.9.1 candidate', '20cfca118e9d40568cf82d36
     });
 }
 
-const candidateRevision = '20cfca118e9d40568cf82d36e0fbe483dd9a2ca1';
-const v090Revision = 'e0012acb98e4e19b4f28b70e00fce7611927262e';
+const candidateRevision = 'e40726641a2be4c7356c594b641e9878bb41a27a';
+const v090Revision = 'a4a46bd71c9aef8705d057ff86ddb2983d1c840f';
 
 function gateRetiredByCandidate(t: { after: (callback: () => void) => void }, f: Fixture) {
     const candidate = earlierAdmission(t, candidateRevision);

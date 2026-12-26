@@ -1,3 +1,4 @@
+import { demoIdentifier } from '../../../lib/fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
@@ -29,7 +30,7 @@ async function protocol(flags, run) {
   } finally { await client.close(); }
   const wire = withoutOpaqueValues(JSON.stringify(frames));
   assert.ok(frames.some(frame => frame.result?.protocolVersion), 'intercept actual inbound frames');
-  for (const forbidden of [SENTINEL, ...corpus.flatMap(entry => entry.gold.forbiddenTokens), 'Nomejj Falsa', 'CF_TEST_00000042', '/synthetic/', 'pythonSha256', 'payloadSha256', 'localSource']) {
+  for (const forbidden of [SENTINEL, ...corpus.flatMap(entry => entry.gold.forbiddenTokens), 'Nomejj Falsa', demoIdentifier(42), '/synthetic/', 'pythonSha256', 'payloadSha256', 'localSource']) {
     assert.equal(wire.includes(forbidden), false, forbidden);
     assert.equal(stderr.includes(forbidden), false);
     assert.equal(errors.join(' ').includes(forbidden), false);

@@ -1,3 +1,4 @@
+import { demoIdentifier } from '../../../lib/fixtures/demo-identifiers.mjs';
 /* @Codex: actual Next route + Drizzle/better-sqlite3 + physical owner 0.8.11.
  * Test-only HTTP context/cookie/audit seams are NOT a real middleware/login proof.
  * No production fault flag, alternate owner or real database. Original runner required. */
@@ -31,7 +32,7 @@ function issue(index: number): Owner.WebSessionProjection {
     if (resolution.status !== 'active') throw new Error('Synthetic physical session unavailable');
     return resolution.projection;
 }
-const input = (id: string) => ({ id, firstName: 'XFREÈTXT', lastName: 'DeXset', taxCode: 'CF_TEST_00000001',
+const input = (id: string) => ({ id, firstName: 'XFREÈTXT', lastName: 'DeXset', taxCode: demoIdentifier(1),
     address: 'ENC:synthetic:opaque', phone: 'ENC:synthetic:opaque', allergies: 'ENC:c3ludGhldGlj:YWxsZXJneQ==', ambulatoryId: 'synthetic-B' });
 const fencedHeaders = (preview: PatientCreatePreviewContext) => ({
     'Content-Type': 'application/json', 'X-MediFlow-Patient-Create-Mode': 'fixed-preview-v1',
@@ -114,7 +115,7 @@ if (!state) throw new Error('Synthetic route fixture is no longer active');
         // Remove only the two owned consumers and four fixture modules, not
         // Drizzle, the physical owner, or any unrelated module cache entries.
         for (const cached of Object.values(load.cache)) {
-            if (cached) cached.children = cached.children.filter(child => !ownedModulePaths.has(child.id));
+            if (cached?.children) cached.children = cached.children.filter(child => !ownedModulePaths.has(child.id));
         }
         for (const modulePath of ownedModulePaths) delete load.cache[modulePath];
     });

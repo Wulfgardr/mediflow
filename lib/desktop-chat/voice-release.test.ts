@@ -1,3 +1,4 @@
+import { demoIdentifier } from '../fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
@@ -64,7 +65,7 @@ test('a reviewed recording reaches the chat only as approved facts bound to its 
     database.prepare('INSERT INTO users(id,username,role,password_hash,encrypted_master_key,salt) VALUES (?,?,?,?,?,?)')
         .run(actor, actor, 'admin', 'synthetic', 'synthetic', 'synthetic');
     for (const id of [patientId, otherPatient]) database.prepare('INSERT INTO patients(id,tax_code,first_name,last_name,address) VALUES (?,?,?,?,?)')
-        .run(id, id === patientId ? 'CF_TEST_00000001' : 'CF_TEST_00000063', 'PrivateGiven', 'PrivateFamily', 'PrivateAddress');
+        .run(id, id === patientId ? demoIdentifier(1) : demoIdentifier(63), 'PrivateGiven', 'PrivateFamily', 'PrivateAddress');
     database.prepare("INSERT INTO drugs(aic,name,atc) VALUES ('000000901','RAMIPRIL SINTETICO','C09AA05')").run();
     database.prepare("INSERT INTO therapies(id,patient_id,drug_name,atc,dosage,status,start_date) VALUES ('rx',?,'Ramipril','C09AA05','5 mg','active',unixepoch())").run(patientId);
     database.prepare("INSERT INTO therapies(id,patient_id,drug_name,active_principle,atc,dosage,status,start_date) VALUES ('rx-old',?,'Ramipril Sintetico','ramipril','C09AA05','2.5 mg','completed',unixepoch())").run(patientId);
@@ -214,7 +215,7 @@ test('a reviewed recording reaches the chat only as approved facts bound to its 
 
     const wire = chat.output.join('\n');
     const audit = JSON.stringify(database.prepare('SELECT * FROM audit_events').all());
-    for (const sentinel of [patientId, otherPatient, actor, 'CF_TEST_00000001', 'PrivateGiven', 'PrivateFamily', 'Nomeqaf', 'Inventato', 'chiamo',
+    for (const sentinel of [patientId, otherPatient, actor, 'CF_TEST_00000001', demoIdentifier(1), 'PrivateGiven', 'PrivateFamily', 'Nomeqaf', 'Inventato', 'chiamo',
         'milligrammi', 'anzi', 'mattina', 'Pressione', 'Ramipril', voiceId, first.ref, corrected.ref, caller.session]) {
         assert(!wire.includes(sentinel), 'private value on stdio: ' + sentinel);
     }

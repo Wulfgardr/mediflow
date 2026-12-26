@@ -1,8 +1,9 @@
+import { demoIdentifier, expandDemoCorpus, maskDemoCorpus, ocrIdentifier } from '../fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { clinicalIdentifierSpans } from './clinical-identifiers';
 
-const known = { names: ['Nomex', 'Casox', 'Qax Zattest', 'Xcué', 'CF_TEST_00000046', 'nomex@example.test', 'PT-DEMO-000001'], birthDates: ['17/04/1972'] };
+const known = { names: ['Nomex', 'Casox', 'Qax Zattest', 'Xcué', demoIdentifier(46), 'nomex@example.test', 'PT-DEMO-000001'], birthDates: ['17/04/1972'] };
 const fullwidth = (text: string) => [...text].map(c => /[!-~]/u.test(c) ? String.fromCharCode(c.charCodeAt(0) + 0xfee0) : c).join('');
 const forms = [
     (text: string) => text,
@@ -25,7 +26,8 @@ for (const identifier of [...known.names, ...known.birthDates]) test(`local matc
     }
 });
 test('structural detectors do not depend on known identifiers or neural entities', () => {
-    for (const value of ['N O M E X  C A S O X', 'N0mex Ca50x', 'CF_ESEMPIO_011', 'DEMO_CF_OMOCODIA', fullwidth('CF_TEST_00000046'), '3 0 0 0 0 0 0 0 0 3', 'DEMO_ID_CHAT_NUMBER', 'tre zero zero zero zero zero zero zero zero tre', fullwidth('nomex@example.test'), 'nomex punto casox chiocciola esempio punto it', 'Nata il diciassette aprile millenovecentosettantadue']) {
+    const omocodia = [...demoIdentifier(46).replace(/\d/gu, digit => 'LMNPQRSTUV'.charAt(Number(digit)))].join(' ');
+    for (const value of ['N O M E X  C A S O X', 'N0mex Ca50x', [...ocrIdentifier()].join(' '), omocodia, fullwidth(demoIdentifier(46)), '3 0 0 0 0 0 0 0 0 3', expandDemoCorpus('DEMO_ID_CHAT_NUMBER'), 'tre zero zero zero zero zero zero zero zero tre', fullwidth('nomex@example.test'), 'nomex punto casox chiocciola esempio punto it', 'Nata il diciassette aprile millenovecentosettantadue']) {
         const spans = clinicalIdentifierSpans(`Diabete mellito. ${value}`, { names: [], birthDates: [] });
         assert.ok(spans.length, value);
     }
@@ -33,7 +35,7 @@ test('structural detectors do not depend on known identifiers or neural entities
 });
 
 for (const value of ['No®ex', 'Ca||x', 'N△mex', 'N0mex', 'N O M E X', 'N.o.m.e.x', 'DEMO_CF_CHAT_INITIALS', 'DEMO_CF_CHAT_SHORT', '300/000/00/03', 'trecento', 'uno due tre quattro', 'Tessera 123', 'Matricola alfa']) test(`blocks synthetic identifier form ${value}`, () => {
-    assert.ok(clinicalIdentifierSpans(`Terapia invariata. ${value}`, known).length);
+    assert.ok(clinicalIdentifierSpans(`Terapia invariata. ${expandDemoCorpus(value)}`, known).length);
 });
 for (const value of ['HbA1c 7,2%', 'FEV1 80%', 'CD4 500', 'T4 1,2', 'B12 450', 'vitamina D3 1000 UI', 'Pressione 130/80 mmHg. Peso 72 kg.', 'Metformina 1000 mg al mattino.', 'Creatinina 1,2 mg/dl.', 'Metformina mille mg.', 'Levotiroxina 50 µg.']) test(`preserves clinical form ${value}`, () => {
     assert.deepEqual(clinicalIdentifierSpans(value, { names: ['01', '2026', 'Di'], birthDates: [] }), []);
@@ -42,10 +44,31 @@ test('known homonyms precede clinical exemptions and prefixes start at a word', 
     assert.ok(clinicalIdentifierSpans('Diabete mellito', { names: ['Diabete'], birthDates: [] }).length);
     assert.deepEqual(clinicalIdentifierSpans('Antinomellamento', { names: ['Nomex'], birthDates: [] }), []);
 });
+test('demonstration markers preserve the identifier checks, including split dictation', async () => {
+    const { readFileSync } = await import('node:fs');
+    const file = new URL('../../scripts/fixtures/clinical-chat-exact-corpus.json', import.meta.url);
+    const source = readFileSync(file, 'utf8');
+    const expanded = expandDemoCorpus(source);
+    assert.ok(!/DEMO_(?:CF|ID)_/u.test(expanded));
+    assert.ok(maskDemoCorpus(expanded) === source);
+    const entries: { id: string; texts: string[]; known: typeof known }[] = JSON.parse(expanded);
+    const cases = ['new-name-roman', 'new-id-prefix', 'new-cf-prefix', 'new-cf-spoken', 'new-cf-spoken-full',
+        'new-cf-spoken-split', 'new-health-card', 'new-health-card-spoken', 'review-bare-id', 'review-phone-unicode'];
+    for (const id of cases) {
+        const entry = entries.find(item => item.id === id);
+        assert.ok(entry, id);
+        assert.ok(clinicalIdentifierSpans(entry.texts.join(' '), entry.known).length > 0, id);
+    }
+    const single = expandDemoCorpus('DEMO_CF_CHAT_DIGITS');
+    assert.equal(single.split(' ').length, 16);
+    assert.ok(single === expandDemoCorpus('DEMO_CF_CHAT_PREFIX DEMO_CF_CHAT_SUFFIX'));
+    assert.match(expandDemoCorpus('DEMO_CF_CHAT_SPOKEN'), /ottanta di dodici/u);
+});
+
 test('native collector review fixture and Node normalization agree', async () => {
     const { readFileSync } = await import('node:fs');
-    const fixture = JSON.parse(readFileSync(new URL('../../native/contracts/clinical-known-equivalence.json', import.meta.url), 'utf8'));
-    const corpus = JSON.parse(readFileSync(new URL('../../scripts/fixtures/clinical-chat-exact-corpus.json', import.meta.url), 'utf8'));
+    const fixture = JSON.parse(expandDemoCorpus(readFileSync(new URL('../../native/contracts/clinical-known-equivalence.json', import.meta.url), 'utf8')));
+    const corpus = JSON.parse(expandDemoCorpus(readFileSync(new URL('../../scripts/fixtures/clinical-chat-exact-corpus.json', import.meta.url), 'utf8')));
     for (const entry of corpus.filter((entry: { id: string }) => fixture.comparison.some((value: { id: string }) => value.id === entry.id))) {
         const decision = (known: { names: string[]; birthDates: string[] }) => clinicalIdentifierSpans(entry.texts.join('\n'), known).length > 0;
         // The collector no longer emits these short address fragments; the corpus still lists them.
@@ -53,13 +76,14 @@ test('native collector review fixture and Node normalization agree', async () =>
         assert.equal(decision(fixture.currentNativeKnown), decision(collected), entry.id);
     }
     for (const value of ['Nomex', 'Nome', 'Caso', 'DEMO_CF_CHAT_INITIALS', 'PT-DEMO', 'Nоmех', 'Νομεχ', 'Qax Zattest', '1972-04-17', 'HbA1c 7,2. Peso 72 kg.']) {
-        assert.equal(clinicalIdentifierSpans(value, fixture.currentNativeKnown).length > 0, clinicalIdentifierSpans(value, fixture.nativeKnown).length > 0, value);
+        const expanded = expandDemoCorpus(value);
+        assert.equal(clinicalIdentifierSpans(expanded, fixture.currentNativeKnown).length > 0, clinicalIdentifierSpans(expanded, fixture.nativeKnown).length > 0, value);
     }
 });
 
 test('CF detection cannot concatenate ordinary clinical words and measurements into a code', async () => {
     const { readFileSync } = await import('node:fs');
-    const corpus = JSON.parse(readFileSync(new URL('../../scripts/fixtures/clinical-chat-exact-corpus.json', import.meta.url), 'utf8'));
+    const corpus = JSON.parse(expandDemoCorpus(readFileSync(new URL('../../scripts/fixtures/clinical-chat-exact-corpus.json', import.meta.url), 'utf8')));
     const mixed = corpus.filter((entry: { id: string }) => entry.id.startsWith('mixed-positive'));
     assert.ok(mixed.length > 0, 'mixed clinical controls');
     for (const entry of mixed) {

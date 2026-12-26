@@ -1,3 +1,4 @@
+import { demoIdentifier, expandDemoIdentifiers } from '../../../fixtures/demo-identifiers.mjs';
 import { PDFDocument, StandardFonts, type PDFFont } from 'pdf-lib';
 import type { DossierPrescriptionProfile } from '../dossier-prescription';
 
@@ -9,9 +10,9 @@ export interface PrescriptionPrint {
     font?: StandardFonts;
 }
 
-export const SYNTHETIC_SUBJECT = 'CF_TEST_00000007';
-export const SYNTHETIC_PRESCRIBER = 'CF_TEST_00000011';
-export const SYNTHETIC_NRE = 'NRE_TEST_000012';
+export const SYNTHETIC_SUBJECT = demoIdentifier(7);
+export const SYNTHETIC_PRESCRIBER = demoIdentifier(11);
+export const SYNTHETIC_NRE = expandDemoIdentifiers('NRE_TEST_000012');
 export const SYNTHETIC_DATE = '03/04/2025';
 
 export const typedPrescriptionProfile: DossierPrescriptionProfile = {
@@ -40,8 +41,8 @@ export const typedPrescriptionProfile: DossierPrescriptionProfile = {
 export function typedPrescriptionSheet(role: 'medication' | 'service'): PrescriptionPrint[] {
     return [
         { text: 'Schema di prova', x: 0.12, y: 0.079 },
-        { text: '*PRE00*', x: 0.50, y: 0.079 },
-        { text: '*SERIAL0012*', x: 0.79, y: 0.079 },
+        { text: `*${SYNTHETIC_NRE.slice(0, 5)}*`, x: 0.50, y: 0.079 },
+        { text: `*${SYNTHETIC_NRE.slice(5)}*`, x: 0.79, y: 0.079 },
         { text: 'Assistito', x: 0.12, y: 0.204 },
         { text: `*${SYNTHETIC_SUBJECT}*`, x: 0.31, y: 0.204 },
         { text: 'Voci', x: 0.12, y: 0.335 },

@@ -1,3 +1,4 @@
+import { demoIdentifier, expandDemoIdentifiers } from './fixtures/demo-identifiers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
@@ -39,7 +40,7 @@ test('scale report preserves stored wording and shows only the recorded interpre
         const legacy = { ...current, id: 'synthetic-legacy', content: 'Originale',
             metadata: { title: 'GDS', score: 6, interpretation: 'Depressione Lieve (6-10)' } };
         const before = JSON.stringify([current, legacy]);
-        const { text } = await renderReport({ firstName: 'Synthetic', lastName: 'Scale', taxCode: 'CF_TEST_00000131', diagnoses: [] }, [], [current, legacy], [], []);
+        const { text } = await renderReport({ firstName: 'Synthetic', lastName: 'Scale', taxCode: demoIdentifier(131), diagnoses: [] }, [], [current, legacy], [], []);
         assert.ok(text.includes(`${submission.metadata.interpretation} Versione interpretazione: ${submission.metadata.interpretationVersion}`));
         assert.ok(text.endsWith('GDS 6 Depressione Lieve (6-10)'));
         assert.equal(count(text, 'Versione interpretazione:'), 1);
@@ -51,7 +52,7 @@ test('generatePatientReport renders ICD, therapy, diary, observations and scales
     const patient = {
         firstName: 'XINPUT',
         lastName: 'zsample',
-        taxCode: 'CF_TEST_00000056',
+        taxCode: demoIdentifier(56),
         address: 'Via Demo 1',
         phone: '3000000001',
         caregiver: 'Xdemo Zsample',
@@ -161,7 +162,7 @@ test('generatePatientReport renders ICD, therapy, diary, observations and scales
     assert.ok(pages.length > 1, 'expected report pagination to add at least one page');
     assert.ok(text.includes('Scheda Clinica'));
     assert.ok(text.includes('Zsample Xinput'));
-    for (const field of ['Codice Fiscale: CF_TEST_00000056', 'Telefono: 3000000001', 'Caregiver: Xdemo Zsample',
+    for (const field of [expandDemoIdentifiers('Codice Fiscale: CF_TEST_00000056'), 'Telefono: 3000000001', 'Caregiver: Xdemo Zsample',
         'Indirizzo: Via Demo 1', 'Profilo: Presa in Carico', 'Note Globali:', patient.notes.trim()]) {
         assert.ok(text.includes(field), field);
     }
@@ -189,7 +190,7 @@ test('generatePatientReport renders explicit empty states when data is missing',
     const patient = {
         firstName: 'Xdemo',
         lastName: 'Zcase',
-        taxCode: 'CF_TEST_00000001',
+        taxCode: demoIdentifier(1),
         address: '',
         phone: '',
         monitoringProfile: 'episodic',
@@ -214,7 +215,7 @@ test('generatePatientReport rende lo zero valido e conserva il segnaposto per i 
     const patient = {
         firstName: 'Xone',
         lastName: 'Casoy',
-        taxCode: 'CF_TEST_00000064',
+        taxCode: demoIdentifier(64),
         monitoringProfile: 'episodic',
         diagnoses: [],
     };
@@ -251,17 +252,17 @@ test('generatePatientReport rende lo zero valido e conserva il segnaposto per i 
 test('the report says the diagnoses cannot be read instead of reporting none', async () => {
     const { LOCKED_DATA_PLACEHOLDER } = await import('./locked-field-guard');
     const { UNREADABLE_LIST_SUMMARY } = await import('./encrypted-list');
-    const unreadable = await renderReport({ firstName: 'Synthetic', lastName: 'Locked', taxCode: 'CF_TEST_00000083', diagnoses: LOCKED_DATA_PLACEHOLDER }, [], [], [], []);
+    const unreadable = await renderReport({ firstName: 'Synthetic', lastName: 'Locked', taxCode: demoIdentifier(83), diagnoses: LOCKED_DATA_PLACEHOLDER }, [], [], [], []);
     assert.ok(unreadable.text.includes(UNREADABLE_LIST_SUMMARY.diagnoses));
     assert.ok(!unreadable.text.includes('Nessuna diagnosi ICD presente.'));
     assert.ok(!unreadable.text.includes('Sistema Codice'));
-    const empty = await renderReport({ firstName: 'Synthetic', lastName: 'Empty', taxCode: 'CF_TEST_00000136' }, [], [], [], []);
+    const empty = await renderReport({ firstName: 'Synthetic', lastName: 'Empty', taxCode: demoIdentifier(136) }, [], [], [], []);
     assert.ok(empty.text.includes('Nessuna diagnosi ICD presente.'));
 });
 
 test('Italian accents survive and symbols outside the PDF font become readable text instead of failing the report', async () => {
     const { text } = await renderReport(
-        { firstName: 'Xalpphà', lastName: 'Città', taxCode: 'CF_TEST_00000073', diagnoses: [] },
+        { firstName: 'Xalpphà', lastName: 'Città', taxCode: demoIdentifier(73), diagnoses: [] },
         [{ id: 'entry-1', date: new Date('2025-03-10T08:00:00Z'), type: 'note', content: 'PA ≥ 140 → ridurre, Kř ≤ 5, β-bloccante 50 μg, ☃ più è già' }],
         [], [], [],
     );
@@ -271,7 +272,7 @@ test('Italian accents survive and symbols outside the PDF font become readable t
 
 test('the report prints the allergies and tells apart present, none recorded and unreadable', async () => {
     const { LOCKED_DATA_PLACEHOLDER } = await import('./locked-field-guard');
-    const render = async (allergies: unknown) => (await renderReport({ firstName: 'Synthetic', lastName: 'Allergy', taxCode: 'CF_TEST_00000138', allergies }, [], [], [], [])).text;
+    const render = async (allergies: unknown) => (await renderReport({ firstName: 'Synthetic', lastName: 'Allergy', taxCode: demoIdentifier(138), allergies }, [], [], [], [])).text;
     const none = 'Nessuna allergia registrata.';
     const unreadable = 'Allergie non leggibili: elenco non riportato.';
 
@@ -303,7 +304,7 @@ test('the report prints the allergies and tells apart present, none recorded and
 
 test('the report prints the exemptions and tells apart present, none recorded and unreadable', async () => {
     const { LOCKED_DATA_PLACEHOLDER } = await import('./locked-field-guard');
-    const render = async (exemptions: unknown) => (await renderReport({ firstName: 'Synthetic', lastName: 'Exempt', taxCode: 'CF_TEST_00000068', exemptions }, [], [], [], [])).text;
+    const render = async (exemptions: unknown) => (await renderReport({ firstName: 'Synthetic', lastName: 'Exempt', taxCode: demoIdentifier(68), exemptions }, [], [], [], [])).text;
     const none = 'Esenzioni: Nessuna registrata';
     const unreadable = 'Esenzioni: Non leggibili, elenco non riportato';
 
@@ -322,9 +323,9 @@ test('the report names the identifier for what it is and does not fail without o
     const render = async (identity: Record<string, unknown>) =>
         (await renderReport({ firstName: 'Synthetic', lastName: 'Identifier', ...identity }, [], [], [], [])).text;
     for (const [identity, printed] of [
-        [{ taxCode: 'CF_TEST_00000085', identifierType: 'cf' }, 'Codice Fiscale: CF_TEST_00000085'],
-        [{ taxCode: 'STP_TEST_0000171', identifierType: 'stp' }, 'STP: STP_TEST_0000171'],
-        [{ taxCode: 'ENI_TEST_0000172' }, 'ENI: ENI_TEST_0000172'],
+        [{ taxCode: demoIdentifier(85), identifierType: 'cf' }, expandDemoIdentifiers('Codice Fiscale: CF_TEST_00000085')],
+        [{ taxCode: demoIdentifier(171), identifierType: 'stp' }, expandDemoIdentifiers('STP: STP_TEST_0000171')],
+        [{ taxCode: demoIdentifier(172) }, expandDemoIdentifiers('ENI: ENI_TEST_0000172')],
         [{ taxCode: 'DOC_TEST3', identifierType: 'passport' }, 'Documento: DOC_TEST3'],
         [{ taxCode: 'SYN-0001', identifierType: 'other' }, 'Identificativo: SYN-0001'],
     ] as const) {

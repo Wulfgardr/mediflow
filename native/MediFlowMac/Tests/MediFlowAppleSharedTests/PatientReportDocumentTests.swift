@@ -44,7 +44,7 @@ final class PatientReportDocumentTests: XCTestCase {
         let text = report.plainText
         XCTAssertTrue(text.contains("Report PDF paziente"))
         XCTAssertTrue(text.contains("Nome: Zcase Xdemo"))
-        XCTAssertTrue(text.contains("Codice fiscale: CF_TEST_00000001"))
+        XCTAssertTrue(text.contains("Codice fiscale: \(demoIdentifier(1))"))
         XCTAssertTrue(text.contains("Ambulatorio: AMB-1"))
         XCTAssertTrue(text.contains("Diagnosi ICD"))
         XCTAssertTrue(text.contains("E11.9 - Diabete tipo 2"))
@@ -129,7 +129,7 @@ final class PatientReportDocumentTests: XCTestCase {
     private func makePatient(
         firstName: String = "Xdemo",
         lastName: String = "Zcase",
-        taxCode: String = "CF_TEST_00000001",
+        taxCode: String = demoIdentifier(1),
         diagnoses: String? = nil,
         exemptions: String? = nil
     ) -> HomeBasePatientDetail {

@@ -1,3 +1,4 @@
+import { expandDemoIdentifiers } from './fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdtempSync } from 'node:fs';
@@ -301,7 +302,7 @@ test('a qualified promemoria profile preserves typed fields, the prescribed role
                 assert.deepEqual(metadata.documentaryPrescription, expected.prescription);
                 const index = candidates.indexOf(expected);
                 assert.deepEqual(metadata.documentaryPrescription, {
-                    nre: 'NRE_TEST_000012', subject: SYNTHETIC_SUBJECT, date: '2025-04-03', kind: role,
+                    nre: expandDemoIdentifiers('NRE_TEST_000012'), subject: SYNTHETIC_SUBJECT, date: '2025-04-03', kind: role,
                     description: `${kind === 'medication' ? 'Prodotto' : 'Prestazione'} fittizi${kind === 'medication' ? 'o' : 'a'} ${index ? 'Beta' : 'Alfa'}`,
                     quantity: index ? 1 : 2, code: (kind === 'medication' ? ['000000011', '000000022'] : ['99.99.A', '99.99.B'])[index],
                 });

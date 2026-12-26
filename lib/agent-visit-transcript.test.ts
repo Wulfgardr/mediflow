@@ -1,3 +1,4 @@
+import { demoIdentifier } from './fixtures/demo-identifiers.mjs';
 import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
@@ -9,7 +10,7 @@ import { db, type Patient } from './db';
 import { prepareTranscript, reviewVisitFact } from './visit-spoken-context';
 import { agentVisitAwaitsReview, clearVisitItems, inspectAgentVisit, prepareAgentApplication, prepareAgentItemDecision, type AgentVisitReview } from './agent-visit-review';
 
-const cf = 'CF_TEST_00000007', signal = new AbortController().signal;
+const cf = demoIdentifier(7), signal = new AbortController().signal;
 const patient: Patient = { id: 'synthetic-' + cf, taxCode: cf, firstName: 'Persona', lastName: 'Sintetica',
     address: '', phone: '', updatedAt: new Date(), createdAt: new Date(), version: 1 };
 const subject = (shown: string) => `Nel dettato: «${shown}» Controlla a chi si riferisce.`;

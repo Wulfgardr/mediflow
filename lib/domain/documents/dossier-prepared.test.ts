@@ -1,3 +1,4 @@
+import { demoIdentifier } from '../../fixtures/demo-identifiers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Observation } from '../../db';
@@ -12,7 +13,7 @@ import { extractDossierCandidates, splitDossierUnits, type DossierFact, type Dos
 
 // Dati sintetici. CF con carattere di controllo valido calcolato per i test del dossier.
 const recheckPreparedWrittenFields = dossierFieldRecheck(new Set());
-const CF_A = 'CF_TEST_00000007';
+const CF_A = demoIdentifier(7);
 const SHA = 'a'.repeat(64);
 const now = new Date('2026-11-03T10:00:00.000Z');
 
@@ -464,7 +465,7 @@ test('WUL-927 accept verified: one class per voce, nothing in doubt is decided',
 
 test('patients group by valid tax code, otherwise by name and only the documented birth date', () => {
     assert.equal(preparedPatientKey({ taxCode: CF_A }, letter), `cf:${CF_A}`);
-    assert.equal(preparedPatientKey({ taxCode: 'CF_TEST_00000008', lastName: 'Zcase', firstName: 'Xdemo', birthDate: '1980-01-01' }, letter), null);
+    assert.equal(preparedPatientKey({ taxCode: demoIdentifier(8), lastName: 'Zcase', firstName: 'Xdemo', birthDate: '1980-01-01' }, letter), null);
     assert.equal(preparedPatientKey({ lastName: 'Zcase' }, letter), null);
     assert.equal(preparedPatientKey(null, letter), null);
 });

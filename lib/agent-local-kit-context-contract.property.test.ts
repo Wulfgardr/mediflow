@@ -1,3 +1,4 @@
+import { demoIdentifier, expandDemoIdentifiers } from './fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fc from 'fast-check';
@@ -37,10 +38,10 @@ test('una chiave estranea in cima o nel paziente rifiuta il contesto', () => {
 });
 
 test('la richiesta passa solo se il codice fiscale della fonte coincide con quello dell’identità', () => {
-    const identity = { firstName: 'Xdemo', lastName: 'Zcase', taxCode: 'CF_TEST_00000001', birthDate: null, address: null, phone: null, caregiver: null };
-    fc.assert(fc.property(context, fc.constantFrom('cf_test_00000001', ' CF_TEST_00000001 ', 'CF_TEST_00000005'), (value, sourceTaxCode) => {
+    const identity = { firstName: 'Xdemo', lastName: 'Zcase', taxCode: demoIdentifier(1), birthDate: null, address: null, phone: null, caregiver: null };
+    fc.assert(fc.property(context, fc.constantFrom(demoIdentifier(1).toLowerCase(), expandDemoIdentifiers(' CF_TEST_00000001 '), demoIdentifier(5)), (value, sourceTaxCode) => {
         const parsed = parseAgentPatientContextRequest({ context: value, identity, sourceTaxCode });
-        assert.equal(parsed?.sourceTaxCode ?? null, sourceTaxCode.endsWith('W') ? null : 'CF_TEST_00000001');
+        assert.equal(parsed?.sourceTaxCode ?? null, sourceTaxCode === demoIdentifier(5) ? null : demoIdentifier(1));
     }), { seed: SEED, numRuns: NUM_RUNS });
 });
 

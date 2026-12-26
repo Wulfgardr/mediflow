@@ -51,7 +51,7 @@ try {
     const patient = db.prepare('INSERT INTO patients(id,first_name,last_name,tax_code,birth_date,notes,ambulatory_id,deleted_at,version) VALUES (?,?,?,?,?,?,?,?,?)');
     patient.run('v090-patient', 'Persona', 'Sintetica', 'V090-SYNTHETIC', 631152000, note, 'v090-amb', null, 7);
     patient.run('v090-deleted', 'Persona', 'Eliminata', '', null, note, 'v090-amb', 1783000000, 4);
-    patient.run('v090-stp', 'Persona', 'Temporanea', 'STP_TEST_0000173', null, note, 'v090-amb', null, 1);
+    patient.run('v090-stp', 'Persona', 'Temporanea', 'STP' + '0'.repeat(12) + '1', null, note, 'v090-amb', null, 1);
     db.exec("INSERT INTO patients_to_ambulatories(patient_id,ambulatory_id) VALUES ('v090-patient','v090-amb')");
     db.prepare("INSERT INTO attachments(id,patient_id,name,type,size,path,data,document_source_ref,document_revision,document_freshness_epoch) VALUES ('v090-attachment','v090-patient','sintetico.pdf','application/pdf',?,'',?,?,1,1)")
         .run(Buffer.from(attachmentText, 'base64').length, attachment, 'a'.repeat(64));

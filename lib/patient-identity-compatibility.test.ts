@@ -1,3 +1,4 @@
+import { demoIdentifier } from './fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createPatientSchema, patientSchema } from './schemas';
@@ -9,7 +10,7 @@ import { parsePatientCsv, PATIENT_CSV_HEADERS, PATIENT_CSV_IDENTITY_HEADERS, mar
 test('creazione legacy conserva valori opachi e inferisce solo STP ENI con 13 cifre', () => {
     for (const [taxCode, identifierType] of [
         ['SYNTHETIC0000001', 'cf'], ['TEST-legacy', 'cf'], [' lower case ', 'cf'],
-        ['stp_test_0000169', 'stp'], ['ENI_TEST_0000170', 'eni'], ['STP123', 'cf'],
+        [demoIdentifier(169).toLowerCase(), 'stp'], [demoIdentifier(170), 'eni'], ['STP123', 'cf'],
         ['', 'cf'], [' ', 'cf'],
     ]) {
         const result = normalizePatientCreateInput({ firstName: 'Qax', lastName: 'Sintetica', taxCode }, { id: taxCode });
@@ -23,8 +24,8 @@ test('creazione legacy conserva valori opachi e inferisce solo STP ENI con 13 ci
 
 test('schema senza tipo conserva il controllo form legacy di main', () => {
     const person = { firstName: 'Qax', lastName: 'Sintetica' };
-    assert.equal(patientSchema.safeParse({ ...person, taxCode: 'CF_TEST_00000005' }).success, true);
-    assert.equal(patientSchema.safeParse({ ...person, identifierType: 'cf', taxCode: 'CF_TEST_00000005' }).success, false);
+    assert.equal(patientSchema.safeParse({ ...person, taxCode: demoIdentifier(5) }).success, true);
+    assert.equal(patientSchema.safeParse({ ...person, identifierType: 'cf', taxCode: demoIdentifier(5) }).success, false);
     assert.equal(patientSchema.safeParse({ ...person, taxCode: 'TEST-legacy' }).success, false);
     assert.equal(patientSchema.safeParse({ ...person, taxCode: 'x'.repeat(17) }).success, false);
 });
@@ -46,7 +47,7 @@ test('CSV legacy conserva il controllo precedente, i duplicati e non dichiara un
 
 test('form modifica note con CF storico invalido e blocca cambio di valore o tipo invalido', async () => {
     const session = new PatientEditSession({ id: 'synthetic-legacy-form', version: 1,
-        firstName: 'Qax', lastName: 'Sintetica', identifierType: 'cf', taxCode: 'CF_TEST_00000005', checkups: [] });
+        firstName: 'Qax', lastName: 'Sintetica', identifierType: 'cf', taxCode: demoIdentifier(5), checkups: [] });
     const saved = session.getDefaultValues();
     const schema = createPatientSchema(saved);
     const draft = { ...saved, notes: 'Nota sintetica aggiornata' };
@@ -62,7 +63,7 @@ test('form modifica note con CF storico invalido e blocca cambio di valore o tip
     const result = await session.submit(parsed, port, () => 'synthetic-child');
     assert.equal(result.status, 'complete');
     assert.deepEqual(writes, [{ id: 'synthetic-legacy-form', changes: { version: 1, notes: draft.notes } }]);
-    assert.equal(schema.safeParse({ ...draft, taxCode: 'CF_TEST_00000004' }).success, false);
+    assert.equal(schema.safeParse({ ...draft, taxCode: demoIdentifier(4) }).success, false);
     assert.equal(schema.safeParse({ ...draft, identifierType: 'stp' }).success, false);
-    assert.equal(schema.safeParse({ ...draft, taxCode: 'CF_TEST_00000001' }).success, true);
+    assert.equal(schema.safeParse({ ...draft, taxCode: demoIdentifier(1) }).success, true);
 });

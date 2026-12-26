@@ -589,7 +589,7 @@ final class HomeBasePatientsClientTests: XCTestCase {
                 "firstName": "Xdemo",
                 "lastName": "Zcase",
                 "birthDate": "1970-01-01T00:00:00Z",
-                "taxCode": "CF_TEST_00000094",
+                "taxCode": "\(demoIdentifier(94))",
                 "isAdi": false,
                 "isArchived": false,
                 "version": 7,
@@ -650,7 +650,7 @@ final class HomeBasePatientsClientTests: XCTestCase {
                 "firstName": "Xdemo",
                 "lastName": "Zcase",
                 "birthDate": null,
-                "taxCode": "CF_TEST_00000094",
+                "taxCode": "\(demoIdentifier(94))",
                 "isAdi": false,
                 "isArchived": false,
                 "version": 8,
@@ -685,10 +685,10 @@ final class HomeBasePatientsClientTests: XCTestCase {
             let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
             if requests == 1 {
                 XCTAssertEqual(url.absoluteString, "https://localhost:3443/api/v1/network/patients?include=diagnoses")
-                return (response, Data(#"[{"id":"patient-1","firstName":"Xone","lastName":"Zcase","birthDate":"1970-01-01T00:00:00.000Z","taxCode":"CF_TEST_00000076","isAdi":false,"isArchived":false,"version":2,"updatedAt":"2026-07-09T08:30:00Z","diagnoses":"ENC:iv:ciphertext"}]"#.utf8))
+                return (response, Data(#"[{"id":"patient-1","firstName":"Xone","lastName":"Zcase","birthDate":"1970-01-01T00:00:00.000Z","taxCode":"\#(demoIdentifier(76))","isAdi":false,"isArchived":false,"version":2,"updatedAt":"2026-07-09T08:30:00Z","diagnoses":"ENC:iv:ciphertext"}]"#.utf8))
             }
             XCTAssertEqual(url.absoluteString, "https://localhost:3443/api/v1/network/patients")
-            return (response, Data(#"[{"id":"patient-1","firstName":"Xone","lastName":"Zcase","birthDate":"1970-01-01T00:00:00.000Z","taxCode":"CF_TEST_00000076","isAdi":false,"isArchived":false,"version":2,"updatedAt":"2026-07-09T08:30:00Z"}]"#.utf8))
+            return (response, Data(#"[{"id":"patient-1","firstName":"Xone","lastName":"Zcase","birthDate":"1970-01-01T00:00:00.000Z","taxCode":"\#(demoIdentifier(76))","isAdi":false,"isArchived":false,"version":2,"updatedAt":"2026-07-09T08:30:00Z"}]"#.utf8))
         }
 
         let withDiagnoses = try await client.fetchPatients(
@@ -2243,7 +2243,7 @@ final class HomeBasePatientsClientTests: XCTestCase {
             let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
             XCTAssertEqual(payload["firstName"] as? String, "Xdata")
             XCTAssertEqual(payload["lastName"] as? String, "Zsample")
-            XCTAssertEqual(payload["taxCode"] as? String, "CF_TEST_00000059")
+            XCTAssertEqual(payload["taxCode"] as? String, demoIdentifier(59))
             XCTAssertEqual(payload["birthDate"] as? String, "1985-08-01T00:00:00Z")
             XCTAssertEqual(payload["address"] as? String, "ENC:addr:sealed")
             XCTAssertEqual(payload["phone"] as? String, "ENC:phone:sealed")
@@ -2272,7 +2272,7 @@ final class HomeBasePatientsClientTests: XCTestCase {
             payload: HomeBasePatientCreatePayload(
                 firstName: "Xdata",
                 lastName: "Zsample",
-                taxCode: "CF_TEST_00000059",
+                taxCode: demoIdentifier(59),
                 birthDate: Date(timeIntervalSince1970: 491_702_400),
                 address: "ENC:addr:sealed",
                 phone: "ENC:phone:sealed",

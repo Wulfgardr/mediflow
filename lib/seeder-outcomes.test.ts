@@ -1,3 +1,4 @@
+import { demoIdentifier } from './fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import fs from 'node:fs';
@@ -44,7 +45,7 @@ test('la pulizia elimina ciò che il generatore crea e conserva ogni identificat
     await fixture(t);
     t.mock.method(Math, 'random', () => 0);
     const generated: { id: string; taxCode: string; version: number }[] = [], deleted: string[] = [];
-    const kept = ['TEST123456', 'CF_TEST_00000062', 'TEST-12345', 'TEST-12345-0A1B', 'TEST-12345-0A1B2C', 'TEST-1234A-0A1B2', 'TEST-12345-0a1b2',
+    const kept = ['TEST123456', demoIdentifier(62), 'TEST-12345', 'TEST-12345-0A1B', 'TEST-12345-0A1B2C', 'TEST-1234A-0A1B2', 'TEST-12345-0a1b2',
         'XTEST-12345-0A1B2', 'TEST-12345-0A1BG', 'TEST-12345-0A1B2\n', undefined].map((taxCode, index) => ({ id: `kept-${index}`, taxCode, version: 1 }));
     t.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
         if (init?.method === 'POST') {

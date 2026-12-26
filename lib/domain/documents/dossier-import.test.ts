@@ -1,3 +1,4 @@
+import { demoIdentifier, expandDemoIdentifiers } from '../../fixtures/demo-identifiers.mjs';
 import test from 'node:test';
 import { dossierStepId, type DossierStepMap } from './dossier-step-map';
 import assert from 'node:assert/strict';
@@ -14,8 +15,8 @@ import { isValidItalianTaxCodeChecksum } from './document-identity-resolution';
 import { loincLabTableCode, readLoincLabTable } from '../../../scripts/loinc-lab-table';
 
 // Codici fiscali sintetici con carattere di controllo valido, calcolati per questo test.
-const CF_A = 'CF_TEST_00000007';
-const CF_B = 'CF_TEST_00000011';
+const CF_A = demoIdentifier(7);
+const CF_B = demoIdentifier(11);
 const enc = new TextEncoder();
 const empty = new Set<string>();
 
@@ -303,11 +304,11 @@ test('medications from an explicit therapy section: dose only if written, histor
 });
 
 test('service request with items, NRE, priority and question; prosthetics with explicit ISO code and status', () => {
-    const text = 'Ricetta sintetica NRE: NRE_TEST_000008 Priorità: B\nQuesito diagnostico: dispnea da sforzo\nPrestazioni richieste:\n1) Ecocardiogramma\n2) Visita cardiologica\n\nAusili prescritti: deambulatore ISO 12.06.06; materasso antidecubito';
+    const text = expandDemoIdentifiers('Ricetta sintetica NRE: NRE_TEST_000008 Priorità: B\nQuesito diagnostico: dispnea da sforzo\nPrestazioni richieste:\n1) Ecocardiogramma\n2) Visita cardiologica\n\nAusili prescritti: deambulatore ISO 12.06.06; materasso antidecubito');
     const facts = candidates(text);
     const service = facts.find((fact) => fact.kind === 'service_prescription')!;
     assert.deepEqual([service.values.serviceName, service.values.items, service.values.requestReference, service.values.priority, service.values.clinicalQuestion, service.values.prescribedAt],
-        ['Ecocardiogramma', 'Ecocardiogramma\nVisita cardiologica', 'NRE_TEST_000008', 'B', 'dispnea da sforzo', '2025-03-01']);
+        ['Ecocardiogramma', 'Ecocardiogramma\nVisita cardiologica', expandDemoIdentifiers('NRE_TEST_000008'), 'B', 'dispnea da sforzo', '2025-03-01']);
     assert.ok(dossierFactBlockers(service).some((item) => item.includes('category')), 'category is not invented');
     const aids = facts.filter((fact) => fact.kind === 'prosthetic');
     assert.deepEqual(aids.map((fact) => [fact.values.description, fact.values.isoCode, fact.values.status]),
@@ -703,7 +704,7 @@ test('clinical abbreviations do not detach an ICD diagnosis from its family subj
 test('patient names are read only from a labelled line, as capitalised words', async () => {
     const { collectDossierPatientNames, evaluateDossierGroupIdentity } = await import('./dossier-import');
     assert.deepEqual(collectDossierPatientNames([
-        'Paziente: **Xdemo Zcase**, codice fiscale CF_TEST_00000007',
+        expandDemoIdentifiers('Paziente: **Xdemo Zcase**, codice fiscale CF_TEST_00000007'),
         'Cognome e nome: ZCASE XDEMO nato il 01/01/1980',
         'Assistita: Xalphà D’Ztest',
         'Paziente: vigile, collaborante, orientato',
@@ -775,8 +776,8 @@ test('WUL-924: promemoria con CF paziente e prescrittore senza CF medico spiega 
 
 test('WUL-925: three synthetic RefertoSpecialistico reports with specialist CF in header, footer, and signature match the patient', async () => {
     const { isValidItalianTaxCodeChecksum } = await import('./document-identity-resolution');
-    const CF_SPEC = 'CF_TEST_00000018';
-    const CF_SPEC_2 = 'CF_TEST_00000036';
+    const CF_SPEC = demoIdentifier(18);
+    const CF_SPEC_2 = demoIdentifier(36);
     assert.equal(isValidItalianTaxCodeChecksum(CF_SPEC), true);
     assert.equal(isValidItalianTaxCodeChecksum(CF_SPEC_2), true);
 
@@ -832,7 +833,7 @@ test('WUL-925: three synthetic RefertoSpecialistico reports with specialist CF i
 });
 
 test('WUL-925: all specialist labels and layouts exclude only explicit professional occurrences', () => {
-    const CF_SPEC = 'CF_TEST_00000018';
+    const CF_SPEC = demoIdentifier(18);
     const patients = [{ id: 'pa', taxCode: CF_A }, { id: 'pb', taxCode: CF_B }];
     const positiveFragments = [
         `Firmato da: Dott. Xset Zsample - CF: ${CF_SPEC}`,
@@ -914,8 +915,8 @@ test('WUL-925: explicit patient CF stays patient even next to physician words an
 });
 
 test('WUL-925: uncertain CF role isolates the single document instead of marking the coherent group mixed', () => {
-    const CF_SPEC = 'CF_TEST_00000018';
-    const CF_UNCERTAIN = 'CF_TEST_00000036';
+    const CF_SPEC = demoIdentifier(18);
+    const CF_UNCERTAIN = demoIdentifier(36);
     const patients = [{ id: 'pa', taxCode: CF_A }, { id: 'pb', taxCode: CF_B }];
     const coherentA = {
         key: 's1',
@@ -1032,7 +1033,7 @@ test('WUL-926: paper prescription physician_stamp and white electronic prescript
 
 test('promemoria SSN: assistito tra asterischi dopo PROV e medico con etichetta esplicita', () => {
     const patients = [{ id: 'pa', taxCode: CF_A }, { id: 'pb', taxCode: CF_B }];
-    const third = 'CF_TEST_00000045';
+    const third = demoIdentifier(45);
     const promemoria = ({ heading = 'SERVIZIO SANITARIO NAZIONALE', doctorLabel = 'CODICE FISCALE DEL MEDICO: ', extra = '' } = {}) => [
         heading, '', '       REGIONE DI PROVA', '     *00XXXXXXXX*      *0300A*      *0000000000*', '',
         "COGNOME E NOME/ INIZIALI DELL'ASSISTITO: PAZIENTE SINTETICO", '', '',

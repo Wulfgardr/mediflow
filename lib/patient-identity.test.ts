@@ -1,3 +1,4 @@
+import { demoIdentifier, expandDemoIdentifiers } from './fixtures/demo-identifiers.mjs';
 import { randomSyntheticTaxCode, syntheticTaxCode } from './patient-identity.test-support.ts';
 import { formatPatientNamePart, isPatientNamesake, nameMatchesTaxCode, patientDisplayName, inferIdentifierType, isValidItalianTaxCode } from './patient-identity';
 import assert from 'node:assert/strict';
@@ -8,7 +9,7 @@ import { toFhirPatient } from './fhir/patient-adapter';
 
 const person = { firstName: 'Qax', lastName: 'Sintetica' };
 test('omonimi: spazi, apostrofi, accenti, secondi nomi e cognomi e stessa sigla chiedono la scelta del medico', () => {
-    const code = 'CF_TEST_00000040';
+    const code = demoIdentifier(40);
     for (const [entered, stored] of [
         [['Xdemo', 'Zcase'], ['Xdemo Xunit', 'Zcase']], [['Xdemo Xunit', 'Zcase'], ['Xdemo', 'Zcase']],
         [['Xalphà', 'De Xset'], ['XALPHA', 'DEXSET']], [['Xalphà', 'DeXset'], ['Xalpha’', 'De Xset']],
@@ -20,12 +21,12 @@ test('omonimi: spazi, apostrofi, accenti, secondi nomi e cognomi e stessa sigla 
     for (const stored of [['Xdemo', 'Casoqay'], ['Xdata', 'Zcase'], ['', '']] as const) {
         assert.equal(isPatientNamesake({ firstName: 'Xdemo', lastName: 'Zcase', taxCode: code }, { firstName: stored[0], lastName: stored[1] }), false, stored.join(' '));
     }
-    assert.equal(isPatientNamesake({ firstName: '', lastName: '', taxCode: 'CF_TEST_00000007' }, { firstName: 'Xdema', lastName: 'Zcase' }), true);
+    assert.equal(isPatientNamesake({ firstName: '', lastName: '', taxCode: demoIdentifier(7) }, { firstName: 'Xdema', lastName: 'Zcase' }), true);
     assert.equal(isPatientNamesake({ firstName: '', lastName: 'Zcase', taxCode: code }, { firstName: 'Xdemo', lastName: 'Zcase' }), false);
     assert.equal(isPatientNamesake({ firstName: 'a '.repeat(60), lastName: 'aa '.repeat(40), taxCode: code }, { firstName: 'a'.repeat(119), lastName: 'b' }), false);
 });
 test('un nome contenuto in un altro, con lo stesso cognome, chiede la scelta del medico nei due versi', () => {
-    const code = 'CF_TEST_00000040';
+    const code = demoIdentifier(40);
     const review = (entered: readonly [string, string], stored: readonly [string, string]) =>
         isPatientNamesake({ firstName: entered[0], lastName: entered[1], taxCode: code }, { firstName: stored[0], lastName: stored[1] });
     const both = (one: readonly [string, string], other: readonly [string, string], expected: boolean) => {
@@ -39,10 +40,10 @@ test('un nome contenuto in un altro, con lo stesso cognome, chiede la scelta del
     for (const family of ['Casoqay', 'Zsample', 'Zcaso']) both(['Xonexdema', 'Zcase'], ['Xone', family], false);
 });
 test('nome e codice fiscale si confrontano sulle prime sei lettere', () => {
-    assert.equal(nameMatchesTaxCode({ firstName: 'Xalphà', lastName: 'De Xset' }, ' cf_test_00000057 '), true);
-    assert.equal(nameMatchesTaxCode({ firstName: 'Xone Xdema', lastName: 'D’Ztest' }, 'CF_TEST_00000050'), true);
-    assert.equal(nameMatchesTaxCode({ firstName: 'Xdemo Xunit', lastName: 'Zcase' }, 'CF_TEST_00000007'), false);
-    assert.equal(nameMatchesTaxCode({ firstName: '', lastName: '' }, 'CF_TEST_00000007'), false);
+    assert.equal(nameMatchesTaxCode({ firstName: 'Xalphà', lastName: 'De Xset' }, expandDemoIdentifiers(' cf_test_00000057 ')), true);
+    assert.equal(nameMatchesTaxCode({ firstName: 'Xone Xdema', lastName: 'D’Ztest' }, demoIdentifier(50)), true);
+    assert.equal(nameMatchesTaxCode({ firstName: 'Xdemo Xunit', lastName: 'Zcase' }, demoIdentifier(7)), false);
+    assert.equal(nameMatchesTaxCode({ firstName: '', lastName: '' }, demoIdentifier(7)), false);
 });
 test('a: registra none con solo anno stimato', () => {
     const input = { ...person, identifierType: 'none', taxCode: '', birthDatePrecision: 'estimated', birthYear: 1982 };
@@ -56,8 +57,8 @@ test('a: registra none con solo anno stimato', () => {
     assert.equal(patientSchema.safeParse({ ...input, birthYear: undefined }).success, false);
 });
 test('c: rifiuta controllo CF errato e accetta omocodia valida', () => {
-    assert.equal(patientSchema.safeParse({ ...person, identifierType: 'cf', taxCode: 'CF_TEST_00000005' }).success, false);
-    assert.equal(patientSchema.safeParse({ ...person, identifierType: 'cf', taxCode: 'CF_TEST_00000003' }).success, true);
+    assert.equal(patientSchema.safeParse({ ...person, identifierType: 'cf', taxCode: demoIdentifier(5) }).success, false);
+    assert.equal(patientSchema.safeParse({ ...person, identifierType: 'cf', taxCode: demoIdentifier(3) }).success, true);
 });
 test('f: FHIR distingue sistemi e non inventa identifier per none', () => {
     const systems = { cf: 'urn:oid:2.16.840.1.113883.2.9.4.3.2', stp: 'urn:mediflow:identifier:stp', eni: 'urn:mediflow:identifier:eni', passport: 'urn:mediflow:identifier:foreign-document', other: 'urn:mediflow:identifier:other' };
@@ -70,15 +71,17 @@ test('f: FHIR distingue sistemi e non inventa identifier per none', () => {
 });
 
 test('inferisce STP ed ENI solo con esattamente 13 cifre', () => {
-    for (const value of ['CF_TEST_00000034', 'CF_TEST_00000037', 'STP123', 'ENI_TEST_00000174']) assert.equal(inferIdentifierType(value), 'cf');
-    assert.equal(inferIdentifierType(' stp_test_0000169 '), 'stp');
-    assert.equal(inferIdentifierType('eni_test_0000170'), 'eni');
+    for (const value of [demoIdentifier(34), demoIdentifier(37), 'STP123', demoIdentifier(174)]) assert.equal(inferIdentifierType(value), 'cf');
+    assert.equal(inferIdentifierType(expandDemoIdentifiers(' stp_test_0000169 ')), 'stp');
+    assert.equal(inferIdentifierType(demoIdentifier(170).toLowerCase()), 'eni');
     assert.equal(inferIdentifierType(' '), 'none');
 });
 
 test('genera 10.000 CF casuali e 10.000 CF da seme validi senza eccezioni', () => {
     for (let i = 0; i < 10_000; i++) {
-        assert.equal(isValidItalianTaxCode(randomSyntheticTaxCode()), true);
+        const generated = randomSyntheticTaxCode();
+        assert.equal(isValidItalianTaxCode(generated), true);
+        assert.match(generated.slice(11, 15), /^X[0-9]{3}$/u);
         assert.equal(isValidItalianTaxCode(syntheticTaxCode(i)), true);
     }
 });
@@ -98,7 +101,7 @@ test('una scheda nuova parte dal codice fiscale; un record esistente senza codic
     const { patientFormDefaults } = await import('./patient-edit-session.ts');
     assert.equal(patientFormDefaults({}).identifierType, 'cf');
     assert.equal(patientFormDefaults({ id: 'p1', taxCode: '' }).identifierType, 'none');
-    assert.equal(patientFormDefaults({ id: 'p1', taxCode: 'STP_TEST_0000169' }).identifierType, 'stp');
+    assert.equal(patientFormDefaults({ id: 'p1', taxCode: demoIdentifier(169) }).identifierType, 'stp');
     assert.equal(patientFormDefaults({ id: 'p1', taxCode: 'X', identifierType: 'other' }).identifierType, 'other');
 });
 

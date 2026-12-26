@@ -1,3 +1,4 @@
+import { demoIdentifier } from './fixtures/demo-identifiers.mjs';
 import { eq } from 'drizzle-orm';
 import Database from 'better-sqlite3';
 import { LOCKED_DATA_PLACEHOLDER, LEGACY_LOCKED_DATA_PLACEHOLDER } from './locked-field-guard';
@@ -395,7 +396,7 @@ test('a note-only visit and the named new chart commit together within the revie
     const other = 'synthetic-other-clinic';
     database.prepare('INSERT INTO ambulatories (id, name) VALUES (?, ?)').run(ambulatoryId, 'Ambulatorio sintetico');
     database.prepare('INSERT INTO ambulatories (id, name) VALUES (?, ?)').run(other, 'Altro ambulatorio sintetico');
-    const newPatient = { ambulatoryId, taxCode: 'CF_TEST_00000007', firstName: 'XALPHÀ', lastName: 'DeXset', birthDate: '1980-01-01' };
+    const newPatient = { ambulatoryId, taxCode: demoIdentifier(7), firstName: 'XALPHÀ', lastName: 'DeXset', birthDate: '1980-01-01' };
     const plan = { ...f.whole(), patientId: f.id, expectedVersion: 1, newPatient };
     const before = snapshot();
     for (const [input, scope] of [[plan, other], [{ ...plan, patientId: fixture.patientId }, ambulatoryId],
@@ -425,7 +426,7 @@ test('a note-only visit and the named new chart commit together within the revie
     const beforeDuplicate = snapshot();
     assert.throws(() => applyAgentVisit(request, fixture.session, duplicatePlan, ambulatoryId), /AGENT_APPLICATION_DENIED/);
     assert.deepEqual(snapshot(), beforeDuplicate);
-    const namesakePlan = { ...duplicatePlan, newPatient: { ...newPatient, taxCode: 'CF_TEST_00000011', birthDate: null } };
+    const namesakePlan = { ...duplicatePlan, newPatient: { ...newPatient, taxCode: demoIdentifier(11), birthDate: null } };
     assert.throws(() => applyAgentVisit(request, fixture.session, namesakePlan, ambulatoryId), { refusal: { code: 'PATIENT_NAMESAKE_REVIEW_REQUIRED',
         error: 'C’è già una scheda con un nome simile. Controllala prima di crearne una nuova.', namesakes: [namesake(f.id)] } });
     assert.deepEqual(snapshot(), beforeDuplicate);
@@ -440,7 +441,7 @@ test('senza codice la nuova scheda pretende la nascita, esatta o stimata, e un c
         const f = await visit('local', false, 'note'), plan = (newPatient: object) => ({ ...f.whole(), patientId: f.id, expectedVersion: 1, newPatient: { ...base, ...fields, ...newPatient } });
         const before = snapshot();
         for (const wrong of [{ birthDate: null, birthYear: undefined }, { birthDate: '1950-03-03', birthYear: 1950 }, { birthDate: '1950-02-31', birthYear: undefined }, { birthDate: '2999-01-01', birthYear: undefined },
-            { birthDate: null, birthYear: 0 }, { birthDate: null, birthYear: 1500 }, { birthDate: null, birthYear: 2999 }, { taxCode: 'ZCSXDM' }, { taxCode: 'CF_TEST_00000006' }, { lastName: ' ' }])
+            { birthDate: null, birthYear: 0 }, { birthDate: null, birthYear: 1500 }, { birthDate: null, birthYear: 2999 }, { taxCode: 'ZCSXDM' }, { taxCode: demoIdentifier(6) }, { lastName: ' ' }])
             assert.throws(() => applyAgentVisit(request, fixture.session, plan(wrong), ambulatoryId), /AGENT_APPLICATION_DENIED/u, JSON.stringify(wrong));
         assert.throws(() => applyAgentVisit(request, fixture.session, { ...plan({}), patientId: randomUUID() }, ambulatoryId), /AGENT_APPLICATION_DENIED/u);
         assert.deepEqual(snapshot(), before);
@@ -450,7 +451,7 @@ test('senza codice la nuova scheda pretende la nascita, esatta o stimata, e un c
         assert.deepEqual([chart.taxCode, chart.identifierType, chart.birthDate && chart.birthDate.getTime() / 1000, chart.birthDatePrecision, chart.birthYear], ['', 'none', ...stored]);
         assert.deepEqual(added(snapshot(), before), [1, 0, 0, 0, 0, 0]);
     }
-    const coded = { ambulatoryId, firstName: 'Qax', lastName: 'Sintetica', taxCode: 'CF_TEST_00000007', birthDate: null };
+    const coded = { ambulatoryId, firstName: 'Qax', lastName: 'Sintetica', taxCode: demoIdentifier(7), birthDate: null };
     assert.equal(JSON.stringify(newAgentPatientSchema.parse(coded)), JSON.stringify(coded));
 });
 
@@ -473,11 +474,11 @@ test('ogni omonimo dell’ambulatorio ferma la nuova scheda con zero scritture f
     chart('Xdemo', 'Zcase', { deleted: 1 });
     chart('Xdata', 'Zsample');
     const f = await visit('local', false, 'note');
-    const newPatient = { ambulatoryId: here, taxCode: 'CF_TEST_00000007', firstName: 'Xdemo', lastName: 'Zcase', birthDate: null };
+    const newPatient = { ambulatoryId: here, taxCode: demoIdentifier(7), firstName: 'Xdemo', lastName: 'Zcase', birthDate: null };
     const plan = { ...f.whole(), patientId: f.id, expectedVersion: 1, newPatient };
     const declared: string[] = [];
     for (const [firstName, lastName, options] of [['Xdemo Xunit', 'Zcase', { birthYear: 1950 }], ['Xdema', 'Zcase', { archived: 1 }],
-        ['Xdemo', 'Zcase Zsample', { taxCode: 'CF_TEST_00000011', type: 'cf' }], ['Giamxdemo', 'Zcase', {}]] as const) {
+        ['Xdemo', 'Zcase Zsample', { taxCode: demoIdentifier(11), type: 'cf' }], ['Giamxdemo', 'Zcase', {}]] as const) {
         const id = chart(firstName, lastName, options);
         const before = snapshot();
         assert.throws(() => applyAgentVisit(request, fixture.session, { ...plan, newPatient: { ...newPatient, namesakes: declared } }, here),
@@ -508,7 +509,7 @@ test('a new chart commits the retained and discarded decisions together, or roll
     const f = await visit();
     const ambulatoryId = 'synthetic-visit-decisions-clinic';
     database.prepare('INSERT INTO ambulatories (id, name) VALUES (?, ?)').run(ambulatoryId, 'Ambulatorio sintetico');
-    const newPatient = { ambulatoryId, taxCode: 'CF_TEST_00000108', firstName: 'Qax', lastName: 'Sintetica', birthDate: null };
+    const newPatient = { ambulatoryId, taxCode: demoIdentifier(108), firstName: 'Qax', lastName: 'Sintetica', birthDate: null };
     const whole = f.whole();
     const items = whole.items.filter(item => item.kind === 'note' || item.kind === 'therapy');
     const omitted = whole.items.filter(item => item.kind !== 'note' && item.kind !== 'therapy');
@@ -688,7 +689,7 @@ test('scheda nuova in due gruppi e sospensione sulla riga con la versione letta'
     const f = await visit('local', false, 'all', Date.now(), undefined, 'Farmaco ripetuto'), plan = f.whole();
     const ambulatoryId = 'synthetic-two-groups';
     database.prepare('INSERT INTO ambulatories (id, name) VALUES (?, ?)').run(ambulatoryId, 'Sintetico');
-    const newPatient = { ambulatoryId, taxCode: 'CF_TEST_00000124', firstName: 'Qax', lastName: 'Sintetica', birthDate: null };
+    const newPatient = { ambulatoryId, taxCode: demoIdentifier(124), firstName: 'Qax', lastName: 'Sintetica', birthDate: null };
     const therapy = plan.items.find(row => row.kind === 'therapy')!;
     const first = { ...plan, patientId: f.id, expectedVersion: 1, newPatient, applicationId: randomUUID(), items: [plan.items[0]],
         deferredItemIds: plan.items.slice(1).map(item => item.id) };

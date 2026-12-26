@@ -1,3 +1,4 @@
+import { demoIdentifier } from '../lib/fixtures/demo-identifiers.mjs';
 import { expect, test } from './fixtures/isolated-runtime';
 import { bootstrapUnlockedSession, openPatientSection, openUnlockedDocument, unlockIfNeeded, openConnectedAssistants, startEntry } from './utils';
 import { documentRequests } from './fixtures/trusted-web-request';
@@ -50,7 +51,7 @@ pinAccount('renewing tab B preserves tab A authority and transfers the key witho
         await expect(page.getByRole('navigation', { name: 'Navigazione principale', exact: true })).toBeVisible();
         const patientId = await page.evaluate(async () => {
             const response = await fetch('/api/patients', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ firstName: 'Persona', lastName: 'SinteticaSchede', taxCode: 'CF_TEST_00000007', birthDate: '1980-01-01T00:00:00.000Z', address: '', phone: '', diagnoses: [] }) });
+                body: JSON.stringify({ firstName: 'Persona', lastName: 'SinteticaSchede', taxCode: demoIdentifier(7), birthDate: '1980-01-01T00:00:00.000Z', address: '', phone: '', diagnoses: [] }) });
             if (!response.ok) throw new Error('SYNTHETIC_PATIENT_FAILED');
             return (await response.json()).id as string;
         });
@@ -90,7 +91,7 @@ for (const donor of ['fresh', 'restored', 'legacy'] as const) pinAccount('a rene
     await bootstrapUnlockedSession(page, agentVisitPin);
     const patientId = await page.evaluate(async () => {
         const response = await fetch('/api/patients', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ firstName: 'Persona', lastName: 'Sintetica PIN', taxCode: 'CF_TEST_00000007', birthDate: '1980-01-01T00:00:00.000Z', address: '', phone: '', diagnoses: [] }) });
+            body: JSON.stringify({ firstName: 'Persona', lastName: 'Sintetica PIN', taxCode: demoIdentifier(7), birthDate: '1980-01-01T00:00:00.000Z', address: '', phone: '', diagnoses: [] }) });
         if (!response.ok) throw new Error('SYNTHETIC_PATIENT_FAILED');
         return (await response.json()).id as string;
     });

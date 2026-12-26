@@ -1,3 +1,4 @@
+import { demoIdentifier } from '../../lib/fixtures/demo-identifiers.mjs';
 import { execFileSync } from 'node:child_process';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -22,7 +23,7 @@ export function createPrivateKit(kit: string) {
 export function seedExpiredContext(kit: string) {
     const directory = path.join(kit, 'contesto-pazienti');
     const secret = randomBytes(32);
-    const cfHash = createHmac('sha256', secret).update('CF_TEST_00000007').digest('hex');
+    const cfHash = createHmac('sha256', secret).update(demoIdentifier(7)).digest('hex');
     const file = path.join(directory, cfHash + '.json');
     writeFileSync(path.join(kit, 'riferimento-pazienti.json'), JSON.stringify({
         segreto: secret.toString('hex'), contextSchema: AGENT_PATIENT_CONTEXT_SCHEMA,

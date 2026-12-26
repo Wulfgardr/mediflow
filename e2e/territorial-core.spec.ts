@@ -1,3 +1,4 @@
+import { demoIdentifier } from '../lib/fixtures/demo-identifiers.mjs';
 import { test, expect } from './fixtures/isolated-runtime';
 import { unlockIfNeeded, bootstrapUnlockedSession, openPatientSection } from './utils';
 import { documentRequests } from './fixtures/trusted-web-request';
@@ -26,7 +27,7 @@ test('J-2: con il solo nucleo SISS, portali e PRREG spariscono dalla scheda e i 
   await page.route('**/api/siss/session-status', route => route.fulfill({ json: SYNTHETIC_SISS_SESSION }));
   await bootstrapUnlockedSession(page, '314159');
   await switchPreset(page, 'core+it+lom');
-  const patientId = await createPatient(page, 'Lombardia', 'CF_TEST_00000127');
+  const patientId = await createPatient(page, 'Lombardia', demoIdentifier(127));
   const navigation = page.getByRole('navigation', { name: 'Sezioni della vista', exact: true });
   const pane = page.locator('#siss');
   const scheda = async () => {
@@ -115,7 +116,7 @@ test('J-4: con il solo nucleo la protesica chiede un prontuario con fonte dichia
   mkdirSync(evidence, { recursive: true });
   await bootstrapUnlockedSession(page, '314159');
   await switchPreset(page, 'core');
-  const patientId = await createPatient(page, 'Protesica', 'CF_TEST_00000134');
+  const patientId = await createPatient(page, 'Protesica', demoIdentifier(134));
   const name = 'Deambulatore sintetico J4';
   const db = new Database(join(isolatedRuntime.dataDirectory, 'medical.db'), { fileMustExist: true });
   try {

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { expandDemoCorpus, maskDemoCorpus } from '../lib/fixtures/demo-identifiers.mjs';
 /** C-B, offline synthetic measurement. Never grants readiness or sends data. */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -94,7 +95,7 @@ export async function measureCb(options: { pythonExecutable?: string; modelDirec
     const started = performance.now();
     const corpusPath = options.corpusPath ?? CORPUS;
     const corpusBytes = fs.readFileSync(corpusPath);
-    const corpus = validateCorpus(JSON.parse(corpusBytes.toString('utf8')));
+    const corpus = validateCorpus(JSON.parse(expandDemoCorpus(corpusBytes.toString('utf8'))));
     const workerPath = path.join(ROOT, 'scripts/gliner-redaction-worker.py');
     if (hash(fs.readFileSync(workerPath)) !== REDACTION_WORKER_SHA256) throw new Error('worker_pin_mismatch');
     const configuration = options.negativeControl ? null : {
@@ -173,11 +174,11 @@ async function main() {
     if (!out) throw new Error('usage: --python ABS_PYTHON --model ABS_MODEL --out JSON | --negative-control --out JSON');
     const report = await measureCb({ pythonExecutable: value('--python'), modelDirectory: value('--model'), corpusPath: value('--corpus'),
         negativeControl: args.includes('--negative-control'), onCase: id => console.error(`C-B ${id}`) });
-    fs.writeFileSync(out, JSON.stringify(report, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+    fs.writeFileSync(out, maskDemoCorpus(JSON.stringify(report, null, 2)) + '\n', { flag: 'wx', mode: 0o600 });
     console.log('famiglia\tattesi\tfermati\tsfuggiti\tscheda_fermati\tscheda_sfuggiti\tnon_provati');
     for (const [name, f] of Object.entries(report.families)) console.log([name, f.redactor.expected, f.redactor.stopped,
         f.redactor.escaped, f.clinical.stopped, f.clinical.escaped, f.unproven].join('\t'));
-    for (const miss of report.misses) console.log(JSON.stringify({ sfuggito: miss }));
+    for (const miss of report.misses) console.log(maskDemoCorpus(JSON.stringify({ sfuggito: miss })));
     console.log(JSON.stringify({ passed: report.passed, mode: report.mode, elapsedMs: report.elapsedMs,
         clinicalEscapes: report.clinicalEscapes, unproven: report.unproven, controlsPassed: report.controlsPassed, report: path.resolve(out) }));
     process.exitCode = report.passed ? 0 : report.unproven.length ? 2 : 1;

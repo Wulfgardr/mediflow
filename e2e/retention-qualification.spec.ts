@@ -1,3 +1,4 @@
+import { demoIdentifier } from '../lib/fixtures/demo-identifiers.mjs';
 import { test, expect } from './fixtures/isolated-runtime';
 import { unlockIfNeeded, bootstrapUnlockedSession, openDocumentActions, openPatientSection } from './utils';
 import { documentRequests } from './fixtures/trusted-web-request';
@@ -158,7 +159,7 @@ test('blocco su documento dal browser: il documento resta finché il blocco non 
     setting.run('territorial.packs.initialization', 'synthetic');
     const patientId = await page.evaluate(async () => {
       const response = await fetch('/api/patients', { method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ firstName: 'Documento', lastName: 'Bloccato', taxCode: 'CF_TEST_00000101',
+        body: JSON.stringify({ firstName: 'Documento', lastName: 'Bloccato', taxCode: demoIdentifier(101),
           birthDate: '1980-01-01T00:00:00.000Z', diagnoses: [] }) });
       if (!response.ok) throw new Error(`Synthetic patient: HTTP ${response.status}`);
       return (await response.json() as { id: string }).id;

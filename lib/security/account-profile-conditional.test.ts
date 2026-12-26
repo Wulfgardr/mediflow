@@ -1,3 +1,4 @@
+import { demoIdentifier, expandDemoIdentifiers } from '../fixtures/demo-identifiers.mjs';
 import { syntheticWebClientRequest as localRequest } from './loopback-ingress-test-fixture';
 /* ADR 0155. Real SQLite, real paired admission and a real Web setup session;
    only the HTTP cookie adapter is synthetic, as in the currentness suites. */
@@ -685,12 +686,12 @@ test('archive replacement is only reported to an admitted paired client', async 
 test('WUL-878 physician CF persists per account, participates in CAS and rejects invalid checksum', async () => {
     const before = await currentProfile();
     const payload = { expectedVersion: before.profileVersion, displayName: NATIVE_DISPLAY_NAME,
-        ambulatoryName: NATIVE_AMBULATORY_NAME, doctorTaxCode: ' cf_test_00000011 ' };
+        ambulatoryName: NATIVE_AMBULATORY_NAME, doctorTaxCode: expandDemoIdentifiers(' cf_test_00000011 ') };
     const auditsBefore = auditCount();
     const saved = await profileRoute.PUT(request(payload));
     assert.equal(saved.status, 200, await saved.clone().text());
     const profile = await saved.json();
-    assert.equal(profile.doctorTaxCode, 'CF_TEST_00000011');
+    assert.equal(profile.doctorTaxCode, demoIdentifier(11));
     assert.notEqual(profile.profileVersion, before.profileVersion);
     assert.equal(auditCount(), auditsBefore + 1);
     const reread = await (await profileRoute.GET(profileRequest())).json();
@@ -702,12 +703,12 @@ test('WUL-878 physician CF persists per account, participates in CAS and rejects
     const hidden = await settingRoute.GET(new Request('http://127.0.0.1/api/settings/key', { headers: { authorization: 'Bearer synthetic-profile-token' } }), { params: Promise.resolve({ key: settingKey }) });
     assert.equal(hidden.status, 404);
     const generic = load('../../app/api/settings/route.ts') as typeof import('../../app/api/settings/route');
-    const rejected = await generic.POST(new Request('http://127.0.0.1/api/settings', { method: 'POST', headers: { authorization: 'Bearer synthetic-profile-token', 'content-type': 'application/json' }, body: JSON.stringify({ key: settingKey, value: 'CF_TEST_00000007' }) }));
+    const rejected = await generic.POST(new Request('http://127.0.0.1/api/settings', { method: 'POST', headers: { authorization: 'Bearer synthetic-profile-token', 'content-type': 'application/json' }, body: JSON.stringify({ key: settingKey, value: demoIdentifier(7) }) }));
     assert.equal(rejected.status, 403);
     selectNativeCookies();
     const stale = await profileRoute.PUT(request({ ...payload, doctorTaxCode: '' }));
     assert.equal(stale.status, 409);
-    const invalid = await profileRoute.PUT(request({ ...payload, expectedVersion: profile.profileVersion, doctorTaxCode: 'CF_TEST_00000009' }));
+    const invalid = await profileRoute.PUT(request({ ...payload, expectedVersion: profile.profileVersion, doctorTaxCode: demoIdentifier(9) }));
     assert.equal(invalid.status, 400);
     assert.equal(auditCount(), auditsBefore + 1);
     selectWebCookies();

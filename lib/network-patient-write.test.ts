@@ -1,3 +1,4 @@
+import { demoIdentifier, expandDemoIdentifiers } from './fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -56,7 +57,7 @@ test('identità compatibile: writer paired precedente crea SYN senza campi nuovi
     assert.equal(row.identifierType, 'cf');
     const before = dbServer.select().from(patients).all();
     const rejected = await createNetworkScopedPatient(makeContext(), {
-        firstName: 'Uno', lastName: 'Sintetica', identifierType: 'cf', taxCode: 'CF_TEST_00000005',
+        firstName: 'Uno', lastName: 'Sintetica', identifierType: 'cf', taxCode: demoIdentifier(5),
     });
     assert.equal(rejected.status, 400);
     assert.match(String(Reflect.get(rejected.value, 'error')), /Controlla il codice fiscale/);
@@ -65,8 +66,8 @@ test('identità compatibile: writer paired precedente crea SYN senza campi nuovi
 
 test('identità compatibile: writer paired preserva CF storico invariato e rifiuta un cambio invalido', async () => {
     resetDatabase();
-    dbServer.$client.prepare("UPDATE patients SET tax_code='CF_TEST_00000005', identifier_type='cf' WHERE id=?").run(PATIENT_ID);
-    for (const identity of [{}, { identifierType: 'cf', taxCode: 'CF_TEST_00000005' }]) {
+    dbServer.$client.prepare(expandDemoIdentifiers("UPDATE patients SET tax_code='CF_TEST_00000005', identifier_type='cf' WHERE id=?")).run(PATIENT_ID);
+    for (const identity of [{}, { identifierType: 'cf', taxCode: demoIdentifier(5) }]) {
         const before = dbServer.select().from(patients).all()[0];
         const result = await updateNetworkScopedPatient(makeContext(), { version: before.version, notes: 'ENC:aXY=:c3ludGhldGlj', ...identity });
         assert.equal(result.status, 200, JSON.stringify(result.value));
@@ -76,7 +77,7 @@ test('identità compatibile: writer paired preserva CF storico invariato e rifiu
         assert.equal(after.version, before.version + 1);
     }
     const before = dbServer.select().from(patients).all()[0];
-    const rejected = await updateNetworkScopedPatient(makeContext(), { version: before.version, identifierType: 'cf', taxCode: 'CF_TEST_00000004' });
+    const rejected = await updateNetworkScopedPatient(makeContext(), { version: before.version, identifierType: 'cf', taxCode: demoIdentifier(4) });
     assert.equal(rejected.status, 400);
     assert.match(String(Reflect.get(rejected.value, 'error')), /Controlla il codice fiscale/);
     assert.deepEqual(dbServer.select().from(patients).all()[0], before);

@@ -1,3 +1,4 @@
+import { demoIdentifier, expandDemoIdentifiers } from '../lib/fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test, { after, before } from 'node:test';
@@ -12,7 +13,7 @@ const PRIVACY_CSS = [
     ...(GLOBALS_CSS.match(/\.lume-section-heading[^{]*\{[^}]+\}/gu) ?? []),
 ].join('\n');
 
-const fixture = `import React from 'react';import {createRoot} from 'react-dom/client';
+const fixture = expandDemoIdentifiers(`import React from 'react';import {createRoot} from 'react-dom/client';
 import {db} from './lib/db';
 import {ConfirmProvider} from './components/ui/confirm-dialog';
 import {ToastProvider} from './components/ui/toast-provider';
@@ -98,7 +99,7 @@ if(scena==='seduta'){const sealed=await db.sealLocalDraft({archive:'a',user:'u',
  {id:'2026-11-01/V01',fingerprint:'a'.repeat(64),source:'V01',day:'2026-11-01',at:1793523600,end:1793524200,text:'Paziente zqnome zqcognome visita controllo zqdettato',fragment:null,documents:[],type:'pending',decision:null},
  {id:'2026-11-01/V02',fingerprint:'b'.repeat(64),source:'V02',day:'2026-11-01',at:1793524800,end:1793525400,text:'Visita zqcollegata',fragment:null,documents:[{name:'zqreferto.pdf',at:1793525000,receipt:false,codes:[],assigned:true,nearby:true}],type:'pending',decision:{kind:'linked',patientId:id}},
 ]});localStorage.setItem(daySessionStorageKey({archive:'a',user:'u'}),sealed);}
-createRoot(document.getElementById('root')).render(<RuntimeTwinDesignProvider><PrivacyProvider><ToastProvider><ConfirmProvider><Scene/></ConfirmProvider></ToastProvider></PrivacyProvider></RuntimeTwinDesignProvider>);});`;
+createRoot(document.getElementById('root')).render(<RuntimeTwinDesignProvider><PrivacyProvider><ToastProvider><ConfirmProvider><Scene/></ConfirmProvider></ToastProvider></PrivacyProvider></RuntimeTwinDesignProvider>);});`);
 
 let browser: Browser;
 let script = '';
@@ -208,7 +209,7 @@ async function open(scene: Scene, privacy: boolean) {
 }
 
 const PATIENT = {
-    id: 'paziente-sintetico', firstName: 'zqnome', lastName: 'zqcognome', taxCode: 'CF_TEST_00000081',
+    id: 'paziente-sintetico', firstName: 'zqnome', lastName: 'zqcognome', taxCode: demoIdentifier(81),
     birthDate: '1975-01-01T00:00:00.000Z', phone: '3000000112', address: 'zqvia 9',
     version: 1, isArchived: false, createdAt: '2026-11-01T09:00:00.000Z', updatedAt: '2026-11-20T09:00:00.000Z',
 };

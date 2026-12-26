@@ -1,3 +1,4 @@
+import { demoIdentifier, expandDemoIdentifiers } from '../fixtures/demo-identifiers.mjs';
 void import.meta.url;
 import assert from 'node:assert/strict';
 import { test, mock } from 'node:test';
@@ -24,9 +25,9 @@ const { createRedactionSession } = await import('../ai-redaction-session');
 const summaryOf = (value: unknown) => (value as { summary: string }).summary;
 const configuration = { pythonExecutable: '/synthetic/python', workerPath: '/synthetic/worker', modelDirectory: '/synthetic/model' };
 const known = { names: ['Qax Sintetica'], birthDates: ['17/04/1972'] };
-const SENTINEL = 'Qax Sintetica, CF CF_TEST_00000001, nata il 17/04/1972, tel. 300 000 0003, qax.sintetica@example.invalid, indirizzo: Via Fittizia 3. '
+const SENTINEL = expandDemoIdentifiers('Qax Sintetica, CF CF_TEST_00000001, nata il 17/04/1972, tel. 300 000 0003, qax.sintetica@example.invalid, indirizzo: Via Fittizia 3. ')
     + 'Accompagnata dalla figlia Qay Zkey. Visita del 12/03/2026 presso Ospedale Demo con Qai Casom; ecografia prescritta il 02/03/2026. Qax Sintetica riferisce dolore.';
-const IDENTITIES = ['Qax Sintetica', 'CF_TEST_00000001', '17/04/1972', '300 000 0003', 'qax.sintetica@example.invalid', 'Via Fittizia 3', 'Qay Zkey', 'Qai Casom', 'Ospedale Demo', '12/03/2026', '02/03/2026'];
+const IDENTITIES = ['Qax Sintetica', demoIdentifier(1), '17/04/1972', '300 000 0003', 'qax.sintetica@example.invalid', 'Via Fittizia 3', 'Qay Zkey', 'Qai Casom', 'Ospedale Demo', '12/03/2026', '02/03/2026'];
 
 function projection(content = SENTINEL) {
     return { schemaVersion: 'mediflow.smart-import.projection.v1', capability: 'smart_import', patientRef: 'patient_synthetic', selectionEpoch: 1, patientRevision: 1, sourceRevision: 1,
@@ -177,7 +178,7 @@ test('a damaged marker or two tokens in a single date field invalidate the respo
 
 test('an identifier in a structural source reference prevents issuing the outbound payload', async () => {
     const value = projection('Testo sintetico.');
-    const unsafe = { ...value, sources: [{ ...value.sources[0], id: 'CF_TEST_00000001' }] };
+    const unsafe = { ...value, sources: [{ ...value.sources[0], id: demoIdentifier(1) }] };
     const task = createSmartImportOrdinaryTaskProfile({ projection: unsafe, generatedAt: value.capturedAt });
     const job = createOrdinaryPreparation(task, configuration, undefined, known);
     try { await assert.rejects(job.ready, /ordinary_preparation_invalid/u); } finally { await job.close(); }

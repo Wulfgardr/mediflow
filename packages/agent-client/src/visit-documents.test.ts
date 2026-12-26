@@ -1,3 +1,4 @@
+import { demoIdentifier, expandDemoIdentifiers } from '../../../lib/fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -35,7 +36,7 @@ test('Ambulatorio non propone il CF di un PDF già assegnato alla visita precede
 }, async () => {
     const f = await ambulatorioFixture();
     try {
-        const previous = 'CF_TEST_00000011';
+        const previous = demoIdentifier(11);
         const first = await f.send('mediflow_acquisisci_visita', {
             dettato: `Visita sintetica. CF paziente ${previous}. Controllo.`,
         });
@@ -50,7 +51,7 @@ test('Ambulatorio non propone il CF di un PDF già assegnato alla visita precede
         assert.equal(second.stato, 'CF da confermare');
         assert.equal(second.cf_proposto_suffisso, null);
         const confirmed = await f.send('mediflow_aggiorna_visita', {
-            visitId: second.visitId, conferma: 'CF_TEST_00000040',
+            visitId: second.visitId, conferma: demoIdentifier(40),
         });
         assert.deepEqual([confirmed.pdf_accettati, confirmed.pdf_esclusi], [[], 0]);
     } finally {
@@ -256,8 +257,8 @@ test('Ambulatorio aggiorna suffisso e conteggio alla ripresa di una visita se un
 }, async () => {
     const f = await ambulatorioFixture();
     try {
-        const cfB = 'CF_TEST_00000011';
-        const cfC = 'CF_TEST_00000040';
+        const cfB = demoIdentifier(11);
+        const cfC = demoIdentifier(40);
         const overlapStart = new Date(Date.now() - 60_000).toISOString();
         await syntheticPdf(f.files, 'referto-conteso-b.pdf', [
             'Codice fiscale paziente: ' + cfB, 'Referto sintetico del paziente B',
@@ -363,7 +364,7 @@ test('Ambulatorio non scrive il manifest se la lettura in view fallisce', {
         assert.equal(typeof digest, 'string');
         fs.writeFileSync(path.join(f.home, 'visite', visitId, digest + '.pdf'), 'corrupted', { mode: 0o600 });
         await syntheticPdf(f.files, 'referto-extra.pdf', [
-            'Codice fiscale paziente: CF_TEST_00000011', 'Referto estraneo durante errore view',
+            expandDemoIdentifiers('Codice fiscale paziente: CF_TEST_00000011'), 'Referto estraneo durante errore view',
         ]);
         const beforeError = fs.readFileSync(manifestPath, 'utf8');
         assert.deepEqual(await f.send('mediflow_aggiorna_visita', { visitId }), { error: 'PDF_IDENTITA_O_HASH' });

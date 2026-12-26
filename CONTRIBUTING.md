@@ -2,6 +2,8 @@
 
 Se lavori al progetto, parti dai dati delle prove, che devono essere sintetici. Non introdurre PHI o PII reali nella repository, nelle fixture, nei log o nelle catture, inclusi screenshot, database esportati e campioni anonimizzati reversibili. Anche gli accessi e la storia delle modifiche vanno protetti.
 
+Per le demo e le schermate usa casi numerati, per esempio «Demo Case 001». Nei file di prova usa segnaposto anche per i codici inventati. Se il test deve verificare il formato del codice fiscale, genera il valore durante la prova con `demoIdentifier` e salva nel risultato solo il segnaposto.
+
 Apri una PR per problema, così riesco a seguire la modifica e le prove. Dimmi cosa non hai verificato e riconosci le fonti esterne in [CREDITS.md](./CREDITS.md).
 
 ## Prima di iniziare

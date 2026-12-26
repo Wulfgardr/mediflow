@@ -754,16 +754,16 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         let base = Date(timeIntervalSince1970: 1_750_000_000)
         let patients = [
             HomeBasePatientSummary(id: "uitest-1", firstName: "Xdemo", lastName: "Zcase",
-                                   birthDate: nil, taxCode: "CF_TEST_00000001",
+                                   birthDate: nil, taxCode: "",
                                    isAdi: false, isArchived: false, version: 1, updatedAt: base,
                                    diagnoses: "[{\"code\":\"E11.9\",\"description\":\"Diabete tipo 2\"},{\"code\":\"I10\",\"description\":\"Ipertensione\"}]"),
             HomeBasePatientSummary(id: "uitest-2", firstName: "Xone", lastName: "Zsample",
-                                   birthDate: nil, taxCode: "CF_TEST_00000051",
+                                   birthDate: nil, taxCode: "",
                                    isAdi: false, isArchived: false, version: 1,
                                    updatedAt: base.addingTimeInterval(-3600),
                                    diagnoses: "not-json"),
             HomeBasePatientSummary(id: "uitest-3", firstName: "Xunit", lastName: "Casoy",
-                                   birthDate: nil, taxCode: "CF_TEST_00000061",
+                                   birthDate: nil, taxCode: "",
                                    isAdi: false, isArchived: true, version: 1,
                                    updatedAt: base.addingTimeInterval(-7200))
         ]

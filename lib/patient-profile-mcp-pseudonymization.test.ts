@@ -1,3 +1,4 @@
+import { demoIdentifier, expandDemoIdentifiers } from './fixtures/demo-identifiers.mjs';
 import { syntheticLoopbackRequest, syntheticWebClientRequest } from './security/loopback-ingress-test-fixture';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -40,15 +41,15 @@ const { PLACEHOLDER_PATTERN } = load('./ai-redaction-session.ts') as typeof impo
 
 const patientA = 'pseudonym-synthetic-a', patientB = 'pseudonym-synthetic-b';
 const SENTINEL = Object.freeze({
-    firstName: 'Nomedemo', lastName: 'Casoesempio', taxCode: 'CF_TEST_00000078', birthDate: new Date('1948-03-02T00:00:00.000Z'),
-    address: 'Via Sentinella 77, 00000 TestXY', phone: '+39 300 5558111', caregiver: 'Nomeqaf Casoesempiox',
-    diagnoses: 'Ipertensione arteriosa. Casoesempio Nomedemo riferisce cefalea dal 14/09/2026.',
-    exemptions: '031 per Nomedemo Casoesempio, CF CF_TEST_00000078',
-    notes: 'Paziente Nomedemo Casoesempio, nata il 02/03/1948, vive in Via Sentinella 77, 00000 TestXY, tel +39 300 5558111.\n'
-        + 'Caregiver Nomeqaf Casoesempiox. Visita del 12/10/2026, controllo il 12/01/2027.',
-    statusReason: 'Seguita a domicilio da Nomeqaf Casoesempiox', archiveReason: 'Nessuna', archiveNote: 'Nata il 1948-03-02',
+    firstName: 'Generico', lastName: 'Generici', taxCode: demoIdentifier(78), birthDate: new Date('1948-03-02T00:00:00.000Z'),
+    address: 'Via Sentinella 77, 00000 TestXY', phone: '+39 300 5558111', caregiver: 'Contatto Dimostrativo',
+    diagnoses: 'Ipertensione arteriosa. Generici Generico riferisce cefalea dal 14/09/2026.',
+    exemptions: expandDemoIdentifiers('031 per Generico Generici, CF CF_TEST_00000078'),
+    notes: 'Paziente Generico Generici, nata il 02/03/1948, vive in Via Sentinella 77, 00000 TestXY, tel +39 300 5558111.\n'
+        + 'Caregiver Contatto Dimostrativo. Visita del 12/10/2026, controllo il 12/01/2027.',
+    statusReason: 'Seguita a domicilio da Contatto Dimostrativo', archiveReason: 'Nessuna', archiveNote: 'Nata il 1948-03-02',
 });
-const IDENTITY = /nomedemo|casoesempio|CF_TEST_00000078|\b1948\b|02\/03|sentinella|5558111|nomeqaf|casoesempiox/iu;
+const IDENTITY = new RegExp(String.raw`generico|generici|${demoIdentifier(78)}|\b1948\b|02\/03|sentinella|5558111|contatto|dimostrativo`, 'iu');
 const ROLES: Readonly<Record<string, string>> = { firstName: 'PAZ', lastName: 'PAZ', taxCode: 'CF', birthDate: 'NAS',
     address: 'IND', phone: 'TEL', caregiver: 'PER' };
 const placeholder = (role: string) => new RegExp(`^\\[\\[MF_${role}[1-9][0-9]*_[a-z2-7]{8}\\]\\]$`, 'u');
@@ -199,8 +200,8 @@ test('M1 oracle: identity pieces count only outside complete placeholders of the
 test('M1 oracle: the Web Core failure of #1074 was a session nonce containing 555, and the dictated number never left as text', () => {
     const seed = Buffer.alloc(16);
     seed.writeUInt32BE(4163, 12);
-    const source = { firstName: 'Qax', lastName: 'Sintetica', taxCode: 'CF_TEST_00000125', birthDate: '1948-03-02T00:00:00.000Z',
-        address: 'Via Sintetica 12, Milano', phone: '00 0000 0004', caregiver: 'Xlogg Zsample', diagnoses: null, exemptions: null,
+    const source = { firstName: 'Generico', lastName: 'Generici', taxCode: demoIdentifier(125), birthDate: '1948-03-02T00:00:00.000Z',
+        address: 'Via Sintetica 12, Milano', phone: '00 0000 0004', caregiver: 'Referente Esempio', diagnoses: null, exemptions: null,
         notes: `${'pz stabile '.repeat(1_200).slice(0, 11_001)} figlio 300 555 8111 fine nota.`, isAdi: null, isArchived: null,
         statusReason: null, archiveReason: null, archiveNote: null } as ProfileFields;
     const released = withSessionSeed(seed, () => {
@@ -215,8 +216,8 @@ test('M1 oracle: the Web Core failure of #1074 was a session nonce containing 55
 });
 
 test('M1: a free text longer than one preparation releases no identity piece wherever the cut falls', () => {
-    const source = { firstName: 'Qax', lastName: 'Sintetica', taxCode: 'CF_TEST_00000125', birthDate: '1948-03-02T00:00:00.000Z',
-        address: 'Via Sintetica 12, Milano', phone: '00 0000 0004', caregiver: 'Xlogg Zsample', diagnoses: null, exemptions: null,
+    const source = { firstName: 'Generico', lastName: 'Generici', taxCode: demoIdentifier(125), birthDate: '1948-03-02T00:00:00.000Z',
+        address: 'Via Sintetica 12, Milano', phone: '00 0000 0004', caregiver: 'Referente Esempio', diagnoses: null, exemptions: null,
         notes: null, isAdi: null, isArchived: null, statusReason: null, archiveReason: null, archiveNote: null } as ProfileFields;
     const values = [
         { value: source.phone!, pieces: ['1234', '5678'] },
@@ -250,7 +251,7 @@ test('M1: a free text longer than one preparation releases no identity piece whe
 
 test('M1: an identity value too long for the redactor refuses the read instead of passing through the free text', () => {
     const base = { ...SENTINEL, birthDate: SENTINEL.birthDate.toISOString(), isAdi: null, isArchived: null } as ProfileFields;
-    const caregiver = 'Nomeqaf Casoesempiox, figlio, ' + 'reperibile la sera presso la sentinella sintetica, '.repeat(6);
+    const caregiver = 'Contatto Dimostrativo, figlio, ' + 'reperibile la sera presso la sentinella sintetica, '.repeat(6);
     assert.ok(caregiver.trim().length > 256);
     for (const field of ['caregiver', 'address'] as const) {
         const source = { ...base, [field]: caregiver, notes: 'Riferimento: ' + caregiver };
@@ -339,7 +340,7 @@ test('M4: a closed correspondence refuses every later projection', () => {
 });
 
 test('M6: the 32 KiB budget and output_too_large apply to the pseudonymized bytes without truncation', async () => {
-    const filler = (length: number) => `Nomedemo ${'x'.repeat(length)}`;
+    const filler = (length: number) => `Generico ${'x'.repeat(length)}`;
     reset({ notes: filler(1_000) }); const selected = await select();
     const measure = async (length: number) => {
         dbServer.update(patients).set({ notes: filler(length) }).where(eq(patients.id, patientA)).run();
@@ -355,10 +356,10 @@ test('M6: the 32 KiB budget and output_too_large apply to the pseudonymized byte
 });
 
 test('M7: pseudonymizing one read of a profile near the budget adds little time', async t => {
-    const dense = Array.from({ length: 220 }, (_, index) => `${index}. Nomedemo Casoesempio, CF CF_TEST_00000078, controllo del `
-        + `1${index % 9}/10/2026 con Nomeqaf Casoesempiox, tel +39 300 5558111. `).join('\n');
+    const dense = Array.from({ length: 220 }, (_, index) => expandDemoIdentifiers(`${index}. Generico Generici, CF CF_TEST_00000078, controllo del `)
+        + `1${index % 9}/10/2026 con Contatto Dimostrativo, tel +39 300 5558111. `).join('\n');
     const ordinary = 'Paziente in trattamento per ipertensione arteriosa, controllo pressorio settimanale e dieta iposodica. '.repeat(290)
-        + 'Riferisce Nomedemo Casoesempio di stare meglio dal 12/10/2026.';
+        + 'Riferisce Generico Generici di stare meglio dal 12/10/2026.';
     for (const [label, notes] of [['ordinary', ordinary], ['dense', dense]] as const) {
         const source = { ...SENTINEL, birthDate: SENTINEL.birthDate.toISOString(), notes, diagnoses: 'Ipertensione arteriosa, dislipidemia.',
             isAdi: true, isArchived: false } as ProfileFields;

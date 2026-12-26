@@ -1,3 +1,4 @@
+import { demoIdentifier } from '../../../lib/fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
@@ -164,7 +165,7 @@ for (const mutation of ['hash', 'foreign-patient', 'unsupported-fact', 'symlink'
     const f = await fixture();
     try {
         if (mutation === 'hash') fs.writeFileSync(path.join(f.files, 'nota-visita.pdf'), '%PDF-1.4 changed');
-        if (mutation === 'foreign-patient') { f.extraction.sources[0].patient.taxCode = 'CF_TEST_00000072'; fs.writeFileSync(f.file, JSON.stringify(f.extraction)); }
+        if (mutation === 'foreign-patient') { f.extraction.sources[0].patient.taxCode = demoIdentifier(72); fs.writeFileSync(f.file, JSON.stringify(f.extraction)); }
         if (mutation === 'unsupported-fact') { f.extraction.sources[0].facts[1].kind = 'prosthetic'; fs.writeFileSync(f.file, JSON.stringify(f.extraction)); }
         if (mutation === 'symlink') { fs.renameSync(path.join(f.files, 'nota-visita.pdf'), path.join(f.files, 'original.pdf')); fs.symlinkSync('original.pdf', path.join(f.files, 'nota-visita.pdf')); }
         if (mutation === 'scope') f.scope();
@@ -539,7 +540,7 @@ test('Ambulatorio admits only a verified visit and retries the same encrypted de
     const f = await ambulatorioFixture();
     const { home, send } = f;
     const descriptors = () => execFileSync('lsof', ['-a', '-p', String(f.pid()), '-Fn'], { encoding: 'utf8' });
-    const physician = 'CF_TEST_00000007', foreign = 'CF_TEST_00000011';
+    const physician = demoIdentifier(7), foreign = demoIdentifier(11);
     const pdf = (name: string, lines: string[]) => syntheticPdf(f.files, name, lines);
     const quote = 'Assume Paracetamolo 500 mg al bisogno.';
     await pdf('sintetico.pdf', ['Codice fiscale paziente: ' + cf, 'CODICE FISCALE DEL MEDICO: ' + physician, 'Documento sintetico consentito']);

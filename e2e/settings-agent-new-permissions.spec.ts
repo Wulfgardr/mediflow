@@ -1,3 +1,4 @@
+import { demoIdentifier } from '../lib/fixtures/demo-identifiers.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -18,7 +19,7 @@ const test = isolatedTest.extend<object, { controlKit: void }>({
 });
 test.describe.configure({ retries: 0 });
 
-const fiscalCode = 'CF_TEST_00000007';
+const fiscalCode = demoIdentifier(7);
 const registrationsEndpoint = '/api/agent-mandates/registrations';
 const added = ['visita.proponi.controllo', 'visita.proponi.allergia'];
 

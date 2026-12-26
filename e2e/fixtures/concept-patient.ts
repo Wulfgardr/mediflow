@@ -1,7 +1,8 @@
+import { demoIdentifier } from '../../lib/fixtures/demo-identifiers.mjs';
 import Database from 'better-sqlite3';
 import type { unlockSyntheticSheet } from './synthetic-sheet';
 
-export async function createConceptPatient({ archivePath, post, seal }: Awaited<ReturnType<typeof unlockSyntheticSheet>>, taxCode = 'CF_TEST_00000087') {
+export async function createConceptPatient({ archivePath, post, seal }: Awaited<ReturnType<typeof unlockSyntheticSheet>>, taxCode = demoIdentifier(87)) {
     const stamp = (days: number, hour = 12) => {
         const date = new Date();
         date.setDate(date.getDate() - days);

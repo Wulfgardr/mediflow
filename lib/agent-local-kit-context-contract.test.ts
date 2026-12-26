@@ -1,3 +1,4 @@
+import { demoIdentifier, expandDemoIdentifiers } from './fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
@@ -10,7 +11,7 @@ import { agentPatientContextIdentity, buildAgentPatientContextPayload } from './
 import { pseudonymizeAgentPatientContext } from './agent-local-kit-context-pseudonymization';
 import type { Checkup, ClinicalEntry, Observation, Patient, Therapy } from './db';
 
-const SYNTHETIC_CF = 'CF_TEST_00000001';
+const SYNTHETIC_CF = demoIdentifier(1);
 
 const SYNTHETIC_REFERENCE = 'a'.repeat(64);
 
@@ -50,7 +51,7 @@ test('parseAgentPatientContextInput rejects unknown keys, a reference or birth y
     assert.ok(parseAgentPatientContextInput(valid));
     assert.equal(parseAgentPatientContextInput({ ...valid, patient: { cfHash: SYNTHETIC_REFERENCE } }), null);
     assert.equal(parseAgentPatientContextInput({ ...valid, patient: { birthYear: 1980 } }), null);
-    assert.equal(parseAgentPatientContextInput({ ...valid, patient: { taxCodeLast4: 'QA02' } }), null);
+    assert.equal(parseAgentPatientContextInput({ ...valid, patient: { taxCodeLast4: SYNTHETIC_CF.slice(-4) } }), null);
     assert.equal(parseAgentPatientContextInput({ ...valid, therapies: [{ drugName: 'X', dosage: '1 cp', status: 'unknown' }] }), null);
     assert.equal(parseAgentPatientContextInput({ ...valid, recentNotes: Array.from({ length: 11 }, () => ({ date: '2026-10-01', text: 'x' })) }), null);
 });
@@ -78,7 +79,7 @@ test('buildAgentPatientContextPayload keeps the source tax code outside the kit 
             date: now,
             type: 'visit',
             title: 'Visita controllo di NomeSintetico',
-            content: '<p><strong>S:</strong> benessere, CognomeSintetico NomeSintetico riferisce telefono 0000000000.</p><p><strong>P:</strong> proseguire terapia, CF cf_test_00000001, vive in Via Sintetica 1.</p>',
+            content: expandDemoIdentifiers('<p><strong>S:</strong> benessere, CognomeSintetico NomeSintetico riferisce telefono 0000000000.</p><p><strong>P:</strong> proseguire terapia, CF cf_test_00000001, vive in Via Sintetica 1.</p>'),
             createdAt: now,
             updatedAt: now,
         },

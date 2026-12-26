@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
-import { secureLaunch } from '../e2e/fixtures/secure-browser.ts';
+import { assertSafeDemoText } from './check-public-sanitization.mjs';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUTPUT_DIR = path.join(ROOT_DIR, 'screenshots');
@@ -19,54 +19,53 @@ const REUSE_SERVER = process.env.README_SHOTS_REUSE_SERVER === '1';
 const PIN = process.env.README_SHOTS_PIN || '1234';
 const USERNAME = process.env.README_SHOTS_USERNAME || 'admin';
 const SCREENSHOT_PATIENT_ID = 'readme-shots-case-01';
-const SCREENSHOT_TAX_CODE = 'CF_TEST_00000114';
 
 const DEMO_PATIENTS = [
   {
-    id: SCREENSHOT_PATIENT_ID, firstName: 'Xinput', lastName: 'Zcard', taxCode: SCREENSHOT_TAX_CODE, birthDate: '1958-04-17T00:00:00.000Z',
+    id: SCREENSHOT_PATIENT_ID, firstName: 'Demo', lastName: 'Case 001', birthDate: '1958-04-17T00:00:00.000Z',
     diagnoses: [{ code: 'I10', description: 'Ipertensione essenziale', system: 'ICD-10' }, { code: 'E11.9', description: 'Diabete mellito tipo 2 senza complicanze', system: 'ICD-10' }],
     notes: 'Caso dimostrativo sintetico. Monitoraggio pressorio e metabolico programmato.',
     therapy: { drugName: 'Ramipril', activePrinciple: 'Ramipril', dosage: '5 mg, 1 compressa al mattino', diagnosisCode: 'I10', diagnosisName: 'Ipertensione essenziale' },
     observation: { code: '85354-9', display: 'Pressione arteriosa', value: '128/76', unitCode: 'mm[Hg]' },
   },
   {
-    id: 'readme-shots-case-02', firstName: 'Nomeqay', lastName: 'Casoqaqq', taxCode: 'CF_TEST_00000067', birthDate: '1949-11-03T00:00:00.000Z',
+    id: 'readme-shots-case-02', firstName: 'Demo', lastName: 'Case 002', birthDate: '1949-11-03T00:00:00.000Z',
     diagnoses: [{ code: 'J44.9', description: 'BPCO', system: 'ICD-10' }], notes: 'Caso dimostrativo sintetico. Follow-up respiratorio territoriale.',
     therapy: { drugName: 'Tiotropio', activePrinciple: 'Tiotropio bromuro', dosage: '18 mcg, 1 capsula al giorno', diagnosisCode: 'J44.9', diagnosisName: 'BPCO' },
     observation: { code: '59408-5', display: 'Saturazione di ossigeno', value: '95', unitCode: '%' },
   },
   {
-    id: 'readme-shots-case-03', firstName: 'Xone', lastName: 'Casoff', taxCode: 'CF_TEST_00000100', birthDate: '1961-01-22T00:00:00.000Z',
+    id: 'readme-shots-case-03', firstName: 'Demo', lastName: 'Case 003', birthDate: '1961-01-22T00:00:00.000Z',
     diagnoses: [{ code: 'M17.0', description: 'Gonartrosi bilaterale', system: 'ICD-10' }], notes: 'Caso dimostrativo sintetico. Controllo del dolore e della mobilita.',
     therapy: { drugName: 'Paracetamolo', activePrinciple: 'Paracetamolo', dosage: '1000 mg al bisogno, massimo 3 al giorno', diagnosisCode: 'M17.0', diagnosisName: 'Gonartrosi bilaterale' },
     observation: { code: '72514-3', display: 'Scala numerica del dolore', value: '3', unitCode: 'score' },
   },
   {
-    id: 'readme-shots-case-04', firstName: 'Xform', lastName: 'Casoqbj', taxCode: 'CF_TEST_00000123', birthDate: '1954-08-09T00:00:00.000Z',
+    id: 'readme-shots-case-04', firstName: 'Demo', lastName: 'Case 004', birthDate: '1954-08-09T00:00:00.000Z',
     diagnoses: [{ code: 'I48.91', description: 'Fibrillazione atriale', system: 'ICD-10' }], notes: 'Caso dimostrativo sintetico. Verifica periodica della terapia anticoagulante.',
     therapy: { drugName: 'Apixaban', activePrinciple: 'Apixaban', dosage: '5 mg, 1 compressa ogni 12 ore', diagnosisCode: 'I48.91', diagnosisName: 'Fibrillazione atriale' },
     observation: { code: '8867-4', display: 'Frequenza cardiaca', value: '72', unitCode: '/min' },
   },
   {
-    id: 'readme-shots-case-05', firstName: 'Enote', lastName: 'Casoqaff', taxCode: 'CF_TEST_00000095', birthDate: '1968-06-14T00:00:00.000Z',
+    id: 'readme-shots-case-05', firstName: 'Demo', lastName: 'Case 005', birthDate: '1968-06-14T00:00:00.000Z',
     diagnoses: [{ code: 'E03.9', description: 'Ipotiroidismo non specificato', system: 'ICD-10' }], notes: 'Caso dimostrativo sintetico. Controllo TSH concordato.',
     therapy: { drugName: 'Levotiroxina', activePrinciple: 'Levotiroxina sodica', dosage: '50 mcg, 1 compressa al mattino', diagnosisCode: 'E03.9', diagnosisName: 'Ipotiroidismo' },
     observation: { code: '3016-3', display: 'TSH', value: '2.1', unitCode: 'm[IU]/L' },
   },
   {
-    id: 'readme-shots-case-06', firstName: 'Nomell', lastName: 'Casoqad', taxCode: 'CF_TEST_00000107', birthDate: '1970-03-30T00:00:00.000Z',
+    id: 'readme-shots-case-06', firstName: 'Demo', lastName: 'Case 006', birthDate: '1970-03-30T00:00:00.000Z',
     diagnoses: [{ code: 'E78.5', description: 'Iperlipidemia non specificata', system: 'ICD-10' }], notes: 'Caso dimostrativo sintetico. Rivalutazione del profilo lipidico.',
     therapy: { drugName: 'Atorvastatina', activePrinciple: 'Atorvastatina', dosage: '20 mg, 1 compressa la sera', diagnosisCode: 'E78.5', diagnosisName: 'Iperlipidemia' },
     observation: { code: '2093-3', display: 'Colesterolo totale', value: '178', unitCode: 'mg/dL' },
   },
   {
-    id: 'readme-shots-case-07', firstName: 'Qaqq', lastName: 'Casoqbx', taxCode: 'CF_TEST_00000126', birthDate: '1956-09-11T00:00:00.000Z',
+    id: 'readme-shots-case-07', firstName: 'Demo', lastName: 'Case 007', birthDate: '1956-09-11T00:00:00.000Z',
     diagnoses: [{ code: 'N18.3', description: 'Malattia renale cronica stadio 3', system: 'ICD-10' }], notes: 'Caso dimostrativo sintetico. Sorveglianza della funzione renale.',
     therapy: { drugName: 'Furosemide', activePrinciple: 'Furosemide', dosage: '25 mg, 1 compressa al mattino', diagnosisCode: 'N18.3', diagnosisName: 'Malattia renale cronica stadio 3' },
     observation: { code: '2160-0', display: 'Creatinina', value: '1.18', unitCode: 'mg/dL' },
   },
   {
-    id: 'readme-shots-case-08', firstName: 'Xlabel', lastName: 'Casoqam', taxCode: 'CF_TEST_00000106', birthDate: '1964-12-05T00:00:00.000Z',
+    id: 'readme-shots-case-08', firstName: 'Demo', lastName: 'Case 008', birthDate: '1964-12-05T00:00:00.000Z',
     diagnoses: [{ code: 'K21.9', description: 'Malattia da reflusso gastroesofageo', system: 'ICD-10' }], notes: 'Caso dimostrativo sintetico. Rivalutazione dei sintomi riferiti.',
     therapy: { drugName: 'Pantoprazolo', activePrinciple: 'Pantoprazolo', dosage: '20 mg, 1 compressa prima di colazione', diagnosisCode: 'K21.9', diagnosisName: 'Malattia da reflusso gastroesofageo' },
     observation: { code: '8302-2', display: 'Temperatura corporea', value: '36.6', unitCode: 'Cel' },
@@ -152,15 +151,16 @@ function put(page, route, body) {
 }
 
 async function seedDemoData(page) {
+  const { sealDiaryEntry } = await import('../e2e/fixtures/sealed-diary-entry.ts');
   for (const [index, patient] of DEMO_PATIENTS.entries()) {
-    await post(page, '/api/patients', { id: patient.id, firstName: patient.firstName, lastName: patient.lastName, taxCode: patient.taxCode, birthDate: patient.birthDate, diagnoses: patient.diagnoses, notes: patient.notes, isAdi: index === 0 });
+    await post(page, '/api/patients', { id: patient.id, firstName: patient.firstName, lastName: patient.lastName, identifierType: 'none', taxCode: '', birthDate: patient.birthDate, diagnoses: patient.diagnoses, notes: patient.notes, isAdi: index === 0 });
     await post(page, '/api/therapies', { id: `${patient.id}-therapy`, patientId: patient.id, ...patient.therapy, status: 'active', startDate: '2025-01-15T08:00:00.000Z', endDate: null });
     await post(page, '/api/observations', { id: `${patient.id}-observation`, patientId: patient.id, ...patient.observation, codeSystem: 'LOINC', unitSystem: 'UCUM', observedAt: '2026-07-14T08:30:00.000Z', notes: 'Rilevazione dimostrativa sintetica', source: 'manual' });
-    await post(page, '/api/entries', { id: `${patient.id}-entry`, patientId: patient.id, type: 'visit', title: 'Controllo territoriale', date: '2026-07-13T09:30:00.000Z', content: 'Voce di diario dimostrativa sintetica. Rivalutati parametri e aderenza terapeutica.' });
+    await post(page, '/api/entries', await sealDiaryEntry(page, { id: `${patient.id}-entry`, patientId: patient.id, type: 'visit', title: 'Controllo territoriale', date: '2026-07-13T09:30:00.000Z', content: 'Voce di diario dimostrativa sintetica. Rivalutati parametri e aderenza terapeutica.' }));
   }
 
   await put(page, `/api/patients/${SCREENSHOT_PATIENT_ID}`, { version: 1, documentInsights: JSON.stringify(DEMO_DOCUMENT_INSIGHTS) });
-  await post(page, '/api/entries', { id: `${SCREENSHOT_PATIENT_ID}-entry-phone`, patientId: SCREENSHOT_PATIENT_ID, type: 'phone', title: 'Contatto di follow-up', date: '2026-07-14T11:15:00.000Z', content: 'Contatto dimostrativo sintetico: nessuna criticita riferita, confermato il prossimo controllo.' });
+  await post(page, '/api/entries', await sealDiaryEntry(page, { id: `${SCREENSHOT_PATIENT_ID}-entry-phone`, patientId: SCREENSHOT_PATIENT_ID, type: 'phone', title: 'Contatto di follow-up', date: '2026-07-14T11:15:00.000Z', content: 'Contatto dimostrativo sintetico: nessuna criticita riferita, confermato il prossimo controllo.' }));
   for (const document of [
     { id: 'readme-shots-attachment-cardiology', name: 'referto-cardiologico-sintetico.pdf', summarySnapshot: 'Referto cardiologico sintetico, codifica I10 da verificare.', ocrQueueState: 'manual_review', ocrQueueReason: 'text_layer_absent' },
     { id: 'readme-shots-attachment-labs', name: 'controllo-metabolico-sintetico.pdf', summarySnapshot: 'Controllo metabolico sintetico, valori da rivedere.', ocrQueueState: 'ocr_done' },
@@ -183,23 +183,21 @@ async function waitForQuietScene(page, expectedText) {
   });
 }
 
-async function assertPatientCode(page, { required = true } = {}) {
-  const unavailable = page.getByText('CF non disponibile', { exact: true });
-  if (await unavailable.count()) throw new Error('A visible patient code regressed to "CF non disponibile".');
-  if (required) await page.getByText(/Z000H/).first().waitFor({ state: 'visible', timeout: 20_000 });
+async function assertDemoCase(page, { required = true, diagnosis } = {}) {
+  if (required) await page.getByText(DEMO_PATIENTS[0].lastName).first().waitFor({ state: 'visible', timeout: 20_000 });
+  if (diagnosis) await page.getByText(diagnosis).first().waitFor({ state: 'visible', timeout: 20_000 });
+  assertSafeDemoText(await page.locator('body').innerText());
 }
 
-async function capture(page, relativeUrl, expectedText, fileName, options) {
+export async function capture(page, relativeUrl, expectedText, fileName, options) {
   await page.goto(`${BASE_URL}${relativeUrl}`, { waitUntil: 'domcontentloaded' });
   await waitForQuietScene(page, expectedText);
-  await assertPatientCode(page, options);
-  if (options?.diagnosis) {
-    await page.getByRole('button', { name: options.diagnosis }).waitFor({ state: 'visible', timeout: 20_000 });
-  }
+  await assertDemoCase(page, options);
   await page.screenshot({ path: path.join(OUTPUT_DIR, fileName), fullPage: false, animations: 'disabled' });
 }
 
 async function main() {
+  const { secureLaunch } = await import('../e2e/fixtures/secure-browser.ts');
   const originalTsconfig = fs.readFileSync(TSCONFIG_PATH, 'utf8');
   await run('npm', ['run', 'check:node-runtime']);
   if (!REUSE_SERVER) {
@@ -242,21 +240,21 @@ async function main() {
     await capturePinInput.fill(PIN);
     await capturePage.getByRole('button', { name: /Sblocca/ }).first().click();
     await capturePage.getByLabel('MediFlow lock screen').waitFor({ state: 'hidden', timeout: 20_000 });
-    await capture(capturePage, '/?area=incarico', 'Zcard Xinput', '01-worklist.png', { diagnosis: /I10.*Ipertensione essenziale/ });
-    await capture(capturePage, `/patients/${SCREENSHOT_PATIENT_ID}/modules`, 'Archivio Intelligente', '02-scheda.png');
+    await capture(capturePage, '/?area=incarico', DEMO_PATIENTS[0].lastName + ' ' + DEMO_PATIENTS[0].firstName, '01-worklist.png', { diagnosis: /I10.*Ipertensione essenziale/ });
+    await capture(capturePage, `/patients/${SCREENSHOT_PATIENT_ID}/modules`, 'Riepilogo', '02-scheda.png');
     await capture(capturePage, `/?area=scheda&paziente=${SCREENSHOT_PATIENT_ID}`, 'Quadro paziente', '03-quadro.png');
     await capture(capturePage, `/?area=revisione&paziente=${SCREENSHOT_PATIENT_ID}`, 'referto-cardiologico-sintetico.pdf', '04-review.png', { required: false });
     await capture(capturePage, '/settings/accesso', 'testid:settings-access-section', '05-security.png', { required: false });
     await capturePage.waitForLoadState('networkidle');
   } finally {
     await browser?.close();
-    if (server && server.exitCode === null) { server.kill('SIGTERM'); await new Promise((resolve) => server.once('exit', resolve)); }
+    if (server?.exitCode === null) { server.kill('SIGTERM'); await new Promise((resolve) => server.once('exit', resolve)); }
     if (!REUSE_SERVER) fs.rmSync(path.join(ROOT_DIR, DIST_DIR), { recursive: true, force: true });
     if (fs.readFileSync(TSCONFIG_PATH, 'utf8') !== originalTsconfig) fs.writeFileSync(TSCONFIG_PATH, originalTsconfig);
   }
 }
 
-main().then(() => console.log(`README screenshots written to ${OUTPUT_DIR}`)).catch((error) => {
+if (import.meta.main) main().then(() => console.log(`README screenshots written to ${OUTPUT_DIR}`)).catch((error) => {
   console.error('[readme-shots] Failed:', error);
   process.exitCode = 1;
 });

@@ -1,3 +1,4 @@
+import { demoIdentifier, expandDemoIdentifiers } from './fixtures/demo-identifiers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
@@ -24,8 +25,8 @@ import { DOSSIER_PREPARED_SCHEMA, parsePreparedExtraction, preparedFactEligible,
 
 // Archivio sintetico: stessa semantica dei writer (CAS currentness, collezione osservata,
 // id duplicato 409, versione paziente). Nessun dato reale.
-const CF_A = 'CF_TEST_00000007';
-const CF_B = 'CF_TEST_00000011';
+const CF_A = demoIdentifier(7);
+const CF_B = demoIdentifier(11);
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const enc = new TextEncoder();
 
@@ -171,7 +172,7 @@ test('homonymous patients: the document code selects B; linking to A is refused 
 });
 
 test('the destination follows a schede list that arrives after the folder was read; an explicit choice wins', async () => {
-    const ciTaxCode = 'CF_TEST_00000086';
+    const ciTaxCode = demoIdentifier(86);
     const { files, ports } = setup([['Lotto/Scheda-1/referto.pdf', labText(ciTaxCode)]]);
     const [group] = await buildDossierInventory(ports, files, live);
     const holder: DossierPatient = { id: 'pc', firstName: 'Xdemo', lastName: 'Zcase', taxCode: ciTaxCode, version: 1, diagnoses: [], exemptions: [] };
@@ -920,7 +921,7 @@ test('senza CF le nascite concordi raggruppano gli originali anche se il JSON no
     const a = '%PDF-1.4 sintetico\nPaziente: Xdemo Zcase, nato il 1/1/1980';
     const b = '%PDF-1.4 sintetico\nPaziente: Xdemo Zcase\nData di nascita: 01.01.1980';
     const { ports, files } = setup([['lotto/uno/a.pdf', a], ['lotto/due/b.pdf', b]]);
-    const prepared = preparedFor([{ text: a, cf: '', birthDate: '1980-01-01' }, { text: b, cf: 'CF_TEST_00000008' }]);
+    const prepared = preparedFor([{ text: a, cf: '', birthDate: '1980-01-01' }, { text: b, cf: demoIdentifier(8) }]);
     const groups = await buildDossierInventory(ports, files, { ...live, prepared });
     assert.deepEqual(groups.map(group => [group.key, group.sources.length]), [['nome:zcase|xdemo|1980-01-01', 2]]);
 });
@@ -1220,7 +1221,7 @@ test('WUL-878 profile physician code is excluded without labels and cannot recei
     const [physician] = await buildDossierInventory(only.ports, only.files, live);
     assert.deepEqual(evaluateDraftGroupIdentity(physician, patientsFixture(), null).candidatePatientIds, []);
     assert.equal(evaluateDraftGroupIdentity(physician, patientsFixture(), 'pb').blocking, true);
-    const other = setup([['altro.pdf', `${text}\nCF_TEST_00000001`]]);
+    const other = setup([['altro.pdf', expandDemoIdentifiers(`${text}\nCF_TEST_00000001`)]]);
     Object.assign(other.ports, { physicianTaxCode: async () => CF_B });
     const [mixed] = await buildDossierInventory(other.ports, other.files, live);
     assert.equal(mixed.sources[0].status, 'blocked');
@@ -1253,7 +1254,7 @@ test('l’applicazione conserva la sospensione dichiarata e ferma una riattivazi
 });
 
 test('WUL-925: three RefertoSpecialistico PDFs with specialist CF in header, footer, and signature acquire cleanly on the patient', async () => {
-    const CF_SPEC = 'CF_TEST_00000018';
+    const CF_SPEC = demoIdentifier(18);
     const headerPdf = `%PDF-1.4 sintetico\nASST Sintetica - U.O. Cardiologia - Medico refertante: Dott. Xset Zsample - C.F.: ${CF_SPEC}\nAssistito: Xdemo Zcase\nCodice fiscale assistito: ${CF_A}\nData referto: 10/11/2026\nVisita cardiologica nei limiti.`;
     const footerPdf = `%PDF-1.4 sintetico\nRefertoSpecialistico\nAssistito: Xdemo Zcase\nC.F. assistito: ${CF_A}\nData referto: 12/11/2026\nEsame obiettivo regolare.\nIl medico\nDott. Xset Zsample\nC.F.: ${CF_SPEC}`;
     const signaturePdf = `%PDF-1.4 sintetico\nRefertoSpecialistico\nPaziente: Xdemo Zcase\nCodice fiscale paziente: ${CF_A}\nData referto: 14/11/2026\nReferto regolare.\nFirmato digitalmente da: ZSAMPLE XSET (CF: ${CF_SPEC})`;
@@ -1274,8 +1275,8 @@ test('WUL-925: three RefertoSpecialistico PDFs with specialist CF in header, foo
 });
 
 test('WUL-925: one unresolved code blocks its source and leaves a coherent source available', async () => {
-    const CF_SPEC = 'CF_TEST_00000018';
-    const CF_UNCERTAIN = 'CF_TEST_00000036';
+    const CF_SPEC = demoIdentifier(18);
+    const CF_UNCERTAIN = demoIdentifier(36);
     const coherentPdf = `%PDF-1.4 sintetico\nRefertoSpecialistico\nAssistito: Xdemo Zcase\nCodice fiscale assistito: ${CF_A}\nData referto: 10/11/2026\nEsenzione 031\nFirmato digitalmente da: ZSAMPLE XSET (CF: ${CF_SPEC})`;
     const uncertainPdf = `%PDF-1.4 sintetico\nRefertoSpecialistico\nAssistito: Xdemo Zcase\nCodice fiscale assistito: ${CF_A}\nData referto: 11/11/2026\nEsenzione 048\n${CF_UNCERTAIN}`;
     const otherUnlabeledPdf = `%PDF-1.4 sintetico\nLettera senza intestazione\n${CF_B}\nData referto: 12/11/2026`;

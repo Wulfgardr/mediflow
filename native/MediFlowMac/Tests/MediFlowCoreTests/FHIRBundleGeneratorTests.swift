@@ -21,11 +21,13 @@ final class FHIRBundleGeneratorTests: XCTestCase {
     /// A record without a declared type (older home-base, older cache) falls back
     /// to the value. A fiscal code that starts with STP or ENI stays a fiscal code.
     func testUndeclaredTypeRecognisesStpAndEniOnlyWithThirteenDigits() throws {
+        let fiscalTail = String(format: "XXX%02dA%02dX%03dZ", 80, 1, 0)
+        let temporary = String(repeating: "0", count: 13)
         let cases: [(String, String)] = [
-            ("CF_TEST_00000034", "urn:oid:2.16.840.1.113883.2.9.4.3.2"),
-            ("CF_TEST_00000037", "urn:oid:2.16.840.1.113883.2.9.4.3.2"),
-            ("STP_TEST_0000169", "urn:mediflow:identifier:stp"),
-            (" eni_test_0000170", "urn:mediflow:identifier:eni"),
+            ("STP" + fiscalTail, "urn:oid:2.16.840.1.113883.2.9.4.3.2"),
+            ("ENI" + fiscalTail, "urn:oid:2.16.840.1.113883.2.9.4.3.2"),
+            ("STP" + temporary, "urn:mediflow:identifier:stp"),
+            (" eni" + temporary, "urn:mediflow:identifier:eni"),
         ]
         for (value, system) in cases {
             let input = FHIRBundleInput(generatedAt: "2026-11-05", patient: FHIRPatientInput(id: "synthetic", firstName: "Qax", lastName: "Sintetica", taxCode: value), entries: [], therapies: [], checkups: [], observations: [])

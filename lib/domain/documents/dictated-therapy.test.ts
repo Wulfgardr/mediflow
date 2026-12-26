@@ -1,3 +1,4 @@
+import { demoIdentifier, expandDemoIdentifiers } from '../../fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -7,7 +8,7 @@ import { reviewVisitFact } from '../../visit-spoken-context';
 import { decideByPhysician, dossierFactBlockers, splitDossierUnits, type DossierFact } from './dossier-import';
 import { dossierFieldRecheck, preparedDossierFacts, preparedFactEligible } from './dossier-prepared';
 
-const cf = 'CF_TEST_00000007', date = '2026-12-20', now = new Date('2026-12-24T10:00:00Z');
+const cf = demoIdentifier(7), date = '2026-12-20', now = new Date('2026-12-24T10:00:00Z');
 const spokenFile = 'trascrizione-visita.pdf', letterFile = 'lettera-sintetica.pdf';
 const denial = 'Il testo nega questa informazione: correggi il fatto o rifiutalo.';
 type Drug = { drugName?: string; dosage?: string; status?: string };
@@ -78,7 +79,7 @@ for (const text of [
 });
 
 test('la prima frase del dettato si riconosce anche senza la riga vuota dopo la data', () => {
-    const source = 'Codice fiscale paziente: CF_TEST_00000007 \nData   visita:   2026-12-20 \nNon   prende   più   ramipril   5   mg.   Pressione   buona. ';
+    const source = expandDemoIdentifiers('Codice fiscale paziente: CF_TEST_00000007 \nData   visita:   2026-12-20 \nNon   prende   più   ramipril   5   mg.   Pressione   buona. ');
     const fact = reviewVisitFact('therapy', { drugName: 'ramipril', dosage: '5 mg' }, source, 'Non prende più ramipril 5 mg.', spokenFile, ['Non prende più ramipril 5 mg. Pressione buona.'])!;
     assert.deepEqual([fact.values.status, fact.reviewBlockers, fact.messages], ['suspended', [], []]);
 });

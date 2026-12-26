@@ -1,3 +1,4 @@
+import { demoIdentifier } from './fixtures/demo-identifiers.mjs';
 import { normalizeSynchronousTransactionCore } from '../scripts/audit-quality-gate.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -31,7 +32,7 @@ function seedPatient(db: ReturnType<typeof createDb>, ambulatoryIds: string[]) {
         id: PATIENT_ID,
         firstName: 'Xdemo',
         lastName: 'Zcase',
-        taxCode: 'CF_TEST_00000001',
+        taxCode: demoIdentifier(1),
         version: 1,
         ambulatoryId: ambulatoryIds[0] ?? null,
     }).run();

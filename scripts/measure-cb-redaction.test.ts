@@ -1,10 +1,11 @@
+import { demoIdentifier, expandDemoCorpus } from '../lib/fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
 import { scoreAnnotations, validateCorpus } from './measure-cb-redaction';
 import { createRedactionSession } from '../lib/ai-redaction-session';
 
-const corpus = () => JSON.parse(fs.readFileSync(new URL('./fixtures/cb-redaction-acceptance.json', import.meta.url), 'utf8'));
+const corpus = () => JSON.parse(expandDemoCorpus(fs.readFileSync(new URL('./fixtures/cb-redaction-acceptance.json', import.meta.url), 'utf8')));
 
 test('C-B corpus fixes the synthetic families and occurrence counts before inference', () => {
     const value = validateCorpus(corpus());
@@ -30,7 +31,7 @@ test('C-B counts a partially covered identifier as escaped and retains the exact
 });
 
 test('C-B does not call a remaining invisible separator an escaped identifier', () => {
-    const text = 'CF_ESEMPIO_033';
+    const text = demoIdentifier(82).replace(/^(.{8})/u, '$1\u200B');
     const [score] = scoreAnnotations(text, [{ type: 'tax_id', text, start: 0, end: text.length }],
         [{ start: 0, end: 8 }, { start: 9, end: text.length }]);
     assert.equal(score.stopped, true);

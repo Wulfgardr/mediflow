@@ -1,3 +1,4 @@
+import { demoIdentifier, expandDemoIdentifiers } from './fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -9,8 +10,8 @@ import {
 } from './ai-egress-gate';
 
 test('redacts a checksum-valid codice fiscale and conservatively redacts an invalid candidate', () => {
-    const valid = 'CF_TEST_00000011';
-    const invalid = 'CF_TEST_00000010';
+    const valid = demoIdentifier(11);
+    const invalid = demoIdentifier(10);
     const result = evaluateEgress({ text: `${valid} ${invalid}`, lane: 'clinical' });
 
     assert.equal(isValidItalianTaxCodeChecksum(valid), true);
@@ -38,7 +39,7 @@ test('redacts Italian phone numbers with country prefixes', () => {
 
 test('redacts NREs with a valid regional prefix and Italian TEAM identifiers', () => {
     const result = evaluateEgress({
-        text: 'NRE NRE_TEST_000003, TEAM TEAM_TEST_0000000004.',
+        text: expandDemoIdentifiers('NRE NRE_TEST_000003, TEAM TEAM_TEST_0000000004.'),
         lane: 'clinical',
     });
 
@@ -135,8 +136,12 @@ test('an ISO date is redacted like a day/month/year date, also when a time follo
 });
 
 test('a tax code written with spaces, dashes, line wraps or OCR letters never crosses the layer one gate', () => {
-    const valid = 'CF_TEST_00000011';
-    const variants = ['CF_ESEMPIO_020', 'CF_ESEMPIO_022', 'CF_ESEMPIO_025', 'CF_ESEMPIO_026', 'cf_test_00000011'];
+    const valid = demoIdentifier(11);
+    const parts = [valid.slice(0, 6), valid.slice(6, 11), valid.slice(11)];
+    const variants = [
+        parts.join(' '), parts.join('-'), valid.slice(0, 11) + '\n' + valid.slice(11),
+        valid.slice(0, 9) + 'I' + valid.slice(10), valid.toLowerCase(),
+    ];
     for (const variant of variants) {
         const result = evaluateEgress({ text: `Paziente ${variant} in carico.`, lane: 'clinical' });
         assert.equal(result.redactedText!.replace(/\{\{CF(?:_CANDIDATO)?_1\}\}/u, 'CF'), 'Paziente CF in carico.', variant);
@@ -149,7 +154,7 @@ test('a tax code written with spaces, dashes, line wraps or OCR letters never cr
 
 test('STP with a space, international phones and document file names are identifiers for the gate', () => {
     const result = evaluateEgress({
-        text: 'Codice STP_ESEMPIO, recapito +44 20 7946 0958, allegato referto_cardiologia_2025.pdf e scan.jpeg.',
+        text: `Codice ${demoIdentifier(169).replace('STP', 'STP ')}, recapito +44 20 7946 0958, allegato referto_cardiologia_2025.pdf e scan.jpeg.`,
         lane: 'clinical',
     });
     assert.equal(result.redactedText, 'Codice {{PATIENT_IDENTIFIER_1}}, recapito {{TELEFONO_1}}, allegato {{DOCUMENTO_1}} e {{DOCUMENTO_2}}.');
@@ -170,11 +175,12 @@ test('known names match with apostrophes, accents, missing accents and inverted 
 });
 
 test('unicode format chars, homoglyphs and spaced dates cannot bypass layer one, while AIC and generic domestic phrases stay clinical', () => {
-    const cfZwsp = evaluateEgress({ text: 'Paziente CF_ESEMPIO_028.', lane: 'clinical' });
+    const hidden = demoIdentifier(11).replace(/^(.{6})/u, '$1\u200B\u200B\u200B');
+    const cfZwsp = evaluateEgress({ text: `Paziente ${hidden}.`, lane: 'clinical' });
     assert.equal(cfZwsp.entityCounts.codice_fiscale, 1);
-    assert.equal(rehydrate(cfZwsp.redactedText!, cfZwsp.rehydrationMap!), 'Paziente CF_ESEMPIO_028.');
+    assert.equal(rehydrate(cfZwsp.redactedText!, cfZwsp.rehydrationMap!), `Paziente ${hidden}.`);
 
-    const cfCyrillic = evaluateEgress({ text: 'Paziente DEMO_CF_CYRILLIC.', lane: 'clinical' });
+    const cfCyrillic = evaluateEgress({ text: `Paziente ${demoIdentifier(11).replace('X', '\u0425')}.`, lane: 'clinical' });
     assert.equal(cfCyrillic.entityCounts.codice_fiscale, 1);
 
     const spacedDates = evaluateEgress({ text: 'Nato 17\u200B/03/1948 e 17 / 03 / 1948.', lane: 'clinical' });

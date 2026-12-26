@@ -1,9 +1,10 @@
+import { expandDemoIdentifiers } from '../../fixtures/demo-identifiers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { verifyCall } from '../../../scripts/dossier-conformance';
 const root = 'native/contracts/dossier-conformance/';
-const read = (name: string) => JSON.parse(readFileSync(root + name, 'utf8'));
+const read = (name: string) => JSON.parse(expandDemoIdentifiers(readFileSync(root + name, 'utf8')));
 const ts = read('ts-cases.json');
 const calls = [...ts, ...read('banco-cases.json'), ...read('catalog-cases.json')];
 const expected = read('expected.json');

@@ -107,8 +107,8 @@ test('un deposito con codice conserva impronte, voci e àncora, e senza codice d
     const id = (letter: string) => `00000000-0000-4000-8000-${letter.repeat(12)}`, [agentRef, mandateRef, visitId, replaces] = [id('a'), id('b'), id('c'), id('d')];
     const plans = [undefined, replaces].map(replaced => prepareAgentVisit(f.mandate.publicKey, agentRef, mandateRef, f.file, cf, f.transcription, visitId, replaced));
     assert.deepEqual(plans.map(({ inputFingerprint, contentFingerprint }) => [inputFingerprint, contentFingerprint]), [
-        ['3627684bb69c55ed367e93225ac90df12eaff93f5d76597f68fd08ad7fb34481', '834fb87b1796945b2fdfcd6c8bf3d6a11fe9a47bdd075526064ff197d7f2b095'],
-        ['466cbe6e2cc195e59d6d4778c83554a8451a316d711495da080a32bc08dff2e2', 'b80ad0af3a0cc2824f1701ebede60322e75a2a0ee4bd4f3c24d4608af5acd490'],
+        ['b830cab80e7fe909609865cf68f36d0ba29391c853ec4974b7eb4d4274d91f15', 'aea010db89e525336239efc13285728accc332e2ec44739f1134b96218b10d7f'],
+        ['aceaa40cb4c5090260c4c013caed06123ba60e9c14ab5b7d34a98a5c47000513', '1136ff67175eb82e74d27dfdbab9ff006c60e640d3152e6fd249d1a8ab2a0af2'],
     ]);
     assert.deepEqual(Object.keys(plans[1]!), ['version', 'inputFingerprint', 'contentFingerprint', 'replaces', 'agentRef', 'mandateRef', 'visitId', 'anchor', 'items']);
     assert.ok(!('replaces' in plans[0]!));

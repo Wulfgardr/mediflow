@@ -1,3 +1,4 @@
+import { demoIdentifier } from './fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
@@ -60,8 +61,8 @@ function seed() {
         { id: 'other-live', name: 'Sede vuota', type: 'live', isDefault: false, version: 1, createdAt: new Date(3000) },
     ]).run();
     dbServer.insert(patients).values([
-        { id: 'synthetic-test-only', firstName: 'Xdemo', lastName: 'Sintetico', taxCode: 'CF_TEST_00000060', version: 1 },
-        { id: 'synthetic-shared', firstName: 'Xone', lastName: 'Sintetica', taxCode: 'CF_TEST_00000121', version: 1 },
+        { id: 'synthetic-test-only', firstName: 'Xdemo', lastName: 'Sintetico', taxCode: demoIdentifier(60), version: 1 },
+        { id: 'synthetic-shared', firstName: 'Xone', lastName: 'Sintetica', taxCode: demoIdentifier(121), version: 1 },
     ]).run();
     dbServer.insert(patientsToAmbulatories).values([
         { patientId: 'synthetic-test-only', ambulatoryId: 'other-test' },

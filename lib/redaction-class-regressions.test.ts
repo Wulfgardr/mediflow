@@ -1,3 +1,4 @@
+import { expandDemoCorpus } from './fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
@@ -5,8 +6,8 @@ import { createRedactionSession } from './ai-redaction-session';
 import { clinicalIdentifierSpans } from './chat-card/clinical-identifiers';
 import { scoreAnnotations, validateCorpus } from '../scripts/measure-cb-redaction';
 
-const original = validateCorpus(JSON.parse(fs.readFileSync(new URL('../scripts/fixtures/cb-redaction-acceptance.json', import.meta.url), 'utf8')));
-const reserve = validateCorpus(JSON.parse(fs.readFileSync(new URL('../scripts/fixtures/cb-redaction-reserve.json', import.meta.url), 'utf8')));
+const original = validateCorpus(JSON.parse(expandDemoCorpus(fs.readFileSync(new URL('../scripts/fixtures/cb-redaction-acceptance.json', import.meta.url), 'utf8'))));
+const reserve = validateCorpus(JSON.parse(expandDemoCorpus(fs.readFileSync(new URL('../scripts/fixtures/cb-redaction-reserve.json', import.meta.url), 'utf8'))));
 const originals: Record<string, string> = { cf_separato: 'cf-04', cf_multilinea: 'cf-06', luogo_narrativo: 'luogo-04',
     luogo_chiave_ignota: 'ignoto-02', identificatore_composto: 'ignoto-04', email_dettata: 'contatto-02', telefono_dettato: 'contatto-03' };
 

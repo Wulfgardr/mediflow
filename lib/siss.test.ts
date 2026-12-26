@@ -1,3 +1,4 @@
+import { demoIdentifier } from './fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { completeSissPortalHandoff, isAllowedSissHandoffUrl, prepareSissPortalWindow } from './siss';
@@ -129,13 +130,14 @@ test('completeSissPortalHandoff reuses provided popup without opening a second w
     try {
         const result = await completeSissPortalHandoff({
             handoffUrl: SISS_URLS.PRESCRITTIVO_REGIONALE,
-            clipboardText: 'cf_test_00000011',
+            clipboardText: demoIdentifier(11).toLowerCase(),
             popupWindow: popup as unknown as Window,
         });
 
         assert.equal(openCalls, 0);
-        assert.equal(copiedText, 'CF_TEST_00000011');
+        assert.equal(copiedText, demoIdentifier(11));
         assert.doesNotMatch(result.message, /CF_TEST_00000011/i);
+        assert.doesNotMatch(result.message, new RegExp(demoIdentifier(11), 'i'));
         assert.equal(popup.location.href, SISS_URLS.PRESCRITTIVO_REGIONALE);
         assert.equal(popup.focusCalls, 1);
         assert.deepEqual(result, {
@@ -197,12 +199,13 @@ test('completeSissPortalHandoff keeps the popup open when clipboard copy fails',
     try {
         const result = await completeSissPortalHandoff({
             handoffUrl: SISS_URLS.FSE,
-            clipboardText: 'cf_test_00000011',
+            clipboardText: demoIdentifier(11).toLowerCase(),
             popupWindow: popup as unknown as Window,
         });
 
         assert.equal(popup.location.href, SISS_URLS.FSE);
         assert.doesNotMatch(result.message, /CF_TEST_00000011/i);
+        assert.doesNotMatch(result.message, new RegExp(demoIdentifier(11), 'i'));
         assert.equal(popup.focusCalls, 1);
         assert.deepEqual(result, {
             success: false,
@@ -247,7 +250,7 @@ test('completeSissPortalHandoff skips clipboard writes when the document is not 
     try {
         const result = await completeSissPortalHandoff({
             handoffUrl: SISS_URLS.PRESCRITTIVO_REGIONALE,
-            clipboardText: 'cf_test_00000011',
+            clipboardText: demoIdentifier(11).toLowerCase(),
             popupWindow: popup as unknown as Window,
         });
 

@@ -1,3 +1,4 @@
+import { demoIdentifier } from '../fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { generateKeyPairSync, randomUUID } from 'node:crypto';
@@ -50,7 +51,7 @@ export async function desktopChatFixture(t: TestContext) {
     const { openDbServer, dbServer } = await import('../db-server.ts');
     const database = openDbServer();
     const generation = readSqliteArchiveGeneration(database);
-    const actor = 'synthetic-desktop-doctor', patientId = 'local-subject-sentinel', fiscalCode = 'CF_TEST_00000001';
+    const actor = 'synthetic-desktop-doctor', patientId = 'local-subject-sentinel', fiscalCode = demoIdentifier(1);
     database.prepare('INSERT INTO users(id,username,role,password_hash,encrypted_master_key,salt) VALUES (?,?,?,?,?,?)')
         .run(actor, actor, 'admin', 'synthetic', 'synthetic', 'synthetic');
     database.prepare('INSERT INTO patients(id,tax_code,first_name,last_name,address) VALUES (?,?,?,?,?)')

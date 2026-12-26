@@ -1,3 +1,4 @@
+import { expandDemoIdentifiers } from '../../fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync, realpathSync } from 'node:fs';
@@ -101,7 +102,7 @@ test('preserves non-Type3 text and only uses its nondegenerate declared bounds',
 
 test('locates standard Type1 text without a FontDescriptor using the production child', async () => {
     const pdf = await PDFDocument.create({ updateMetadata: false });
-    const texts = ['*000ZZ*', '*0000000001*', '*CF_TEST_00000007*', '03/04/2025', 'Prestazione'];
+    const texts = ['*000ZZ*', '*0000000001*', expandDemoIdentifiers('*CF_TEST_00000007*'), '03/04/2025', 'Prestazione'];
     const fonts = [StandardFonts.Courier, StandardFonts.TimesRomanItalic];
     for (const name of fonts) {
         const font = await pdf.embedFont(name);

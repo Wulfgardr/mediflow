@@ -11,7 +11,7 @@ final class PairedPatientsWorkspaceModelPrregTests: XCTestCase {
     func testTerritorialDiscoveryControlsRegionalSurfacesAndHandoff() async throws {
         let spy = SystemActionsSpy()
         let model = makeModel(systemActions: spy)
-        model.configurePairedOnlineForTests(selectedPatient: detail(taxCode: "CF_TEST_00000001"))
+        model.configurePairedOnlineForTests(selectedPatient: detail(taxCode: demoIdentifier(1)))
         for (preset, visible) in [("core", false), ("core+it", false), ("core+it+lom", true)] {
             let payload = Data("{\"nodeId\":\"n\",\"operatingMode\":\"network-home-base\",\"protocolVersion\":\"1.14.0\",\"capabilities\":[],\"territorialPacks\":{\"schemaVersion\":\"mediflow.territorial-packs.v1\",\"revision\":1,\"status\":\"ready\",\"preset\":\"\(preset)\"}}".utf8)
             let response = try JSONDecoder().decode(NetworkCapabilitiesResponse.self, from: payload)
@@ -61,12 +61,12 @@ final class PairedPatientsWorkspaceModelPrregTests: XCTestCase {
     func testOpenPrregHandoffCopiesTaxCodeAndOpensDashboard() async {
         let spy = SystemActionsSpy()
         let model = await makeModel(systemActions: spy)
-        await model.configurePairedOnlineForTests(selectedPatient: detail(taxCode: "CF_TEST_00000001"))
+        await model.configurePairedOnlineForTests(selectedPatient: detail(taxCode: demoIdentifier(1)))
 
         await model.openPrregHandoff()
 
         let actions = await spy.recordedActions()
-        XCTAssertEqual(actions.copiedTexts, ["CF_TEST_00000001"])
+        XCTAssertEqual(actions.copiedTexts, [demoIdentifier(1)])
         XCTAssertEqual(actions.openedURLs, [SissPortalURLs.prescrittivoRegionale])
         XCTAssertEqual(
             actions.openedURLs.first?.absoluteString,
@@ -113,12 +113,12 @@ final class PairedPatientsWorkspaceModelPrregTests: XCTestCase {
     func testOpenPrregHandoffReportsClipboardFailureWithoutHidingSuccessfulOpen() async {
         let spy = SystemActionsSpy(copyResult: false)
         let model = await makeModel(systemActions: spy)
-        await model.configurePairedOnlineForTests(selectedPatient: detail(taxCode: "CF_TEST_00000001"))
+        await model.configurePairedOnlineForTests(selectedPatient: detail(taxCode: demoIdentifier(1)))
 
         await model.openPrregHandoff()
 
         let actions = await spy.recordedActions()
-        XCTAssertEqual(actions.copiedTexts, ["CF_TEST_00000001"])
+        XCTAssertEqual(actions.copiedTexts, [demoIdentifier(1)])
         XCTAssertEqual(actions.openedURLs, [SissPortalURLs.prescrittivoRegionale])
         let statusMessage = await model.statusMessage
         XCTAssertNil(statusMessage)
@@ -129,12 +129,12 @@ final class PairedPatientsWorkspaceModelPrregTests: XCTestCase {
     func testOpenPrregHandoffReportsOpenFailureWithoutHidingSuccessfulCopy() async {
         let spy = SystemActionsSpy(openResult: false)
         let model = await makeModel(systemActions: spy)
-        await model.configurePairedOnlineForTests(selectedPatient: detail(taxCode: "CF_TEST_00000001"))
+        await model.configurePairedOnlineForTests(selectedPatient: detail(taxCode: demoIdentifier(1)))
 
         await model.openPrregHandoff()
 
         let actions = await spy.recordedActions()
-        XCTAssertEqual(actions.copiedTexts, ["CF_TEST_00000001"])
+        XCTAssertEqual(actions.copiedTexts, [demoIdentifier(1)])
         XCTAssertEqual(actions.openedURLs, [SissPortalURLs.prescrittivoRegionale])
         let statusMessage = await model.statusMessage
         XCTAssertNil(statusMessage)

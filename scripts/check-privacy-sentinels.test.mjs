@@ -1,3 +1,4 @@
+import { expandDemoIdentifiers } from '../lib/fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -9,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 const voiceFile = 'lib/desktop-chat/voice-release.test.ts';
 const exceptionsFile = 'scripts/privacy-sentinel-exceptions.json';
 const command = fileURLToPath(new URL('./check-privacy-sentinels.mjs', import.meta.url));
-const voiceTest = `const SPOKEN = [
+const voiceTest = expandDemoIdentifiers(`const SPOKEN = [
     { speaker: 'patient' as const, text: 'Mi chiamo Nomeqaf Inventato.' },
     { speaker: 'patient' as const, text: 'Prendo il ramipril 5 milligrammi, anzi 10 milligrammi ogni mattina.' },
     { speaker: 'doctor' as const, text: 'Pressione 135 su 85.' },
@@ -22,7 +23,7 @@ for (const sentinel of [patientId, otherPatient, actor, 'CF_TEST_00000001', 'Pri
     assert(!wire.includes(sentinel), 'private value on stdio: ' + sentinel);
 }
 for (const sentinel of ['Nomeqaf', 'Inventato', 'milligrammi', 'Pressione', 'Ramipril', voiceId]) assert(!audit.includes(sentinel), 'text in audit: ' + sentinel);
-`;
+`);
 
 function fixture(t, source = voiceTest) {
     const root = mkdtempSync(path.join(tmpdir(), 'mediflow-privacy-sentinels-'));

@@ -1,3 +1,4 @@
+import { demoIdentifier } from '../lib/fixtures/demo-identifiers.mjs';
 import { test, expect } from '@playwright/test';
 import { documentRequests } from './fixtures/trusted-web-request';
 import { bootstrapUnlockedSession, openUnlockedDocument } from './utils';
@@ -6,18 +7,18 @@ test('modifica note con CF storico invalido, mantenendo il rifiuto dei cambi inv
     await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
     const id = await page.evaluate(async () => {
         const response = await fetch('/api/patients', { method: 'POST', headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ firstName: 'Qax', lastName: 'Compatibilità Sintetica', taxCode: 'CF_TEST_00000005' }) });
+            body: JSON.stringify({ firstName: 'Qax', lastName: 'Compatibilità Sintetica', taxCode: demoIdentifier(5) }) });
         if (response.status !== 201) throw new Error(`Creazione legacy: HTTP ${response.status}`);
         return (await response.json()).id as string;
     });
     await openUnlockedDocument(page, `/patients/${id}/edit`);
     const code = page.getByLabel('Codice fiscale', { exact: true });
-    await expect(code).toHaveValue('CF_TEST_00000005');
+    await expect(code).toHaveValue(demoIdentifier(5));
     await page.getByLabel('Note cliniche e contesto', { exact: true }).fill('Nota sintetica di compatibilità');
-    await code.fill('CF_TEST_00000004');
+    await code.fill(demoIdentifier(4));
     await page.getByRole('button', { name: 'Aggiorna scheda', exact: true }).click();
     await expect(page.getByRole('alert').filter({ hasText: 'Controlla il codice fiscale' })).toBeVisible();
-    await code.fill('CF_TEST_00000005');
+    await code.fill(demoIdentifier(5));
     const saved = page.waitForResponse(response => response.request().method() === 'PUT'
         && new URL(response.url()).pathname === `/api/patients/${id}`);
     await page.getByRole('button', { name: 'Aggiorna scheda', exact: true }).click();
@@ -29,7 +30,7 @@ test('modifica note con CF storico invalido, mantenendo il rifiuto dei cambi inv
     const reloaded = await documentRequests(page).get(`/api/patients/${id}`);
     expect(reloaded.status()).toBe(200);
     const stored = await reloaded.json();
-    expect(stored.taxCode).toBe('CF_TEST_00000005');
+    expect(stored.taxCode).toBe(demoIdentifier(5));
     expect(stored.identifierType).toBe('cf');
     expect(stored.version).toBe(2);
     expect(stored.notes).toMatch(/^ENC:/);

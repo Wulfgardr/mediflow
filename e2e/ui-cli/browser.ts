@@ -1,3 +1,4 @@
+import { expandDemoIdentifiers } from '../../lib/fixtures/demo-identifiers.mjs';
 import { chromium, type Browser, type Locator, type Page } from 'playwright';
 import { setTimeout as wait } from 'node:timers/promises';
 import { createHash } from 'node:crypto';
@@ -98,7 +99,7 @@ export async function drive(page: Page, action: Action, output: string): Promise
       }
       break;
     case 'fill':
-      await target!.fill(action.value);
+      await target!.fill(action.value.startsWith('CF_TEST_') ? expandDemoIdentifiers(action.value) : action.value);
       break;
     case 'select':
       await target!.selectOption({ label: action.value });

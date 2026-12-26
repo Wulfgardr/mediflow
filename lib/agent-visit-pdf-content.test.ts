@@ -1,3 +1,4 @@
+import { expandDemoIdentifiers } from './fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -25,7 +26,7 @@ async function paintsBeyondText(bytes: Uint8Array): Promise<boolean> {
 async function syntheticPdf(draw: (document: PDFDocument, page: ReturnType<PDFDocument['addPage']>) => Promise<void> | void) {
     const document = await PDFDocument.create();
     const page = document.addPage([595, 842]);
-    page.drawText('Paziente CF CF_TEST_00000001. Referto sintetico.', { x: 32, y: 790, size: 10, font: await document.embedFont(StandardFonts.Helvetica) });
+    page.drawText(expandDemoIdentifiers('Paziente CF CF_TEST_00000001. Referto sintetico.'), { x: 32, y: 790, size: 10, font: await document.embedFont(StandardFonts.Helvetica) });
     await draw(document, page);
     return document.save();
 }
@@ -44,7 +45,7 @@ test('L4: a text-only PDF stays presentable, anything painted beside the text se
 });
 
 test('L4: the note PDF written by the Ambulatorio plugin is text only', async () => {
-    const rendered = spawnSync(process.execPath, [renderer], { input: JSON.stringify(['Codice fiscale paziente: CF_TEST_00000001', '', 'S: Controllo sintetico.']), maxBuffer: 1 << 24 });
+    const rendered = spawnSync(process.execPath, [renderer], { input: JSON.stringify([expandDemoIdentifiers('Codice fiscale paziente: CF_TEST_00000001'), '', 'S: Controllo sintetico.']), maxBuffer: 1 << 24 });
     assert.equal(rendered.status, 0, String(rendered.stderr));
     assert.equal(await paintsBeyondText(new Uint8Array(rendered.stdout)), false);
 });

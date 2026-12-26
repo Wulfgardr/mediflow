@@ -1,3 +1,4 @@
+import { expandDemoIdentifiers } from '../../fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createAbsentProviderLifecycleV2, transitionProviderLifecycleV2 } from './provider-lifecycle.ts';
@@ -368,7 +369,7 @@ test('nega input con identificativi in chiaro prima di leggere il secret e senza
     const run = (input: string) => executeAnthropicMessagesV2({ lifecycle: enabled(), evidence: EVIDENCE, secretRef: SECRET_REF,
         broker: createProviderSecretBrokerV2({ now: () => 1_000, readEnv: () => { envReads += 1; return SECRET; } }),
         input, now: () => 1_000, transport: async () => { transportCalls += 1; return { status: 200, body: JSON.stringify(RESPONSE) }; } });
-    for (const input of ['Paziente CF_TEST_00000011 con febbre.', 'Email sintetica@example.org per contatti.', 'Tessera TEAM_TEST_0000000005.',
+    for (const input of [expandDemoIdentifiers('Paziente CF_TEST_00000011 con febbre.'), 'Email sintetica@example.org per contatti.', expandDemoIdentifiers('Tessera TEAM_TEST_0000000005.'),
         'Allegato lettera-dimissione.pdf.']) {
         await assert.rejects(run(input), (error: unknown) => error instanceof AnthropicMessagesV2Error && error.code === 'identifiers_in_clear', input);
     }

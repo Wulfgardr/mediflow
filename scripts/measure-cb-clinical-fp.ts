@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { expandDemoIdentifiers, maskDemoIdentifiers } from '../lib/fixtures/demo-identifiers.mjs';
 /** Compare local rules only. Text comes exclusively from frozen repository fixtures. */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -21,12 +22,12 @@ export async function measureClinicalFalsePositives() {
     const started = performance.now();
     const baselineBytes = fs.readFileSync(path.join(ROOT, BASELINE_FILE));
     if (sha(baselineBytes) !== BASELINE_SHA256) throw new Error('baseline_snapshot_changed');
-    const baseline = JSON.parse(baselineBytes.toString('utf8')) as FrozenBaseline;
+    const baseline = JSON.parse(expandDemoIdentifiers(baselineBytes.toString('utf8'))) as FrozenBaseline;
     if (baseline.baseline !== BASE) throw new Error('baseline_identity_mismatch');
     const sets = [];
     for (const name of ['cb-clinical-independent', 'cb-clinical-challenge']) {
         const file = path.join(ROOT, `scripts/fixtures/${name}.json`), bytes = fs.readFileSync(file);
-        const corpus = JSON.parse(bytes.toString('utf8')) as { syntheticOnly: boolean; counts: unknown; entries: Entry[] };
+        const corpus = JSON.parse(expandDemoIdentifiers(bytes.toString('utf8'))) as { syntheticOnly: boolean; counts: unknown; entries: Entry[] };
         if (corpus.syntheticOnly !== true) throw new Error('synthetic_corpus_required');
         const frozen = baseline.sets.find(set => set.name === name);
         if (!frozen || frozen.corpusSha256 !== sha(bytes) || frozen.results.length !== corpus.entries.length) throw new Error('baseline_corpus_mismatch');
@@ -77,7 +78,7 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
     const report = await measureClinicalFalsePositives();
     const index = process.argv.indexOf('--out');
     if (index < 0 || !process.argv[index + 1]) throw new Error('--out NEW_JSON required');
-    fs.writeFileSync(process.argv[index + 1], JSON.stringify(report, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+    fs.writeFileSync(process.argv[index + 1], maskDemoIdentifiers(JSON.stringify(report, null, 2)) + '\n', { flag: 'wx', mode: 0o600 });
     for (const set of report.sets) console.log(JSON.stringify({ corpus: set.name, newSpans: set.newSpans,
         falsePositiveSpans: set.falsePositiveSpans, clinicalWords: set.newlyRemovedClinicalWords }));
 }

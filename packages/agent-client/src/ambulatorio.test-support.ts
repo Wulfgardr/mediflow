@@ -1,3 +1,4 @@
+import { demoIdentifier } from '../../../lib/fixtures/demo-identifiers.mjs';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -12,7 +13,7 @@ import { MANDATE_MAX_DURATION_MS, type AgentOperation } from '../../../lib/agent
 import { agentCassetteFixture } from '../../../lib/test-fixtures/agent-cassette';
 import { saveAgentCredential, saveAgentRegistration } from './credentials';
 
-export const cf = 'CF_TEST_00000001', sentinel = 'SYNTHETIC_CLI_VISIT_ONLY_6742';
+export const cf = demoIdentifier(1), sentinel = 'SYNTHETIC_CLI_VISIT_ONLY_6742';
 export async function fixture(model: 'local' | 'openai' = 'local', scopes?: AgentOperation[]) {
     const f = await agentCassetteFixture(scopes, model), root = fs.mkdtempSync(path.join(os.tmpdir(), 'mediflow-agent-command-'));
     const files = path.join(root, 'input'), credentials = path.join(root, 'private'); fs.mkdirSync(files); fs.mkdirSync(credentials, { mode: 0o700 });

@@ -1,3 +1,4 @@
+import { demoIdentifier } from '../lib/fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { after, before, test } from 'node:test';
@@ -167,7 +168,7 @@ for (const [action, method, fallback] of [
 const DIARY = [{ id: 'synthetic-visit', patientId: PATIENT_ID, type: 'visit', title: 'Visita sintetica', content: 'Visita inventata',
     date: '2026-01-02T09:00:00.000Z', attachments: [], version: 1 }];
 const SHEET_ROWS = { '/api/entries': DIARY };
-const sheetPatient = () => patient({ taxCode: 'CF_TEST_00000120' });
+const sheetPatient = () => patient({ taxCode: demoIdentifier(120) });
 const CONTEXT_PATH = '/api/agent-mandates/local-kit/context';
 
 async function chooseSheetAction(page: Page, name: string) {
@@ -200,7 +201,7 @@ test('scheda: PDF e contesto per Codex portano ciò che è stato registrato altr
     });
     await page.reload();
     await expect(page.getByText('Visita inventata').first()).toBeVisible();
-    archive.record = patient({ taxCode: 'CF_TEST_00000120', version: 4, exemptions: ['013'],
+    archive.record = patient({ taxCode: demoIdentifier(120), version: 4, exemptions: ['013'],
         allergies: [{ substance: 'Penicillina', severity: 'severe' }],
         diagnoses: [{ system: 'ICD-10', code: 'I10', description: 'Diagnosi sintetica', date: '2026-01-03T09:00:00.000Z' }] });
     const scale = { ...DIARY[0], type: 'scale', content: '' };

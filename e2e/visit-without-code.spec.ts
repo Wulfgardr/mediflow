@@ -1,3 +1,4 @@
+import { demoIdentifier } from '../lib/fixtures/demo-identifiers.mjs';
 import { expect, test } from './fixtures/isolated-runtime';
 import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
@@ -9,7 +10,7 @@ import type { Locator, Page, TestInfo } from '@playwright/test';
 import { agentVisitPassphrase, createSyntheticAgentMandate } from './agent-visit-utils';
 
 const captures = process.env.MEDIFLOW_SENZA_CODICE_CAPTURES;
-const motherCode = 'CF_TEST_00000053';
+const motherCode = demoIdentifier(53);
 test.describe.configure({ retries: 0 });
 
 async function prepare(page: Page, url: string, info: TestInfo) {

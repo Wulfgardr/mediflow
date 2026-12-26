@@ -1,3 +1,4 @@
+import { demoIdentifier } from './fixtures/demo-identifiers.mjs';
 import { auditInsertFaults } from './test-fixtures/audit-insert-faults';
 import { syntheticTaxCode } from './patient-identity.test-support.ts';
 import { bindSyntheticArchiveSessions } from './security/web-auth-lifecycle-owner-test-fixture';
@@ -148,7 +149,7 @@ test('identità compatibile: POST web legacy conserva SYN e CF dichiarato invali
     assert.equal(response.status, 201, await response.clone().text());
     assert.equal((readBack('legacy-syn').patient as { tax_code: string }).tax_code, taxCode);
     const rejected = await create('web-legacy', 'invalid-declared', {
-        body: { identifierType: 'cf', taxCode: 'CF_TEST_00000005' },
+        body: { identifierType: 'cf', taxCode: demoIdentifier(5) },
     });
     assert.equal(rejected.status, 400);
     assert.match((await rejected.json()).error, /Controlla il codice fiscale/);
@@ -159,13 +160,13 @@ test('identità compatibile: PUT web preserva il CF storico invariato e rifiuta 
     reset(); newSession('identity-compat-update');
     const id = 'legacy-invalid-cf';
     dbServer.insert(patients).values({ id, firstName: 'Qax', lastName: 'Sintetica',
-        taxCode: 'CF_TEST_00000005', identifierType: 'cf' }).run();
+        taxCode: demoIdentifier(5), identifierType: 'cf' }).run();
     const detail = load('../app/api/patients/[id]/route.ts') as typeof import('../app/api/patients/[id]/route.ts');
     const update = (body: Record<string, unknown>) => detail.PUT(new Request(`http://127.0.0.1/api/patients/${id}`, {
         method: 'PUT', headers: { 'content-type': 'application/json', 'x-mediflow-archive-generation': state.generation },
         body: JSON.stringify(body),
     }), { params: Promise.resolve({ id }) });
-    for (const identity of [{}, { identifierType: 'cf', taxCode: 'CF_TEST_00000005' }]) {
+    for (const identity of [{}, { identifierType: 'cf', taxCode: demoIdentifier(5) }]) {
         const before = readBack(id).patient as { version: number; tax_code: string; identifier_history: string };
         const response = await update({ version: before.version, notes: 'ENC:iv:synthetic-notes', ...identity });
         assert.equal(response.status, 200, await response.clone().text());
@@ -175,7 +176,7 @@ test('identità compatibile: PUT web preserva il CF storico invariato e rifiuta 
         assert.equal(after.version, before.version + 1);
     }
     const before = readBack(id);
-    const rejected = await update({ version: 3, identifierType: 'cf', taxCode: 'CF_TEST_00000004' });
+    const rejected = await update({ version: 3, identifierType: 'cf', taxCode: demoIdentifier(4) });
     assert.equal(rejected.status, 400);
     assert.match((await rejected.json()).error, /Controlla il codice fiscale/);
     assert.deepEqual(readBack(id), before);

@@ -1,3 +1,4 @@
+import { demoIdentifier } from '../lib/fixtures/demo-identifiers.mjs';
 import { expect, test } from './fixtures/isolated-runtime';
 import Database from 'better-sqlite3';
 import { unzipSync } from 'fflate';
@@ -86,7 +87,7 @@ for (const recipient of ['chatgpt_codex_local', 'claude_desktop'] as const) test
     await page.getByRole('button', { name: 'Approva ' + code, exact: true }).click();
     const id = await page.evaluate(async () => {
         const response = await fetch('/api/patients', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ firstName: 'Enote', lastName: 'Sintetica', taxCode: 'CF_TEST_00000007', birthDate: '1980-01-01', diagnoses: [] }) });
+            body: JSON.stringify({ firstName: 'Enote', lastName: 'Sintetica', taxCode: demoIdentifier(7), birthDate: '1980-01-01', diagnoses: [] }) });
         if (!response.ok) throw new Error('synthetic_patient_unavailable');
         return (await response.json()).id as string;
     });
@@ -270,7 +271,7 @@ for (const recipient of ['chatgpt_codex_local', 'claude_desktop'] as const) test
 
         expect(problems).toEqual([]);
         expect(requested.filter(url => !url.startsWith('about:'))).toEqual([]);
-        for (const local of ['Sintetica', 'Enote', 'CF_TEST_00000007', id, data, work]) expect(wire.join('\n')).not.toContain(local);
+        for (const local of ['Sintetica', 'Enote', demoIdentifier(7), id, data, work]) expect(wire.join('\n')).not.toContain(local);
         expect(roster()).toEqual(shipped);
         expect(await verify()).toEqual({ version: delivered.version, revision, fingerprint: delivered.fingerprint });
         child.stdin.end();

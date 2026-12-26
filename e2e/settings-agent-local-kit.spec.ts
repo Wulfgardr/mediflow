@@ -1,3 +1,4 @@
+import { demoIdentifier } from '../lib/fixtures/demo-identifiers.mjs';
 import { randomUUID } from 'node:crypto';
 import { readAgentRegistration } from '../packages/agent-client/src/credentials';
 import { sealAgentItemNode } from '../packages/agent-client/src/cassette-crypto';
@@ -63,7 +64,7 @@ test('il medico rinnova, scollega e riprende la pulizia del kit nelle impostazio
         const headers = { Authorization: 'Bearer ' + credential.token };
         const agentContext = await request.get(isolatedRuntime.url + '/api/agent/v1/context', { headers });
         const { publicKey } = await agentContext.json();
-        const fiscalCode = 'CF_TEST_00000007';
+        const fiscalCode = demoIdentifier(7);
         const created = await documentRequests(page).post('/api/patients', { data: { firstName: 'Enote', lastName: 'Sintetica', taxCode: fiscalCode } });
         expect(created.status()).toBe(201);
         const patient = await created.json();

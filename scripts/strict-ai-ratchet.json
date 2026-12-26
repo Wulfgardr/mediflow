@@ -973,11 +973,6 @@
   "e2e/analytics-read-states.spec.ts": {
     "type-assertion": 1
   },
-  "e2e/anydoc-consumer-diagnostic.ts": {
-    "catch-discards-error": 5,
-    "exact-optional-property-types": 1,
-    "type-assertion": 4
-  },
   "e2e/anydoc-keyboard-chooser.ts": {
     "type-assertion": 1
   },
@@ -1068,9 +1063,6 @@
   "e2e/diary-backup-composition.spec.ts": {
     "no-unchecked-indexed-access": 3,
     "type-assertion": 2
-  },
-  "e2e/disabled-model-preference-restart.spec.ts": {
-    "type-assertion": 4
   },
   "e2e/disclosure.spec.ts": {
     "no-unchecked-indexed-access": 1,
@@ -1270,10 +1262,6 @@
     "no-unchecked-indexed-access": 46,
     "type-assertion": 1
   },
-  "e2e/native-chat-access-frame.spec.ts": {
-    "no-unchecked-indexed-access": 18,
-    "type-assertion": 142
-  },
   "e2e/navigation-semantics.spec.ts": {
     "no-unchecked-indexed-access": 2,
     "type-assertion": 1
@@ -1428,14 +1416,6 @@
   "e2e/retention-qualification.spec.ts": {
     "no-unchecked-indexed-access": 2,
     "type-assertion": 7
-  },
-  "e2e/runtime-twin.spec.ts": {
-    "exact-optional-property-types": 1,
-    "type-assertion": 4
-  },
-  "e2e/runtime-workbench.spec.ts": {
-    "exact-optional-property-types": 1,
-    "no-unchecked-indexed-access": 13
   },
   "e2e/scales-read-states.spec.ts": {
     "no-unchecked-indexed-access": 47,
@@ -2504,9 +2484,6 @@
   "lib/chat-card/card-profile.ts": {
     "no-unchecked-indexed-access": 3
   },
-  "lib/chat-card/clinical-card-broker.test.ts": {
-    "type-assertion": 2
-  },
   "lib/chat-card/clinical-identifiers.ts": {
     "no-unchecked-indexed-access": 11
   },
@@ -2516,31 +2493,12 @@
   "lib/chat-card/clinical-profile.ts": {
     "no-unchecked-indexed-access": 2
   },
-  "lib/chat-card/document-synthesis.test.ts": {
-    "no-explicit-any": 4,
-    "no-unchecked-indexed-access": 2
-  },
-  "lib/chat-card/icd-lookup.test.ts": {
-    "no-explicit-any": 4,
-    "no-unchecked-indexed-access": 2
-  },
   "lib/chat-card/local-voice.test.ts": {
-    "catch-discards-error": 1,
-    "no-explicit-any": 9,
-    "no-unchecked-indexed-access": 4
-  },
-  "lib/chat-card/patient-insight.test.ts": {
-    "no-explicit-any": 12,
-    "no-unchecked-indexed-access": 5,
-    "type-assertion": 2
-  },
-  "lib/chat-card/smart-import.test.ts": {
-    "no-explicit-any": 4,
-    "no-unchecked-indexed-access": 2
+    "catch-discards-error": 1
   },
   "lib/chat-card/synthetic-card-broker.test.ts": {
-    "no-unchecked-indexed-access": 23,
-    "type-assertion": 6
+    "no-unchecked-indexed-access": 22,
+    "type-assertion": 5
   },
   "lib/chat-card/synthetic-fixtures.ts": {
     "no-unchecked-indexed-access": 1,
@@ -2877,10 +2835,6 @@
     "exact-optional-property-types": 3,
     "no-unchecked-indexed-access": 1,
     "type-assertion": 2
-  },
-  "lib/clinical-rich-text-gpui-parity.test.ts": {
-    "no-unchecked-indexed-access": 1,
-    "type-assertion": 1
   },
   "lib/clinical-scales-regression.test.ts": {
     "no-unchecked-indexed-access": 30,
@@ -3645,9 +3599,6 @@
     "exact-optional-property-types": 1,
     "type-assertion": 2
   },
-  "lib/list-query-server-isolation.test.ts": {
-    "type-assertion": 2
-  },
   "lib/live-query.ts": {
     "eslint-disable-without-reason": 2
   },
@@ -3933,7 +3884,7 @@
     "type-assertion": 7
   },
   "lib/patient-create-required-audit.test.ts": {
-    "type-assertion": 31
+    "type-assertion": 28
   },
   "lib/patient-create-service.test.ts": {
     "no-unchecked-indexed-access": 2,
@@ -4158,7 +4109,7 @@
   },
   "lib/patient-restore-required-audit.test.ts": {
     "no-unchecked-indexed-access": 1,
-    "type-assertion": 33
+    "type-assertion": 24
   },
   "lib/patient-structured-fields.test.ts": {
     "no-unchecked-indexed-access": 7,
@@ -5943,10 +5894,6 @@
   "plugins/mediflow-synthetic/src/stdio.mjs": {
     "catch-discards-error": 1
   },
-  "scripts/anydoc-http-diagnostic.cjs": {
-    "catch-discards-error": 3,
-    "empty-catch": 1
-  },
   "scripts/anydoc-local-extraction-worker.mjs": {
     "catch-discards-error": 2
   },
@@ -5984,15 +5931,6 @@
   },
   "scripts/capture-readme-screenshots.mjs": {
     "empty-catch": 1
-  },
-  "scripts/chat-card-clinical-owner.mjs": {
-    "catch-discards-error": 1
-  },
-  "scripts/chat-card-native-owner.mjs": {
-    "catch-discards-error": 2
-  },
-  "scripts/chat-card-process-owner.mjs": {
-    "catch-discards-error": 1
   },
   "scripts/chatgpt-account/account-browser.test.ts": {
     "exact-optional-property-types": 1,

@@ -1,3 +1,4 @@
+import { demoIdentifier } from '../fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { restrictNewPrivateDirectory } from '../../scripts/windows-private-directory.mjs';
@@ -144,12 +145,12 @@ function sampleContextPayload() {
 
 function syntheticIdentity(taxCode: string) {
     return {
-        firstName: 'NomeSintetico', lastName: 'CognomeSintetico', taxCode,
+        firstName: 'Test', lastName: 'Esempio', taxCode,
         birthDate: '1980-01-01T00:00:00.000Z', address: 'Via Sintetica 1', phone: '0000000000', caregiver: null,
     };
 }
 
-function contextRequest(taxCode = 'CF_TEST_00000001') {
+function contextRequest(taxCode = demoIdentifier(7)) {
     return { context: sampleContextPayload(), sourceTaxCode: taxCode, identity: syntheticIdentity(taxCode) };
 }
 
@@ -253,7 +254,7 @@ test('blocks unauthenticated, cross-origin, bearer, and disconnected exports wit
 test('exports audited patient context when kit is active, rolls back file on audit failure, hides cfHash on GET, and clears on DELETE', async () => {
     await connectKit();
     const request = contextRequest();
-    const reference = kitReference('CF_TEST_00000001');
+    const reference = kitReference(demoIdentifier(7));
 
     failAuditOnce = true;
     const failedAuditRes = await fetch(`${origin}/context`, {
@@ -276,6 +277,7 @@ test('exports audited patient context when kit is active, rolls back file on aud
     assert.equal(exported.status, 'exported');
     assert.deepEqual(Object.keys(exported).sort(), ['expiresAt', 'exportedAt', 'status']);
     assert.doesNotMatch(exportedText, /\bTEST\b/i);
+    assert.equal(exportedText.toLowerCase().includes(demoIdentifier(7).slice(-4).toLowerCase()), false);
 
     const contextFile = path.join(contextDir, `${reference}.json`);
     assert.equal(fs.existsSync(contextFile), true);
@@ -293,6 +295,7 @@ test('exports audited patient context when kit is active, rolls back file on aud
     assert.equal(listed.count, 1);
     assert.deepEqual(listed.items, [{ exportedAt: exported.exportedAt, expiresAt: exported.expiresAt }]);
     assert.doesNotMatch(listText, /\bTEST\b/i);
+    assert.equal(listText.toLowerCase().includes(demoIdentifier(7).slice(-4).toLowerCase()), false);
 
     const deleteRes = await fetch(`${origin}/context`, {
         method: 'DELETE',
@@ -312,7 +315,7 @@ test('exports audited patient context when kit is active, rolls back file on aud
 });
 
 test('revalidates kit authorization after awaiting POST body if disconnected mid-flight', async () => {
-    const request = contextRequest('CF_TEST_00000048');
+    const request = contextRequest(demoIdentifier(48));
     const encoded = new TextEncoder().encode(JSON.stringify(request));
     const mid = Math.floor(encoded.length / 2);
     let releaseSecondHalf!: () => void;
@@ -351,7 +354,7 @@ test('revalidates kit authorization after awaiting POST body if disconnected mid
     assert.deepEqual(contextFiles(), []);
 });
 
-const KIT_PATIENT_TAX_CODE = 'CF_TEST_00000132';
+const KIT_PATIENT_TAX_CODE = demoIdentifier(93);
 const kitPatient: Patient = {
     id: 'pat-kit-identity',
     firstName: 'Generico',
@@ -372,14 +375,16 @@ const compact = (value: string) => value.toLowerCase().replace(/[\s,.\-+/]/gu, '
 
 async function exportThroughClient(patient: Patient) {
     const now = new Date('2026-11-01T09:00:00Z');
+    const code = demoIdentifier(93).toLowerCase();
+    const spacedCode = [code.slice(0, 3), code.slice(3, 6), code.slice(6, 11), code.slice(11)].join(' ');
     const entries = [
         { id: 'k1', patientId: patient.id, date: now, type: 'visit' as const, title: 'Visita con GENERICO GENERICI',
-            content: '<p>generico  generici, nata il 01/01/1980, CF CF_ESEMPIO_044, '
+            content: `<p>generico  generici, nata il 01/01/1980, CF ${spacedCode}, `
                 + 'accompagnata da nomedemoy provasintetica e dalla vicina TerzaPersonaSintetica. Recapito +39 300-0000003, '
                 + 'abita in via dei tigli sintetici, 12. Ricovero dal 12/10/2026, ramipril sospeso.</p>',
             createdAt: now, updatedAt: now },
         { id: 'k2', patientId: patient.id, date: now, type: 'note' as const, title: 'Telefonata',
-            content: 'Promemoria CF finale qa01. Generici Generico richiama al 3000000003. Ritira i farmaci nomedemoy  provasintetica, consegna in via dei tigli  sintetici 12.', createdAt: now, updatedAt: now },
+            content: `Promemoria CF finale ${code.slice(-4)}. Generici Generico richiama al 3000000003. Ritira i farmaci nomedemoy  provasintetica, consegna in via dei tigli  sintetici 12.`, createdAt: now, updatedAt: now },
     ];
     const payload = buildAgentPatientContextPayload({
         patient,
@@ -433,15 +438,15 @@ test('Invia a Codex: identity written in notes and free-text fields never reache
 
 test('Invia a Codex: a context whose identity does not match it, or that brings its own reference, is refused and nothing is written', async () => {
     await connectKit();
-    const request = contextRequest('CF_TEST_00000048');
-    const mismatched = { ...request, identity: { ...request.identity, taxCode: 'CF_TEST_00000132' } };
+    const request = contextRequest(demoIdentifier(48));
+    const mismatched = { ...request, identity: { ...request.identity, taxCode: demoIdentifier(93) } };
     assert.equal((await postContext(mismatched)).status, 400);
     assert.equal((await postContext(request.context)).status, 400);
-    const ownReference = { ...request, context: { ...request.context, patient: { ...request.context.patient, cfHash: plainSha256('CF_TEST_00000048') } } };
+    const ownReference = { ...request, context: { ...request.context, patient: { ...request.context.patient, cfHash: plainSha256(demoIdentifier(48)) } } };
     assert.equal((await postContext(ownReference)).status, 400);
     const withBirthYear = { ...request, context: { ...request.context, patient: { ...request.context.patient, birthYear: 1975 } } };
     assert.equal((await postContext(withBirthYear)).status, 400);
-    const withSuffix = { ...request, context: { ...request.context, patient: { taxCodeLast4: 'QA01' } } };
+    const withSuffix = { ...request, context: { ...request.context, patient: { taxCodeLast4: demoIdentifier(48).slice(-4) } } };
     assert.equal((await postContext(withSuffix)).status, 400);
     assert.deepEqual(contextFiles(), []);
 });
@@ -502,12 +507,12 @@ test('Invia a Codex: a kit connected before the secret existed gets it on the fi
 test('an earlier kit manifest clears contexts containing a suffix before publishing v2', async () => {
     await connectKit();
     const secret = kitSecret();
-    const old = kitReference('CF_TEST_00000001');
+    const old = kitReference(demoIdentifier(7));
     const obsoleteFile = path.join(contextDir, old + '.json');
     fs.writeFileSync(referenceFile, JSON.stringify({ segreto: secret }));
     fs.mkdirSync(contextDir, { recursive: true, mode: 0o700 });
     fs.writeFileSync(obsoleteFile, JSON.stringify({
-        schema: 'mediflow.agent_patient_context.v2', patient: { cfHash: old, taxCodeLast4: 'QA02' },
+        schema: 'mediflow.agent_patient_context.v2', patient: { cfHash: old, taxCodeLast4: demoIdentifier(7).slice(-4) },
         exportedAt: Date.now(), expiresAt: Date.now() + 3600000,
     }), { mode: 0o600 });
     assert.equal((await (await fetch(origin + '/context')).json()).count, 0);
@@ -534,8 +539,8 @@ test('an export bound to a previous registration cannot install a key or publish
 test('Invia a Codex: two concurrent first exports create one secret', async () => {
     await connectedKitWithoutSecret();
     const patients = [
-        { cf: 'CF_TEST_00000001', diagnosis: 'Diagnosi sintetica A' },
-        { cf: 'CF_TEST_00000143', diagnosis: 'Diagnosi sintetica B' },
+        { cf: demoIdentifier(7), diagnosis: 'Diagnosi sintetica A' },
+        { cf: demoIdentifier(143), diagnosis: 'Diagnosi sintetica B' },
     ];
     const responses = await Promise.all(patients.map(({ cf, diagnosis }) => {
         const request = contextRequest(cf);
@@ -550,6 +555,7 @@ test('Invia a Codex: two concurrent first exports create one secret', async () =
         const bytes = fs.readFileSync(path.join(contextDir, kitReference(cf, secret) + '.json'), 'utf8');
         assert.equal(JSON.parse(bytes).diagnoses[0].description, diagnosis);
         assert.doesNotMatch(bytes, /\bTEST\b|taxCodeLast4/i);
+        assert.equal(bytes.toLowerCase().includes(cf.slice(-4).toLowerCase()), false);
     }
     fs.rmSync(contextDir, { recursive: true, force: true });
 });
@@ -637,7 +643,7 @@ async function exportContextForCleanup(taxCode: string) {
 
 test('an unreadable context directory is reported as unavailable and does not produce a complete-clear audit', { skip: process.platform === 'win32' }, async t => {
     await connectKit();
-    const file = await exportContextForCleanup('CF_TEST_00000132');
+    const file = await exportContextForCleanup(demoIdentifier(93));
     const contextDir = path.dirname(file);
     fs.chmodSync(contextDir, 0o755);
     try {
@@ -662,8 +668,8 @@ test('an unreadable context directory is reported as unavailable and does not pr
 
 test('a failed context deletion reports its count and leaves the complete-clear audit for a successful retry', async t => {
     await connectKit();
-    const removed = await exportContextForCleanup('CF_TEST_00000132');
-    const preserved = fs.realpathSync(await exportContextForCleanup('CF_TEST_00000103'));
+    const removed = await exportContextForCleanup(demoIdentifier(93));
+    const preserved = fs.realpathSync(await exportContextForCleanup(demoIdentifier(103)));
     const auditsBefore = countCompleteClearAudits();
     const unlink = fs.unlinkSync;
     const failure = t.mock.method(fs, 'unlinkSync', (target: fs.PathLike) => {
@@ -694,7 +700,7 @@ test('a failed context deletion reports its count and leaves the complete-clear 
 
 test('disconnect revokes access and clears contexts despite a broken manifest, then retries credential cleanup', async t => {
     await connectKit();
-    const file = await exportContextForCleanup('CF_TEST_00000132');
+    const file = await exportContextForCleanup(demoIdentifier(93));
     const store = createAgentLocalKitStore(database);
     const { agentRef } = store.status(actor);
     assert.ok(agentRef);

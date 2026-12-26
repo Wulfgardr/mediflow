@@ -1,3 +1,4 @@
+import { expandDemoIdentifiers } from './fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
@@ -5,10 +6,10 @@ import { createRedactionSession } from './ai-redaction-session';
 import { clinicalIdentifierSpans } from './chat-card/clinical-identifiers';
 import { measureClinicalFalsePositives } from '../scripts/measure-cb-clinical-fp';
 
-const challenge = JSON.parse(fs.readFileSync(new URL('../scripts/fixtures/cb-clinical-challenge.json', import.meta.url), 'utf8'));
+const challenge = JSON.parse(expandDemoIdentifiers(fs.readFileSync(new URL('../scripts/fixtures/cb-clinical-challenge.json', import.meta.url), 'utf8')));
 const group = (categories: string[]) => challenge.entries.filter((e: { category: string }) => categories.includes(e.category));
 const measurement = measureClinicalFalsePositives();
-const observed = JSON.parse(fs.readFileSync(new URL('../docs/quality/cb-clinical-fp-20261113-before.json', import.meta.url), 'utf8'));
+const observed = JSON.parse(expandDemoIdentifiers(fs.readFileSync(new URL('../docs/quality/cb-clinical-fp-20261113-before.json', import.meta.url), 'utf8')));
 
 test('C-B review P1: ordinary sixteen-letter clinical observations are never tax codes', () => {
     for (const entry of group(['tax-prose'])) {
@@ -45,7 +46,7 @@ for (const [label, categories] of [
 });
 
 test('C-B frozen clinical corpus never exceeds its declared new-word deletion budget', async () => {
-    const budget = JSON.parse(fs.readFileSync(new URL('../scripts/fixtures/cb-clinical-fp-budget.json', import.meta.url), 'utf8'));
+    const budget = JSON.parse(expandDemoIdentifiers(fs.readFileSync(new URL('../scripts/fixtures/cb-clinical-fp-budget.json', import.meta.url), 'utf8')));
     const report = await measurement;
     for (const set of report.sets) {
         assert.equal(set.corpusSha256, budget.corpora[set.name].sha256);

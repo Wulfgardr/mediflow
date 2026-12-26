@@ -1,3 +1,4 @@
+import { demoIdentifier } from '../../fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -8,7 +9,7 @@ import {
 import { dossierFactRef, splitDossierUnits } from './dossier-import';
 import { dossierFieldRecheck, dossierServiceItemCategory, preparedTokens, verifyPreparedFields, DOSSIER_PREPARED_SCHEMA, parsePreparedExtraction, type PreparedFactInput } from './dossier-prepared';
 
-const patient = { id: 'pa', firstName: 'Xdemo', lastName: 'Zcase', taxCode: 'CF_TEST_00000007', version: 1, diagnoses: [], exemptions: [] };
+const patient = { id: 'pa', firstName: 'Xdemo', lastName: 'Zcase', taxCode: demoIdentifier(7), version: 1, diagnoses: [], exemptions: [] };
 const live = { patientId: patient.id, signal: new AbortController().signal, isCurrent: () => true };
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 

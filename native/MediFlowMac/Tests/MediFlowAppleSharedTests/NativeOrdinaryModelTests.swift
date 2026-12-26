@@ -194,7 +194,7 @@ final class NativeOrdinaryModelTests: XCTestCase {
         let initialMessage = model.message
         model.observe(workspace)
         let patient = HomeBasePatientDetail(id: "synthetic-patient", firstName: "Qax", lastName: "Sintetica",
-            birthDate: nil, taxCode: "CF_TEST_00000001", address: nil, phone: nil, caregiver: nil,
+            birthDate: nil, taxCode: demoIdentifier(1), address: nil, phone: nil, caregiver: nil,
             exemptions: nil, diagnoses: nil, monitoringProfile: nil, statusReason: nil, notes: nil,
             aiSummary: nil, documentInsights: nil, isAdi: false, isArchived: false, version: 1,
             ambulatoryId: "synthetic-ambulatory", createdAt: nil, updatedAt: nil)

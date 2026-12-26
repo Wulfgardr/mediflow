@@ -1,3 +1,4 @@
+import { demoIdentifier } from '../lib/fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createRequire, registerHooks } from 'node:module';
@@ -49,9 +50,9 @@ function loadPanel(): Panel {
 const patient = (id: string, lastName: string, firstName: string, taxCode: string): DossierPatient =>
     ({ id, lastName, firstName, taxCode, birthDate: '1980-01-01', diagnoses: [], exemptions: [] });
 const patients = [
-    patient('p1', 'Casoqag', 'Nomeq', 'CF_TEST_00000149'),
-    patient('p2', 'Esempio', 'Qax', 'CF_TEST_00000129'),
-    patient('p3', 'Esempio', 'Nomeg', 'CF_TEST_00000144'),
+    patient('p1', 'Casoqag', 'Nomeq', demoIdentifier(149)),
+    patient('p2', 'Esempio', 'Qax', demoIdentifier(129)),
+    patient('p3', 'Esempio', 'Nomeg', demoIdentifier(144)),
 ];
 
 test('il titolo del gruppo distingue gli omonimi anche se il JSON mostra la stessa data', () => {
@@ -68,7 +69,7 @@ test('il selettore pazienti filtra per cognome, nome e codice fiscale senza perd
     assert.deepEqual(ids(''), ['p1', 'p2', 'p3']);
     assert.deepEqual(ids('esempio'), ['p2', 'p3']);
     assert.deepEqual(ids('qax esempio'), ['p2']);
-    assert.deepEqual(ids('smpxqq'), ['p3']);
+    assert.deepEqual(ids(demoIdentifier(144).slice(0, 6).toLowerCase()), ['p3']);
     assert.deepEqual(ids('nessuno'), []);
     assert.deepEqual(ids('casoqag', 'p3'), ['p1', 'p3']);
 });

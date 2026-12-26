@@ -1,3 +1,4 @@
+import { demoIdentifier } from '../lib/fixtures/demo-identifiers.mjs';
 import { test, expect } from './fixtures/isolated-runtime';
 import { bootstrapUnlockedSession, openPatientSection, openUnlockedDocument } from './utils';
 import { webcrypto } from 'node:crypto';
@@ -15,7 +16,7 @@ test('saving a therapy from the ICD catalog preserves the chart’s unreadable d
     await bootstrapUnlockedSession(page, pin);
     const patientId = await page.evaluate(async () => {
         const response = await fetch('/api/patients', { method: 'POST', headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ firstName: 'Scheda', lastName: 'Protetta', taxCode: 'CF_TEST_00000130', birthDate: '1980-01-01T00:00:00.000Z', diagnoses: [] }) });
+            body: JSON.stringify({ firstName: 'Scheda', lastName: 'Protetta', taxCode: demoIdentifier(130), birthDate: '1980-01-01T00:00:00.000Z', diagnoses: [] }) });
         if (!response.ok) throw new Error(`Synthetic patient: HTTP ${response.status}`);
         return (await response.json() as { id: string }).id;
     });

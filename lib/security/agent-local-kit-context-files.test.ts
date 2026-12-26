@@ -1,3 +1,4 @@
+import { demoIdentifier } from '../fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { restrictNewPrivateDirectory } from '../../scripts/windows-private-directory.mjs';
@@ -61,8 +62,8 @@ test('writes private 0700/0600 context files, auto-purges expired entries, and c
     try {
         const { kitDir } = makeKitFixture(root);
         const now = 1_750_000_000_000;
-        const first = sampleEnvelope('CF_TEST_00000001', now);
-        const expired = sampleEnvelope('CF_TEST_00000048', now - 25 * 60 * 60 * 1000);
+        const first = sampleEnvelope(demoIdentifier(1), now);
+        const expired = sampleEnvelope(demoIdentifier(48), now - 25 * 60 * 60 * 1000);
 
         writeLocalKitPatientContext(kitDir, first, now);
         writeLocalKitPatientContext(kitDir, expired, now - 25 * 60 * 60 * 1000);
@@ -102,7 +103,7 @@ test('rejects symlink context directory and clears contexts explicitly', async (
         const outside = path.join(root, 'outside');
         fs.mkdirSync(outside, { mode: 0o700 });
         fs.symlinkSync(outside, path.join(kitDir, LOCAL_KIT_CONTEXT_DIR_NAME), 'junction');
-        const env = sampleEnvelope('CF_TEST_00000001', Date.now());
+        const env = sampleEnvelope(demoIdentifier(1), Date.now());
         assert.throws(() => writeLocalKitPatientContext(kitDir, env), LocalKitPathError);
 
         fs.unlinkSync(path.join(kitDir, LOCAL_KIT_CONTEXT_DIR_NAME));

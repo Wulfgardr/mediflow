@@ -1,3 +1,4 @@
+import { expandDemoIdentifiers } from './fixtures/demo-identifiers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { reviewAgentFact } from './agent-visit-facts';
@@ -54,7 +55,7 @@ function denied(voice: Voice): string[] {
 }
 
 const fileName = 'nota-visita.pdf';
-const notePdf = (line: string) => `Codice fiscale paziente: CF_TEST_00000007\nData visita: 2026-12-12\n\nS: Visita sintetica.\n\nPassi del dettato per i fatti strutturati:\n${line}`;
+const notePdf = (line: string) => expandDemoIdentifiers(`Codice fiscale paziente: CF_TEST_00000007\nData visita: 2026-12-12\n\nS: Visita sintetica.\n\nPassi del dettato per i fatti strutturati:\n${line}`);
 function read({ kind, values, quote }: Voice, line: string, speech?: string) {
     const fact = reviewVisitFact(kind, values, notePdf(line), quote, fileName, speech?.split('\n\n'));
     assert.ok(fact, line);

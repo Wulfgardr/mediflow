@@ -1,3 +1,4 @@
+import { demoIdentifier } from '../lib/fixtures/demo-identifiers.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import Database from 'better-sqlite3';
@@ -5,7 +6,7 @@ import { expect, test } from './fixtures/isolated-runtime';
 import { bootstrapUnlockedSession, unlockIfNeeded } from './utils';
 import type { Page } from '@playwright/test';
 
-const taxCode = 'CF_TEST_00000007';
+const taxCode = demoIdentifier(7);
 
 async function syntheticPatient(page: Page, birthDate: string, withCode: boolean) {
     return page.evaluate(async input => {

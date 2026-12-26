@@ -1,3 +1,4 @@
+import { expandDemoIdentifiers } from '../lib/fixtures/demo-identifiers.mjs';
 import path from 'node:path';
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
@@ -7,8 +8,8 @@ import { bootstrapUnlockedSession, onboardingPassphrase, openDocumentActions, op
 import { syntheticTaxCode } from '../lib/patient-identity.test-support';
 
 const PIN = '314159';
-const NRE = 'NRE_TEST_000001';
-const PAIR = 'NRE_TEST_000002';
+const NRE = expandDemoIdentifiers('NRE_TEST_000001');
+const PAIR = expandDemoIdentifiers('NRE_TEST_000002');
 const subject = (taxCode: string) => ['Cognome: Prova', 'Nome: Xloga', `Codice fiscale paziente: ${taxCode}`];
 const QUESTION = 'Quale attesa chiude questo referto?';
 const CONFIRM = 'Ho controllato le fonti e confermo che appartengono alla scheda scelta.';

@@ -1,3 +1,4 @@
+import { demoIdentifier } from '../lib/fixtures/demo-identifiers.mjs';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
@@ -73,11 +74,11 @@ test('approved packages propose in the Web visit only what is missing from the r
     await switchPreset(page, 'core+it+lom');
 
     const plain = await seedPatient(page, {
-        firstName: 'Qax', taxCode: 'CF_TEST_00000066', exemptions: ['013'], hba1c,
+        firstName: 'Qax', taxCode: demoIdentifier(66), exemptions: ['013'], hba1c,
         diagnoses: [{ code: '5A11', description: 'Diabete mellito di tipo 2' }],
     });
     const renal = await seedPatient(page, {
-        firstName: 'Nomeg', taxCode: 'CF_TEST_00000135', exemptions: ['013'],
+        firstName: 'Nomeg', taxCode: demoIdentifier(135), exemptions: ['013'],
         diagnoses: [{ code: '5A11', description: 'Diabete mellito di tipo 2' }, { code: 'GB61', description: 'Malattia renale cronica' }],
     });
 
@@ -181,7 +182,7 @@ test('a refused item leaves the whole gesture unwritten, and a lost answer is re
     await bootstrapUnlockedSession(page, '314159');
     await switchPreset(page, 'core+it+lom');
     const patientId = await seedPatient(page, {
-        firstName: 'Xloga', taxCode: 'CF_TEST_00000079', exemptions: ['013'],
+        firstName: 'Xloga', taxCode: demoIdentifier(79), exemptions: ['013'],
         diagnoses: [{ code: '5A11', description: 'Diabete mellito di tipo 2' }],
     });
 

@@ -1,3 +1,4 @@
+import { demoIdentifier } from './fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -44,7 +45,7 @@ function seed() {
     ]).run();
     dbServer.insert(patients).values({
         id: 'synthetic-test-patient', firstName: 'Xdemo', lastName: 'Sintetico',
-        taxCode: 'CF_TEST_00000060', version: 1, notes: 'ENC:synthetic:note',
+        taxCode: demoIdentifier(60), version: 1, notes: 'ENC:synthetic:note',
     }).run();
     dbServer.insert(patientsToAmbulatories).values({
         patientId: 'synthetic-test-patient', ambulatoryId: 'other-test',

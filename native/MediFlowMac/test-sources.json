@@ -48,6 +48,7 @@
     "ClinicalWorkspaceReadPrivacyTests.swift",
     "ClinicalWorkspaceViewsTests.swift",
     "CryptoServiceTests.swift",
+    "DemoIdentifierTests.swift",
     "DiagnosesCodecTests.swift",
     "DocumentInsightsCodecTests.swift",
     "EntryFilteringTests.swift",

@@ -1,3 +1,4 @@
+import { demoIdentifier } from '../fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { randomUUID } from 'node:crypto';
@@ -66,7 +67,7 @@ test('a visit deposited by the connected kit stays applicable after the first co
     restrictNewPrivateDirectory(kitPath);
     const status = kit.saveKitPath(kitPath, fixture.session.userId, generation);
     kit.exportContext({ patient: {}, diagnoses: [], therapies: [], exemptions: [], allergies: [], observations: [], recentNotes: [], openCheckups: [] },
-        'CF_TEST_00000001', fixture.session.userId, generation, status);
+        demoIdentifier(1), fixture.session.userId, generation, status);
     assert.equal(kit.status(fixture.session.userId).agentRef, connection.agentRef);
     const receipt = applyAgentVisit(request, fixture.session, { ...pending, expectedVersion: version() });
     assert.equal(receipt.status, 'applied');

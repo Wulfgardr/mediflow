@@ -1,3 +1,4 @@
+import { expandDemoIdentifiers } from '../../fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { extractDossierSourceBytes } from './dossier-extraction-host';
@@ -257,8 +258,8 @@ const variableProfile: DossierPrescriptionProfile = {
 
 const variableSheet: PrescriptionPrint[] = [
     { text: 'Schema sintetico', x: 0.11, y: 0.102 },
-    { text: 'PRE00', x: 0.58, y: 0.102 },
-    { text: 'SERIAL0012', x: 0.64, y: 0.102 },
+    { text: SYNTHETIC_NRE.slice(0, 5), x: 0.58, y: 0.102 },
+    { text: SYNTHETIC_NRE.slice(5), x: 0.64, y: 0.102 },
     { text: 'Assistito', x: 0.11, y: 0.211 },
     { text: SYNTHETIC_SUBJECT, x: 0.28, y: 0.211 },
     { text: SYNTHETIC_DATE, x: 0.58, y: 0.211 },
@@ -322,7 +323,7 @@ test('a nearby line with its own code opens a new item instead of borrowing the 
 
 test('rejects gaps between NRE segments and conflicts between a stated type and a verified code zone', async () => {
     const { map } = await read([
-        ...variableSheet.map((step) => step.text === 'SERIAL0012' ? { ...step, x: 0.78 }
+        ...variableSheet.map((step) => step.text === SYNTHETIC_NRE.slice(5) ? { ...step, x: 0.78 }
             : step.text === '000000033 - Prodotto Gamma' ? { ...step, text: '99.12.A Prestazione Gamma' } : step),
         { text: 'Categoria sintetica F', x: 0.12, y: 0.312 },
     ]);
@@ -384,8 +385,8 @@ test('a configured code column derives a type only from the allowed format in th
 test('the local host reads seven cited fields from a native reminder with typed NRE cells and a separate date label', async () => {
     const previous = process.env.MEDIFLOW_DOSSIER_PRESCRIPTION_PROFILES;
     process.env.MEDIFLOW_DOSSIER_PRESCRIPTION_PROFILES = JSON.stringify([typedPrescriptionProfile]);
-    const medication = typedPrescriptionSheet('medication').map((line) => line.text === '*SERIAL0012*'
-        ? { ...line, text: '*SERIAL0009*' } : line);
+    const medication = typedPrescriptionSheet('medication').map((line) => line.text === `*${SYNTHETIC_NRE.slice(5)}*`
+        ? { ...line, text: `*${expandDemoIdentifiers('NRE_TEST_000009').slice(5)}*` } : line);
     const { map, result } = await read(typedPrescriptionSheet('service'), medication).finally(() => {
         if (previous === undefined) delete process.env.MEDIFLOW_DOSSIER_PRESCRIPTION_PROFILES;
         else process.env.MEDIFLOW_DOSSIER_PRESCRIPTION_PROFILES = previous;
@@ -397,7 +398,7 @@ test('the local host reads seven cited fields from a native reminder with typed 
     for (const [index, row] of result.rows.entries()) {
         assert.deepEqual(row.issues, []);
         assert.equal(row.fields.subject?.value, SYNTHETIC_SUBJECT);
-        assert.equal(row.fields.nre?.value, index === 0 ? SYNTHETIC_NRE : 'NRE_TEST_000009');
+        assert.equal(row.fields.nre?.value, index === 0 ? SYNTHETIC_NRE : expandDemoIdentifiers('NRE_TEST_000009'));
         assert.equal(row.fields.date?.value, '2025-04-03');
         assert.equal(row.fields.kind?.value, index === 0 ? 'service' : 'medication');
         assert.equal(row.fields.description?.value, index === 0 ? 'Prestazione Alfa' : 'Prodotto Alfa soluzione di prova');
@@ -406,7 +407,7 @@ test('the local host reads seven cited fields from a native reminder with typed 
         const cited = (field: 'subject' | 'nre' | 'date') => row.fields[field]?.citations.map(({ stepId }) =>
             map.pages[index].steps.find(({ id }) => id === stepId)?.text);
         assert.deepEqual(cited('subject'), [`*${SYNTHETIC_SUBJECT}*`]);
-        assert.deepEqual(cited('nre'), ['*PRE00*', index === 0 ? '*SERIAL0012*' : '*SERIAL0009*']);
+        assert.deepEqual(cited('nre'), [`*${SYNTHETIC_NRE.slice(0, 5)}*`, index === 0 ? `*${SYNTHETIC_NRE.slice(5)}*` : `*${expandDemoIdentifiers('NRE_TEST_000009').slice(5)}*`]);
         assert.deepEqual(cited('date'), [SYNTHETIC_DATE]);
         assert.equal(verifyDossierPrescriptionRow(result, row), row);
     }
@@ -428,9 +429,9 @@ test('split NRE cells corroborate identical reprints and decline invalid, partia
     const reprint = [{ ...prefix, y: 0.122 }, { ...serial, y: 0.122 }];
     const substitute = (replacement: PrescriptionPrint) => base.map((line) => line === serial ? replacement : line);
     const { map } = await read([...base, ...reprint],
-        [...base, reprint[0], { ...reprint[1], text: '*SERIAL0009*' }], [...base, reprint[1]],
-        substitute({ ...serial, text: '*ISBN000012*' }), substitute({ ...serial, text: '*SERIAL0012' }),
-        substitute({ ...serial, y: 0.087 }), substitute({ ...serial, text: '*PRE00*' }));
+        [...base, reprint[0], { ...reprint[1], text: `*${expandDemoIdentifiers('NRE_TEST_000009').slice(5)}*` }], [...base, reprint[1]],
+        substitute({ ...serial, text: '*ISBN000012*' }), substitute({ ...serial, text: `*${SYNTHETIC_NRE.slice(5)}` }),
+        substitute({ ...serial, y: 0.087 }), substitute({ ...serial, text: `*${SYNTHETIC_NRE.slice(0, 5)}*` }));
     const result = readDossierPrescription(map, [typedPrescriptionProfile]);
     assert.equal(result.rows.length, 7);
     assert.equal(result.rows[0].fields.nre?.value, SYNTHETIC_NRE);
@@ -514,7 +515,7 @@ test('an equivalence group printed before an active ingredient names a medicatio
         '99.99.A Prestazione fittizia',
     ];
     const { map } = await read(...rows.map((row, index) => base.map((step) => step.y === 0.41 && step.x === 0.12 ? { ...step, text: row }
-        : step.text === '*SERIAL0012*' ? { ...step, text: `*000000000${index + 1}*` } : step)));
+        : step.text === `*${SYNTHETIC_NRE.slice(5)}*` ? { ...step, text: `*000000000${index + 1}*` } : step)));
     const profile: DossierPrescriptionProfile = { ...typedPrescriptionProfile, inlineCode: 'aic',
         bareCode: { position: 'prefix', formats: ['service_dotted', 'equivalence_group'] } };
     const result = readDossierPrescription(map, [profile]);

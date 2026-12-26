@@ -1,3 +1,4 @@
+import { demoIdentifier } from '../fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -87,7 +88,7 @@ test('buildFhirBundleFromRecords maps a minimal patient fixture deterministicall
             id: 'patient-minimal',
             firstName: 'Qax',
             lastName: 'Zexample',
-            taxCode: 'CF_TEST_00000093',
+            taxCode: demoIdentifier(93),
             birthDate: '1980-01-01T00:00:00.000Z',
             address: '',
             phone: '',
@@ -127,7 +128,7 @@ test('buildFhirBundleFromRecords maps scale metadata to an Observation resource'
             id: 'patient-scale',
             firstName: 'Qax',
             lastName: 'Zexample',
-            taxCode: 'CF_TEST_00000093',
+            taxCode: demoIdentifier(93),
         },
         entries: [
             {
@@ -166,7 +167,7 @@ test('diagnoses without persisted ids keep unique deterministic Condition ids', 
             id: 'patient-diagnosis-without-ids',
             firstName: 'Qax',
             lastName: 'Zexample',
-            taxCode: 'CF_TEST_00000093',
+            taxCode: demoIdentifier(93),
             diagnoses: [
                 {
                     code: 'E11.9',

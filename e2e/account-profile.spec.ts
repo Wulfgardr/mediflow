@@ -1,3 +1,4 @@
+import { demoIdentifier } from '../lib/fixtures/demo-identifiers.mjs';
 import { expect, test } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { openUnlockedDocument, unlockIfNeeded, bootstrapUnlockedSession, lockAllTabsAndSignIn } from './utils';
@@ -132,14 +133,14 @@ test('physician tax code is validated, saved and reread from the profile', async
     const code = page.getByLabel('Codice fiscale', { exact: true });
     const save = page.getByRole('button', { name: 'Salva profilo', exact: true });
     await expect(save).toBeEnabled();
-    await code.fill('CF_TEST_00000009');
+    await code.fill(demoIdentifier(9));
     await save.click();
     await expect(page.getByRole('status').filter({ hasText: 'Codice fiscale non valido.' })).toBeVisible();
-    await code.fill('cf_test_00000011');
+    await code.fill(demoIdentifier(11).toLowerCase());
     await save.click();
     await expect(page.getByRole('status').filter({ hasText: 'Profilo salvato.' })).toBeVisible();
     await page.reload(); await unlockIfNeeded(page, process.env.E2E_PIN || '1234');
-    await expect(code).toHaveValue('CF_TEST_00000011');
+    await expect(code).toHaveValue(demoIdentifier(11));
     await testInfo.attach('physician-tax-code', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
     await code.fill('');
     await save.click();

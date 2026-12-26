@@ -1,3 +1,4 @@
+import { demoIdentifier, expandDemoIdentifiers } from '../../fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createAbsentProviderLifecycleV2, transitionProviderLifecycleV2 } from './provider-lifecycle.ts';
@@ -302,7 +303,7 @@ test('nega input con identificativi in chiaro prima di leggere il secret e senza
     const run = (input: string) => executeOpenAIResponsesV2({ lifecycle: enabled(), evidence: EVIDENCE, secretRef: SECRET_REF,
         broker: createProviderSecretBrokerV2({ now: () => 1_000, readEnv: () => { envReads += 1; return SECRET; } }),
         input, now: () => 1_000, transport: async () => { transportCalls += 1; return { status: 200, body: JSON.stringify(RESPONSE) }; } });
-    for (const input of ['Paziente CF_TEST_00000011 con febbre.', 'Paziente CF_ESEMPIO_020 con febbre.', 'Nato il 17/03/1948.',
+    for (const input of [expandDemoIdentifiers('Paziente CF_TEST_00000011 con febbre.'), `Paziente ${demoIdentifier(11).replace(/^(.{6})(.{5})(.+)$/u, '$1 $2 $3')} con febbre.`, 'Nato il 17/03/1948.',
         'Vedi referto_cardiologia.pdf allegato.', 'Recapito 300 0000001.', 'Firmato Dott. Xdemo Zcase.', 'Residente a Milano, via Demo 12.']) {
         await assert.rejects(run(input), (error: unknown) => error instanceof OpenAIResponsesV2Error && error.code === 'identifiers_in_clear', input);
     }

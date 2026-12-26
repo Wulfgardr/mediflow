@@ -1,3 +1,4 @@
+import { demoIdentifier, expandDemoIdentifiers } from '../../fixtures/demo-identifiers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -8,9 +9,9 @@ import { collectDossierTaxCodes, evaluateDossierGroupIdentity } from './dossier-
 import { resolveDocumentTaxCodeRoles } from './document-identity-resolution';
 import { DOSSIER_PREPARED_SCHEMA } from './dossier-prepared';
 
-const PRESCRIPTION_PATIENT_CF = 'CF_TEST_00000054';
-const PRESCRIPTION_DOCTOR_CF = 'CF_TEST_00000018';
-const FOREIGN_CF = 'CF_TEST_00000036';
+const PRESCRIPTION_PATIENT_CF = demoIdentifier(54);
+const PRESCRIPTION_DOCTOR_CF = demoIdentifier(18);
+const FOREIGN_CF = demoIdentifier(36);
 const WHITE_PRESCRIPTION_HEADER = 'Prescrizione di farmaci non a carico del SSN - Ricetta Bianca Elettronica - Promemoria per il paziente';
 const WHITE_PRESCRIPTION_TEXT = [
     WHITE_PRESCRIPTION_HEADER,
@@ -100,7 +101,7 @@ test('WUL-950: the Dossier verifier still rejects foreign and ambiguous CFs', ()
         WHITE_PRESCRIPTION_TEXT.replace(WHITE_PRESCRIPTION_HEADER, 'Referto che cita la Ricetta Bianca Elettronica'),
         WHITE_PRESCRIPTION_TEXT.replace('Citta di Prova XX,', '\fCitta di Prova XX,'),
         WHITE_PRESCRIPTION_TEXT.replace(PRESCRIPTION_DOCTOR_CF, `${PRESCRIPTION_DOCTOR_CF}   ${FOREIGN_CF}`),
-        WHITE_PRESCRIPTION_TEXT.replace(PRESCRIPTION_DOCTOR_CF, 'CF_TEST_00000017'),
+        WHITE_PRESCRIPTION_TEXT.replace(PRESCRIPTION_DOCTOR_CF, demoIdentifier(17)),
         `${WHITE_PRESCRIPTION_TEXT}\nDati aggiuntivi:\n${FOREIGN_CF}`,
         `${WHITE_PRESCRIPTION_TEXT}\nDati aggiuntivi:\n${PRESCRIPTION_DOCTOR_CF}`,
     ];
@@ -116,7 +117,7 @@ test('WUL-950: the Dossier verifier still rejects foreign and ambiguous CFs', ()
 test('WUL-950: the Dossier verifier still accepts an SSN electronic prescription', () => {
     const text = [
         'Promemoria della ricetta elettronica SSN',
-        'NRE: NRE_TEST_000011',
+        expandDemoIdentifiers('NRE: NRE_TEST_000011'),
         `CODICE FISCALE ASSISTITO: ${PRESCRIPTION_PATIENT_CF}`,
         'PRESCRIZIONE: FARMACO SINTETICO',
         `CODICE FISCALE MEDICO PRESCRITTORE: ${PRESCRIPTION_DOCTOR_CF}`,

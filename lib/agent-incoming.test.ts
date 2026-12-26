@@ -1,3 +1,4 @@
+import { demoIdentifier, expandDemoIdentifiers } from './fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import test, { mock, type TestContext } from 'node:test';
 import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
@@ -44,7 +45,7 @@ const { findTaxCodeNames } = await import('./domain/documents/dossier-identity.t
 const { readWorkspacePatientDirectory } = await import('./workspace-patient-directory.ts');
 const { agentVisitAwaitsReview, inspectAgentVisit, prepareAgentApplication, visitTherapy } = await import('./agent-visit-review.ts');
 
-const database = dbServer.$client, actor = fixture.session.userId, cf = 'CF_TEST_00000001';
+const database = dbServer.$client, actor = fixture.session.userId, cf = demoIdentifier(1);
 database.prepare('UPDATE patients SET tax_code=? WHERE id=?').run(cf, fixture.patientId);
 const generation = archiveGenerationForSession(fixture.session)!;
 const quote = 'LOINC 2345-7. Glucosio 100 mg/dL intervallo 70 110';
@@ -318,7 +319,7 @@ const textHash = (value: string) => createHash('sha256').update(value).digest('h
 const pending = (review: NonNullable<ReturnType<typeof shownVisit>>) => review.visit.items.filter(item => !review.appliedItemIds.includes(item.id)).map(item => item.id).sort();
 
 test('a doctor stamp leaves a visit applicable only when the code has no other occurrence', async () => {
-    const prescriberCode = 'CF_TEST_00000011';
+    const prescriberCode = demoIdentifier(11);
     const indent = ' '.repeat(87);
     const stampedText = `Ricetta cartacea\nAssistito codice fiscale ${cf}\n\n${indent}Dott. QADD CASON\n${indent}CF: ${prescriberCode}`;
     const deposit = (text: string) => depositCassette('local', false, [
@@ -1578,7 +1579,7 @@ const previousArchiveWithoutPdf = 'Visita da un archivio precedente. Controlla c
 const unknownPerson = 'Visita da un archivio precedente. Cerca la persona e controlla che cosa è già in cartella.';
 const unverifiedDeposit = 'Non è stato possibile verificare l’autorizzazione al deposito.';
 
-const correctedCode = 'CF_TEST_00000011';
+const correctedCode = demoIdentifier(11);
 async function partialVisit(t: TestContext, beforeFirst = () => {}, withPdf = true) {
     const ambulatoryId = randomUUID(), signal = db.getSessionReadSignal();
     database.prepare('INSERT INTO ambulatories (id, name) VALUES (?, ?)').run(ambulatoryId, 'Sede ' + ambulatoryId);
@@ -1688,7 +1689,7 @@ test('la scheda registrata non disponibile o ambigua ferma la visita anche con u
 test('un PDF col vecchio codice o con un terzo codice ferma la visita parziale', async t => {
     const f = await partialVisit(t);
     const before = snapshot();
-    for (const code of [cf, 'CF_TEST_00000040']) {
+    for (const code of [cf, demoIdentifier(40)]) {
         const row = await (await fetch(inbox + '?visit=' + f.visitId)).json();
         const review = await inspectAgentVisit(row, [patient(), f.recipient], null, f.signal, async bytes => {
             const pdf = await contentReadPdf(bytes);
@@ -1753,7 +1754,7 @@ test('senza un destinatario verificabile la visita non si abbina al vecchio codi
 
 test('una visita di un archivio precedente senza destinatario mostra i dati del deposito e i dubbi del PDF, senza scegliere una scheda', async () => {
     const f = await depositCassette('local', false, [{ kind: 'note', value: { text: soap } },
-        { kind: 'pdf', value: { name: 'referto.pdf' }, pdf: syntheticPdf('Paziente CF CF_TEST_00000040') },
+        { kind: 'pdf', value: { name: 'referto.pdf' }, pdf: syntheticPdf(expandDemoIdentifiers('Paziente CF CF_TEST_00000040')) },
         { kind: 'pdf', value: { name: 'lettera.pdf' }, pdf: syntheticPdf('Paziente CF ' + cf) }],
         { fiscalCode: cf, firstName: 'Qaw', lastName: 'Diversa', desktopPatientId: fixture.patientId });
     await reread();
@@ -1762,7 +1763,7 @@ test('una visita di un archivio precedente senza destinatario mostra i dati del 
     await reread();
     const { patient: matched, newPatient, blockers } = shownVisit(f.visitId) ?? assert.fail('Visita assente');
     assert.deepEqual([matched, newPatient], [null, null]);
-    assert.deepEqual(blockers, ['Identità da verificare nel PDF referto.pdf: CF_TEST_00000040', unknownPerson]);
+    assert.deepEqual(blockers, [expandDemoIdentifiers('Identità da verificare nel PDF referto.pdf: CF_TEST_00000040'), unknownPerson]);
     const { html, title, code } = await drawnVisit(f.visitId);
     assert.deepEqual([title, code], ['Identità da confermare', undefined]);
     for (const shown of [...blockers, 'Nel deposito: Diversa Qaw ' + cf]) assert.ok(html.includes(shown), shown);
