@@ -929,6 +929,26 @@ extension MobileVisitTests {
         XCTAssertEqual(reopened.dossiers.count, 1)
     }
 
+    func testTheReviewShowsTheContactsReadFromTheMacEvenAfterTheCopyExpired() async throws {
+        let before = MobileVisitPerson(birthYear: 1950, address: "Via Test Demo 001", phone: "00 0000 0001")
+        let after = MobileVisitPerson(birthYear: 1950, address: "Via Test Demo 002", phone: "00 0000 0002")
+        var clock = instant
+        let mobile = model(now: { clock })
+        await mobile.prepare(patientID: "synthetic-patient", online: VisitTestReader(dossier: dossier(person: before)), consent: true)
+        let id = try XCTUnwrap(mobile.selectedNote?.id)
+        mobile.saveNote("Appunto", for: id)
+        XCTAssertEqual(mobile.selectedNote?.updated(from: mobile.onlineReview).person, before)
+        for later in [60.0, 90_000] {
+            clock = instant.addingTimeInterval(later)
+            await mobile.reviewOnline(id: id, freshLogin: { _ in VisitTestReader(dossier: self.dossier(at: clock, person: after), login: 2) })
+            XCTAssertNotNil(mobile.onlineReview)
+            XCTAssertEqual(mobile.selectedNote?.updated(from: mobile.onlineReview).person, after)
+        }
+        let other = dossier(context: context(patient: "synthetic-other"), person: after)
+        XCTAssertNotEqual(mobile.selectedNote?.updated(from: other).person, after)
+        XCTAssertNotEqual(try store.read(key: key).first?.dossier.person, after)
+    }
+
     func testPhoneNumbersAreReadFromFreeTextWithoutGuessing() {
         for (text, expected) in [("00 0000000", ["tel:000000000"]), ("00/0000000", ["tel:000000000"]),
                                  ("+39 300 0000000", ["tel:+393000000000"]),

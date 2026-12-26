@@ -38,6 +38,20 @@ final class ClinicalWorkspaceViewsTests: XCTestCase {
         XCTAssertEqual(mac.rows.map(\.id), ["today", "next"])
     }
 
+    func testTheMobileAgendaNeverHidesOverdueCheckupsItCannotRead() async {
+        let now = Date(timeIntervalSince1970: 1_750_000_000)
+        let tied = (0..<501).map {
+            HomeBaseCheckupSummary(id: "tied-\($0)", patientId: "p1", date: now.addingTimeInterval(-3 * 86_400), title: "Controllo", notes: nil, status: "pending",
+                source: nil, version: 1, createdAt: nil, updatedAt: nil, deletedAt: nil, deletionReason: nil)
+        }
+        let phone = AgendaWorkspaceModel(connectionProvider: { self.connection(S6MockDataSource(details: self.details(self.detail(id: "p1")), scopedCheckups: tied)) },
+                                         now: { now }, includesOverdue: true)
+        await phone.load()
+        guard case .failed(let message) = phone.state else { return XCTFail("Un elenco incompleto non passa per completo") }
+        XCTAssertTrue(message.hasPrefix("Impossibile caricare l'agenda:"))
+        XCTAssertTrue(phone.rows.isEmpty)
+    }
+
     func testDiaryDecryptsClinicalFieldsWithTestMasterKey() async {
         let encryptedTitle = CryptoService.encryptField(CryptoService.jsonEncode("Visita domiciliare")!, masterKey: key)!
         let encryptedContent = CryptoService.encryptField(CryptoService.jsonEncode("Quadro stabile")!, masterKey: key)!

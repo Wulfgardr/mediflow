@@ -98,7 +98,7 @@ struct MobileVisitWorkspaceView: View {
                                        choose: { consentFor = $0 }, open: openPrepared)
                 .toolbar { back("Chiudi", leavePreparation) }
         } else if let visit = model.selectedNote {
-            visitPage(visit)
+            visitPage(visit.updated(from: model.onlineReview))
         } else {
             home
         }
@@ -139,7 +139,7 @@ struct MobileVisitWorkspaceView: View {
         let isWriting = writingID == visit.id
         Group {
             if reviews(visit) {
-                MobileVisitReviewView(visit: visit, dossier: model.onlineReview ?? model.selected,
+                MobileVisitReviewView(visit: visit, dossier: model.onlineReview ?? model.selected, isLive: model.onlineReview != nil,
                     change: model.onlineReview == nil ? nil : model.statusMessage, message: problem,
                     text: model.text(for: visit.id), isWide: isWide, isWorking: isWorking,
                     setDate: { model.setVisitDate($0, for: visit.id) }, settle: { model.settleDoubt($0, for: visit.id) },

@@ -4,6 +4,7 @@ import SwiftUI
 struct MobileVisitReviewView: View {
     let visit: MobileVisitRetainedNote
     let dossier: MobileVisitDossier?
+    let isLive: Bool
     let change: String?
     let message: String?
     let text: String
@@ -35,7 +36,7 @@ struct MobileVisitReviewView: View {
                     }
                     .coordinateSpace(.named(Self.space))
             } secondary: {
-                if let dossier { MobileVisitSheetPage(visit: visit, dossier: dossier, isLive: true, chapter: $chapter) }
+                if let dossier { MobileVisitSheetPage(visit: visit, dossier: dossier, isLive: isLive, chapter: $chapter) }
             }
         }
         .modifier(VisitHeader(visit: visit, allergies: visit.shownAllergies(in: dossier)))
@@ -52,7 +53,7 @@ struct MobileVisitReviewView: View {
                 VisitNoteCard(visit: visit, text: text, setDate: setDate)
                     .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.space)).maxY } action: { measure(note: $0) }
                     .id("note-end")
-                if !isWide, let dossier { MobileVisitSheet(visit: visit, dossier: dossier, isLive: true) }
+                if !isWide, let dossier { MobileVisitSheet(visit: visit, dossier: dossier, isLive: isLive) }
             }
             .foregroundStyle(PlatformColors.ink)
             .frame(maxWidth: VisitMetrics.readableWidth)

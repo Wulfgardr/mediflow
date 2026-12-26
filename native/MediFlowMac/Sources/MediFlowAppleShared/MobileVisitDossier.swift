@@ -271,7 +271,7 @@ struct MobileVisitRetainedNote: Identifiable, Equatable {
     let registrations: [MobileVisitRegistration]
     let acquiredAt: Date
     let expiresAt: Date
-    let person: MobileVisitPerson?
+    private(set) var person: MobileVisitPerson?
     let allergies: MobileVisitAllergies
     let doubts: [String]
 
@@ -283,4 +283,11 @@ struct MobileVisitRetainedNote: Identifiable, Equatable {
     }
 
     func accessibilityLabel(for action: String) -> String { "\(action), \(label), \(dateLine)" }
+
+    func updated(from live: MobileVisitDossier?) -> Self {
+        guard let live, live.context == context else { return self }
+        var updated = self
+        updated.person = live.person
+        return updated
+    }
 }

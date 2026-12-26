@@ -424,7 +424,8 @@ final class AgendaWorkspaceModel: ObservableObject {
                 credentials: connection.credentials, sessionCookie: connection.sessionCookie, ambulatoryId: connection.ambulatoryId)
             let fresh = page.filter { seen.insert($0.id).inserted }
             found += fresh.filter { $0.date < today }
-            guard page.count == Self.pageSize, !fresh.isEmpty else { return found }
+            guard page.count == Self.pageSize else { return found }
+            guard !fresh.isEmpty else { throw HomeBaseClientError.contract }
             start = page.last?.date
         }
     }
