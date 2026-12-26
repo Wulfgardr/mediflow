@@ -1,7 +1,7 @@
 import { demoIdentifier, expandDemoIdentifiers } from './fixtures/demo-identifiers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { buildPatientReport } from './report-service';
 
 async function renderReport(
@@ -20,13 +20,53 @@ async function renderReport(
     );
     const pdf = await getDocument({ data: report.bytes.slice(), verbosity: 0 }).promise;
     const pages: string[] = [];
+    const placed: PlacedText[] = [];
+    const notePages: number[] = [];
     for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
-        const content = await (await pdf.getPage(pageNumber)).getTextContent();
+        const page = await pdf.getPage(pageNumber);
+        const content = await page.getTextContent();
+        const { fnArray, argsArray } = await page.getOperatorList();
+        if (fnArray.some((operation: number, index: number) => operation === OPS.setFillRGBColor && Object.values(argsArray.at(index) ?? {}).join() === '255,252,235')) notePages.push(pageNumber);
+        content.items.forEach((item: { str?: string; width?: number; transform?: number[] }) => {
+            const [size = 0, , , , left = 0, baseline = 0] = item.transform ?? [];
+            if (item.str?.trim()) placed.push({ page: pageNumber, str: item.str, left, right: left + (item.width ?? 0), baseline, size });
+        });
         pages.push(content.items.flatMap((item: { str?: string }) => item.str?.trim() ? [item.str.trim()] : []).join(' '));
     }
     await pdf.destroy();
-    return { filename: report.filename, pages, text: pages.join(' ') };
+    return { filename: report.filename, pages, placed, notePages, text: pages.join(' ') };
 }
+
+type PlacedText = { page: number; str: string; left: number; right: number; baseline: number; size: number };
+
+const A4 = { width: 595.28, height: 841.89 };
+const SIDE_MARGIN = 14 * 72 / 25.4;
+const EDGE_MARGIN = 12 * 72 / 25.4;
+
+function assertInsideMargins(placed: PlacedText[]) {
+    for (const item of placed) {
+        assert.ok(item.left >= SIDE_MARGIN - 0.5 && item.right <= A4.width - SIDE_MARGIN + 0.5, `fuori dai margini laterali: ${JSON.stringify(item)}`);
+        assert.ok(item.baseline >= EDGE_MARGIN && item.baseline + item.size <= A4.height - EDGE_MARGIN, `fuori dalla pagina: ${JSON.stringify(item)}`);
+    }
+}
+
+function assertNoOverlap(placed: PlacedText[]) {
+    placed.forEach((item, index) => {
+        for (const other of placed.slice(index + 1)) {
+            const covered = item.page === other.page && Math.abs(item.baseline - other.baseline) < Math.min(item.size, other.size) * 0.7
+                && item.left < other.right - 0.5 && other.left < item.right - 0.5;
+            assert.ok(!covered, `testi sovrapposti: ${JSON.stringify([item, other])}`);
+        }
+    });
+}
+
+function assertOnceInOrder(text: string, words: string[]) {
+    const wanted = new Set(words);
+    assert.deepEqual(text.split(/[\s,]+/u).filter((word) => wanted.has(word)), words);
+}
+
+const numbered = (prefix: string, length: number) => Array.from({ length }, (_, index) => `${prefix}${String(index).padStart(4, '0')}`);
+const synthetic = (overrides: Record<string, unknown> = {}) => ({ firstName: 'Generico', lastName: 'Esempio', taxCode: demoIdentifier(7), ...overrides });
 
 const count = (text: string, part: string) => text.split(part).length - 1;
 
@@ -335,4 +375,97 @@ test('the report names the identifier for what it is and does not fail without o
     }
     assert.ok((await render({ taxCode: '' })).includes('Codice Fiscale: N/D'));
     assert.ok((await render({ taxCode: null })).includes('Codice Fiscale: N/D'));
+});
+
+test('a note longer than a page continues on the next ones, every word once and on the same background', async () => {
+    const words = numbered('nota', 2200);
+    const { text, placed, notePages } = await renderReport(synthetic({ notes: words.join(' ') }), [], [], [], []);
+    assertOnceInOrder(text, words);
+    assert.equal(count(text, 'Note Globali:'), 1);
+    assertInsideMargins(placed);
+    assertNoOverlap(placed);
+    const written = [...new Set(placed.filter((item) => item.str.includes('nota')).map((item) => item.page))];
+    assert.ok(written.length >= 3, `pagine della nota: ${written}`);
+    assert.deepEqual(notePages, written);
+});
+
+test('a note keeps every line whichever line falls at the bottom of the page', async () => {
+    for (let length = 36; length <= 64; length += 1) {
+        const lines = numbered('riga', length);
+        const { text, placed, notePages } = await renderReport(synthetic({ notes: lines.join('\n') }), [], [], [], []);
+        assertOnceInOrder(text, lines);
+        assertInsideMargins(placed);
+        assertNoOverlap(placed);
+        assert.deepEqual(notePages, [...new Set(placed.filter((item) => item.str.includes('riga')).map((item) => item.page))], `${length} righe`);
+    }
+});
+
+test('a note keeps unbroken words, accents, symbols and blank lines across pages', async () => {
+    const unbroken = numbered('x', 1500).join('');
+    const accented = 'perché più è già città àèìòù € § ° ½ ≥ β';
+    const { text, placed } = await renderReport(synthetic({ notes: `${accented}\n${accented.normalize('NFD')}\nsopra\n\n\n\nsotto\n${unbroken}\nfine` }), [], [], [], []);
+    assert.equal(count(text, 'perché più è già città àèìòù € § ° ½ >= beta'), 2, text.slice(0, 600));
+    assert.equal(count(text.replace(/\s/gu, ''), unbroken), 1);
+    const landmarks = placed.filter((item) => ['sopra', 'sotto', 'fine'].includes(item.str));
+    assert.deepEqual(landmarks.map((item) => item.str), ['sopra', 'sotto', 'fine']);
+    const [above = Number.NaN, below = Number.NaN] = landmarks.map((item) => item.baseline);
+    assert.ok(Math.abs(above - below - 4 * 11.5) < 0.1);
+    assertInsideMargins(placed);
+    assertNoOverlap(placed);
+    const spaced = await renderReport(synthetic({ notes: `inizio${'\n'.repeat(150)}termine` }), [], [], [], []);
+    assertOnceInOrder(spaced.text, ['inizio', 'termine']);
+    assertInsideMargins(spaced.placed);
+});
+
+test('long personal details wrap inside their column and push the next row down', async () => {
+    const values = { phone: numbered('tel', 24), caregiver: numbered('care', 30), address: numbered('via', 40), taxCode: numbered('cod', 20) };
+    const fields = Object.fromEntries(Object.entries(values).map(([field, words]) => [field, words.join(' ')]));
+    const names = numbered('nome', 40);
+    const { text, placed } = await renderReport(synthetic({ ...fields, firstName: names.join(' '), notes: 'annotazione' }), [], [], [], []);
+    assert.equal(count(text, 'annotazione'), 1);
+    for (const words of Object.values(values)) assertOnceInOrder(text, words);
+    assertOnceInOrder(text.toLowerCase(), names);
+    assertInsideMargins(placed);
+    assertNoOverlap(placed);
+    const unbroken = numbered('z', 40).join('');
+    const single = await renderReport(synthetic({ lastName: unbroken, phone: unbroken, caregiver: unbroken, address: unbroken }), [], [], [], []);
+    assertInsideMargins(single.placed);
+    assertNoOverlap(single.placed);
+});
+
+test('letters the font would draw closer together never cross the column or the margin', async () => {
+    const tight = 'AV'.repeat(60);
+    const { placed } = await renderReport(synthetic({ phone: tight, caregiver: tight, address: tight, exemptions: [tight], notes: tight }), [], [], [], []);
+    assertInsideMargins(placed);
+    assertNoOverlap(placed);
+});
+
+test('no other block of the report loses text when it is longer than a page', async () => {
+    const date = new Date('2025-03-10T08:00:00Z');
+    const words = (prefix: string) => numbered(prefix, 900);
+    const joined = (prefix: string) => words(prefix).join(' ');
+    const { text, placed } = await renderReport(
+        synthetic({ exemptions: words('esen'), allergies: Array.from({ length: 90 }, (_, index) => ({ substance: words('sost').slice(index * 10, index * 10 + 10).join(' ') })), diagnoses: [{ system: 'ICD-10', code: 'I10', description: joined('diag'), date: date.toISOString() }] }),
+        [{ id: 'entry', date, type: 'note', content: joined('diar') }],
+        [{ id: 'scale', date, type: 'scale', metadata: { title: joined('scal'), score: 1, interpretation: joined('inte') } }],
+        [{ id: 'therapy', status: 'active', drugName: joined('farm'), dosage: '1', motivation: joined('moti') }],
+        [{ id: 'observation', observedAt: date, codeSystem: 'LOINC', code: '8480-6', display: 'Parametro', value: 1, unitCode: '1', notes: joined('osse') }],
+    );
+    for (const prefix of ['esen', 'sost', 'diag', 'farm', 'moti', 'diar', 'osse', 'scal', 'inte']) assertOnceInOrder(text, words(prefix));
+    assertInsideMargins(placed);
+    assertNoOverlap(placed);
+    const drug = numbered('d', 60).join('');
+    const diagnosis = numbered('g', 60).join('');
+    const scale = numbered('k', 60).join('');
+    const unbroken = await renderReport(
+        synthetic({ diagnoses: [{ system: 'ICD-10', code: 'I10', description: diagnosis, date: date.toISOString() }] }), [],
+        [{ id: 'scale', date, type: 'scale', metadata: { title: scale, score: 1, interpretation: scale.toUpperCase() } }],
+        [{ id: 'therapy', status: 'active', drugName: 'Farmaco', activePrinciple: drug, dosage: '1' }], [],
+    );
+    for (const [column, word] of [['d', drug], ['g', diagnosis], ['k', scale], ['K', scale.toUpperCase()]] as const) {
+        const printed = unbroken.placed.filter((item) => new RegExp(`^[${column}\\d]+$`, 'u').test(item.str) && item.str.includes(column)).map((item) => item.str).join('');
+        assert.equal(printed, word);
+    }
+    assertInsideMargins(unbroken.placed);
+    assertNoOverlap(unbroken.placed);
 });

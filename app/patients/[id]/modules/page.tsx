@@ -196,6 +196,7 @@ function PatientDetail({ id, entryParam, documentId }: { id: string; entryParam:
             if (!writing) requestAnimationFrame(() => sourceTrigger.current?.focus());
         },
     };
+    const [reportPending, setReportPending] = useState(false);
     const [isExportModalOpen, setIsExportModalOpen] = useState(false);
     /* Whether this browser can actually hand a file to the system.
        Probed rather than assumed: the Web Share API accepts files on iOS, iPadOS
@@ -575,6 +576,7 @@ function PatientDetail({ id, entryParam, documentId }: { id: string; entryParam:
     };
 
     const handleReportPdf = async () => {
+        setReportPending(true);
         try {
             const [sheet, { generatePatientReport }] = await Promise.all([readCurrentSheet(id), import('@/lib/report-service')]);
             await generatePatientReport(sheet.patient, sheet.entries, sheet.entries.filter((entry) => entry.type === 'scale'), sheet.therapies, sheet.observations);
@@ -582,6 +584,7 @@ function PatientDetail({ id, entryParam, documentId }: { id: string; entryParam:
             console.error('Report PDF failed', error);
             showToast('Report PDF non creato. Riprova.', 'error');
         }
+        setReportPending(false);
     };
 
     const handleSendToCodex = async () => {
@@ -658,7 +661,7 @@ function PatientDetail({ id, entryParam, documentId }: { id: string; entryParam:
                     canShareFhirFile={canShareFhirFile}
                     onExportFhir={() => setIsExportModalOpen(true)}
                     onShareFhir={handleShareFhir}
-                    onReportPdf={handleReportPdf}
+                    onReportPdf={handleReportPdf} reportPending={reportPending}
                     desktopChat={<DesktopChatConsent key={patient.id} patient={patient} documents={attachmentItems} />}
                     onSendToCodex={handleSendToCodex}
                 /> : null}

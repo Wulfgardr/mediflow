@@ -1,6 +1,6 @@
 'use client';
 
-import {useEffect,useRef,useState,type ReactNode,type CSSProperties} from 'react';
+import {useEffect,useRef,useState,type ComponentProps,type ReactNode,type CSSProperties} from 'react';
 import {PatientSheetActionsMenu} from './patient-sheet-actions-menu';
 import dynamic from 'next/dynamic';
 import {Button} from './ui/button';
@@ -12,18 +12,12 @@ const IntelligentHostCheckupAction=dynamic(()=>import('./intelligent-host-checku
 
 type PersistentPanel='assistant'|'checkup';
 
-type Props = {
+type Props = Omit<ComponentProps<typeof PatientSheetActionsMenu>, 'triggerRef' | 'onOpen' | 'leadingActions'> & {
     patientId: string;
     ambulatoryId: string | null;
     patientLabel: string;
     checkups: readonly {id:string;title:string;status?:string;version?:number}[];
-    editHref: string;
-    canShareFhirFile: boolean;
-    onExportFhir: () => void;
-    onShareFhir: () => void;
-    onReportPdf: () => void;
     desktopChat?: ReactNode;
-    onSendToCodex?: () => void;
 };
 
 export function PatientHeaderActions({patientId,ambulatoryId,patientLabel,checkups,desktopChat,...actions}:Props) {
