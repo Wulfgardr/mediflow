@@ -23,6 +23,7 @@ final class ClinicalNativeTextView: NSTextView, ClinicalInlineEditingSurface {
         set { typingAttributes = newValue }
     }
     var isComposing: Bool { hasMarkedText() }
+    var composingRange: NSRange? { hasMarkedText() ? markedRange() : nil }
     func focusEditor() { window?.makeFirstResponder(self) }
     var isEditorFocused: Bool { false }
     func releaseEditorFocus() {}
@@ -143,6 +144,11 @@ final class ClinicalNativeTextView: UITextView, ClinicalInlineEditingSurface {
         set { typingAttributes = newValue }
     }
     var isComposing: Bool { markedTextRange != nil }
+    var composingRange: NSRange? {
+        guard let markedTextRange else { return nil }
+        return NSRange(location: offset(from: beginningOfDocument, to: markedTextRange.start),
+                       length: offset(from: markedTextRange.start, to: markedTextRange.end))
+    }
     var takesFocusWhenShown = false
     func focusEditor() { becomeFirstResponder() }
     var isEditorFocused: Bool { isFirstResponder }

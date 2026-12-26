@@ -69,6 +69,38 @@ final class ClinicalInlineEditorSessionTests: XCTestCase {
         session.detach()
     }
 
+    func testMacMarkedTextRejectedAtLockReopensAtTheOriginalInsertionPoint() throws {
+        for (offset, expected) in [(2, "Og!gi"), (4, "Oggi!")] {
+            let box = Box("<p>Oggi</p>")
+            let id = try XCTUnwrap(box.document.blocks.first?.id)
+            let coordinator = ClinicalInlineTextView.Coordinator(document: box.binding, blockID: id, controller: ClinicalInlineEditorController())
+            let frame = NSRect(x: 0, y: 0, width: 300, height: 100)
+            let field = ClinicalNativeTextView(frame: frame)
+            field.isRichText = true
+            field.delegate = coordinator
+            let window = NSWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: true)
+            window.isReleasedWhenClosed = false
+            window.contentView = field
+            let session = coordinator.session
+            session.attach(field)
+            defer { session.detach(); window.close() }
+            window.makeFirstResponder(field)
+            field.selection = NSRange(location: offset, length: 0)
+            let here = NSRange(location: NSNotFound, length: 0)
+            field.setMarkedText("´", selectedRange: NSRange(location: 1, length: 0), replacementRange: here)
+            XCTAssertTrue(field.isComposing)
+            session.synchronize(document: box.binding, enabled: false)
+            field.insertText("é", replacementRange: here)
+            field.unmarkText()
+            XCTAssertEqual(box.document.renderedHTML, "<p>Oggi</p>")
+            XCTAssertEqual(field.string, "Oggi")
+            session.synchronize(document: box.binding, enabled: true)
+            field.insertText("!", replacementRange: here)
+            XCTAssertEqual(field.string, expected)
+            XCTAssertEqual(box.document.renderedHTML, "<p>\(expected)</p>")
+        }
+    }
+
     func testRetainedNativeDelegateCannotOverwriteExternalUpdateOrReplacementUUID() throws {
         let box = Box("<p>Prima</p>")
         let controller = ClinicalInlineEditorController()
@@ -149,6 +181,69 @@ final class ClinicalInlineEditorSessionTests: XCTestCase {
         session.detach()
     }
 
+    func testRejectedKeysPreserveSelectionAndTypingStyleUntilTheEditorIsEnabledAgain() throws {
+        for (range, expected) in [
+            (NSRange(location: 4, length: 0), "Oggi!"),
+            (NSRange(location: 2, length: 0), "Og!gi"),
+            (NSRange(location: 1, length: 2), "O!i")
+        ] {
+            let box = Box("<p><strong>Titolo</strong> Oggi</p>")
+            let id = try XCTUnwrap(box.document.blocks.first?.id)
+            let session = ClinicalInlineEditorSession(document: box.binding, blockID: id, controller: ClinicalInlineEditorController())
+            let surface = CompositionSurface()
+            session.attach(surface)
+            surface.isEditorFocused = true
+            surface.selection = NSRange(location: 7 + range.location, length: range.length)
+            surface.typingStyle = surface.attributedContent.attributes(at: 7, effectiveRange: nil)
+            session.synchronize(document: box.binding, enabled: false)
+            for key in ["X", "Y"] {
+                surface.insert(key)
+                session.textChanged()
+                XCTAssertEqual(surface.attributedContent.string, "Titolo Oggi")
+                XCTAssertEqual(box.document.renderedHTML, "<p><strong>Titolo</strong> Oggi</p>")
+            }
+            session.synchronize(document: box.binding, enabled: true)
+            surface.insert("!")
+            session.textChanged()
+            XCTAssertEqual(box.document.renderedHTML, "<p><strong>Titolo</strong> \(expected)</p>")
+            session.detach()
+        }
+    }
+
+    func testTextEnteredWhilePausedIsDiscardedEvenIfTheDelegateFiresAfterResume() throws {
+        let box = Box("<p>Oggi</p>")
+        let id = try XCTUnwrap(box.document.blocks.first?.id)
+        let session = ClinicalInlineEditorSession(document: box.binding, blockID: id, controller: ClinicalInlineEditorController())
+        let surface = CompositionSurface()
+        session.attach(surface)
+        surface.isEditorFocused = true
+        surface.selection = NSRange(location: 2, length: 0)
+        session.synchronize(document: box.binding, enabled: false)
+        surface.insert("X")
+        session.synchronize(document: box.binding, enabled: true)
+        session.textChanged()
+        surface.insert("!")
+        session.textChanged()
+        XCTAssertEqual(box.document.renderedHTML, "<p>Og!gi</p>")
+        session.detach()
+    }
+
+    func testNestedCallbackBeforeOrAfterBindingWritePreservesTheLastKey() throws {
+        let box = Box("<p>A</p>")
+        let id = try XCTUnwrap(box.document.blocks.first?.id)
+        let session = ClinicalInlineEditorSession(document: box.binding, blockID: id, controller: ClinicalInlineEditorController())
+        let surface = CompositionSurface()
+        session.attach(surface)
+        surface.selection = NSRange(location: 1, length: 0)
+        box.beforeWrite = { box.beforeWrite = nil; session.textChanged() }
+        box.afterWrite = { box.afterWrite = nil; surface.insert("C"); session.textChanged() }
+        surface.insert("B")
+        session.textChanged()
+        XCTAssertEqual(surface.attributedContent.string, "ABC")
+        XCTAssertEqual(box.document.renderedHTML, "<p>ABC</p>")
+        session.detach()
+    }
+
     func testPublishingInputCannotReenterWithThePreviousDraftAndEraseNativeText() throws {
         let box = Box("<p></p>")
         let id = try XCTUnwrap(box.document.blocks.first?.id)
@@ -208,9 +303,10 @@ final class ClinicalInlineEditorSessionTests: XCTestCase {
     @MainActor private final class Box {
         var document: ClinicalRichTextEditorDocument
         var beforeWrite: (() -> Void)?
+        var afterWrite: (() -> Void)?
         init(_ html: String) { document = .load(html: html) }
         var binding: Binding<ClinicalRichTextEditorDocument> {
-            Binding(get: { self.document }, set: { self.beforeWrite?(); self.document = $0 })
+            Binding(get: { self.document }, set: { self.beforeWrite?(); self.document = $0; self.afterWrite?() })
         }
     }
 
@@ -219,12 +315,19 @@ final class ClinicalInlineEditorSessionTests: XCTestCase {
         var attributedContent = NSAttributedString(string: "") { didSet { storageWrites += 1 } }
         var selection = NSRange(location: 0, length: 0)
         var typingStyle: [NSAttributedString.Key: Any] = [:]
+        func insert(_ text: String) {
+            let next = NSMutableAttributedString(attributedString: attributedContent)
+            next.replaceCharacters(in: selection, with: NSAttributedString(string: text, attributes: typingStyle))
+            selection = NSRange(location: selection.location + text.utf16.count, length: 0)
+            attributedContent = next
+        }
         var isEditable = true {
             willSet { if !newValue { XCTAssertFalse(isEditorFocused) } }
         }
         var isEditorFocused = false
         func releaseEditorFocus() { isEditorFocused = false }
         var isComposing = false
+        var composingRange: NSRange?
         let inlineUndoManager = UndoManager()
         func focusEditor() {}
         func finishComposition() { isComposing = false }

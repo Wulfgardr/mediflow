@@ -44,6 +44,7 @@ protocol ClinicalInlineEditingSurface: AnyObject {
     var typingStyle: [NSAttributedString.Key: Any] { get set }
     var isEditable: Bool { get set }
     var isComposing: Bool { get }
+    var composingRange: NSRange? { get }
     var inlineUndoManager: UndoManager { get }
     func focusEditor()
     var isEditorFocused: Bool { get }
@@ -134,11 +135,24 @@ final class ClinicalInlineEditorSession {
     private var kind: ClinicalRichTextEditorBlock.EditableKind = .paragraph
     private var applying = false
     private var publishing = false
-    private var editingEnabled = true
+    private var inputDuringPublish = false
+    private var paused: (selection: NSRange, style: [NSAttributedString.Key: Any])?
+    private var editingEnabled: Bool { paused == nil }
     private var disabling = false
 
     private func setEditing(_ enabled: Bool, on surface: any ClinicalInlineEditingSurface) {
-        editingEnabled = enabled
+        if enabled { paused = nil }
+        else if editingEnabled {
+            var selection = surface.selection
+            if let marked = surface.composingRange, let snapshot {
+                let original = ClinicalInlineEditing.plainText(snapshot)
+                let content = surface.attributedContent
+                if content.string != original {
+                    selection = NSRange(location: marked.location, length: max(0, original.utf16.count + marked.length - content.length))
+                }
+            }
+            paused = (selection, surface.typingStyle)
+        }
         guard surface.isEditable != enabled else { return }
         if !enabled, disabling || surface.isEditorFocused {
             guard !disabling else { return }
@@ -183,15 +197,18 @@ final class ClinicalInlineEditorSession {
             snapshot = nil
             return
         }
-        setEditing(enabled, on: surface)
         let current = ClinicalInlineEditing.coalesced(blockRuns)
-        if current != snapshot || kind != currentKind {
+        let changed = current != snapshot || kind != currentKind
+        let resume = changed ? nil : paused
+        setEditing(enabled, on: surface)
+        if changed || (resume != nil && (surface.isComposing || ClinicalInlineAttributedText.runs(surface.attributedContent) != current)) {
             applying = true
-            let range = surface.selection
+            let range = resume?.selection ?? surface.selection
             surface.finishComposition()
             surface.attributedContent = ClinicalInlineAttributedText.string(current, kind: currentKind)
             surface.selection = ClinicalInlineEditing.valid(range, in: current) ? range : NSRange(location: 0, length: 0)
-            surface.typingStyle = ClinicalInlineAttributedText.attributes(current.first ?? ClinicalRichTextTextRun(text: ""), kind: currentKind)
+            surface.typingStyle = resume?.style ?? ClinicalInlineAttributedText.attributes(current.first ?? ClinicalRichTextTextRun(text: ""), kind: currentKind)
+            if !enabled { paused = (surface.selection, surface.typingStyle) }
             surface.inlineUndoManager.removeAllActions()
             surface.invalidateEditorSize()
             applying = false
@@ -218,13 +235,16 @@ final class ClinicalInlineEditorSession {
     }
 
     func textChanged() {
-        guard !applying, !publishing, let surface else { return }
+        guard !applying, let surface else { return }
+        if publishing { inputDuringPublish = true; return }
         // A removed/replaced document or external edit wins over a retained delegate.
-        guard editingEnabled, surface.isEditable, publish(ClinicalInlineAttributedText.runs(surface.attributedContent)) else {
-            snapshot = nil
-            synchronize(document: document, enabled: editingEnabled && surface.isEditable)
-            return
-        }
+        repeat {
+            inputDuringPublish = false
+            guard editingEnabled, surface.isEditable, publish(ClinicalInlineAttributedText.runs(surface.attributedContent)) else {
+                synchronize(document: document, enabled: editingEnabled && surface.isEditable)
+                return
+            }
+        } while inputDuringPublish && ClinicalInlineAttributedText.runs(surface.attributedContent) != snapshot
         // Publishing marked text does not rewrite the native text storage. Echo
         // updates see the same snapshot, preserving IME/dictation composition.
         surface.invalidateEditorSize()
