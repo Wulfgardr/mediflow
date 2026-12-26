@@ -16,6 +16,7 @@ final class MobileVisitSyntheticRuntime: MobileVisitUnlocking {
     }()
     static let key = SymmetricKey(data: Data(repeating: 71, count: 32))
     let store: MobileVisitStore
+    private var startDayOnUnlock = false
     let source: HomeBasePatientsClient
     let configuration = HomeBaseConnectionConfiguration(serverURLString: "https://127.0.0.1:49293", tlsPin: String(repeating: "a", count: 64))
     let credentials: HomeBasePairedCredentials
@@ -58,12 +59,19 @@ final class MobileVisitSyntheticRuntime: MobileVisitUnlocking {
         if ProcessInfo.processInfo.environment["MEDIFLOW_APPLE_UITEST_MISSING_VISIT_KEY"] == "1" {
             throw MobileVisitError.missingKey
         }
+        if startDayOnUnlock {
+            try store.write(syntheticDay(), key: Self.key)
+            startDayOnUnlock = false
+        }
         return Self.key
     }
 
     private func seedVisit() throws {
         if let mode = ProcessInfo.processInfo.environment["MEDIFLOW_APPLE_UITEST_SAVED_RECEIPT"], !store.exists {
-            if mode == "day" { return try store.write(syntheticDay(), key: Self.key) }
+            if mode == "day" {
+                startDayOnUnlock = ProcessInfo.processInfo.environment["MEDIFLOW_APPLE_UITEST_VISIT_EXPIRES"] != nil
+                return try store.write(startDayOnUnlock ? [] : syntheticDay(), key: Self.key)
+            }
             let date = max(Date().addingTimeInterval(-900), Calendar.current.startOfDay(for: Date()))
             let context = MobileVisitContext(serverURL: configuration.serverURLString, tlsPin: configuration.tlsPin,
                 pairedClientID: credentials.clientId, pairedTokenDigest: Data(SHA256.hash(data: Data(credentials.clientToken.utf8))),

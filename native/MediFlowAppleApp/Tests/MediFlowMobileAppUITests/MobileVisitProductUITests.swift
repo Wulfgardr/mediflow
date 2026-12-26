@@ -74,7 +74,7 @@ final class MobileVisitProductUITests: XCTestCase {
         let note = startWriting(in: app)
         XCTAssertFalse(app.buttons["mobile-visit-done"].firstMatch.isEnabled, "Senza testo non c’è niente da finire")
         note.typeText("Uno\nDue\nTre\nQuattro\nCinque")
-        XCTAssertEqual(note.value as? String, "Uno\nDue\nTre\nQuattro\nCinque")
+        assertTyped("Uno\nDue\nTre\nQuattro\nCinque", in: note)
         capture(app, "visita-scrive-\(typeSize ?? "normale")")
         let window = app.windows.firstMatch.frame
         let keyboard = app.keyboards.firstMatch
@@ -207,7 +207,7 @@ final class MobileVisitProductUITests: XCTestCase {
         let note = startWriting(in: app)
         note.typeText("Uno\nDue\nTre\nQuattro")
         capture(app, "sei-allergie-\(typeSize ?? "normale")")
-        XCTAssertEqual(note.value as? String, "Uno\nDue\nTre\nQuattro")
+        assertTyped("Uno\nDue\nTre\nQuattro", in: note)
         let allergies = element("mobile-visit-allergies", in: app)
         for name in names { XCTAssertTrue(allergies.label.contains(name), allergies.label) }
         let keyboard = app.keyboards.firstMatch
@@ -287,7 +287,7 @@ final class MobileVisitProductUITests: XCTestCase {
         waitForUIReady(field, in: app)
         field.tap()
         field.typeText("Bozza sintetica")
-        XCTAssertTrue((field.value as? String)?.contains("Bozza sintetica") == true)
+        assertTyped("Bozza sintetica", in: field)
         sendToBackground(app)
         if waitForSuspension {
             let suspended = app.wait(for: .runningBackgroundSuspended, timeout: 4)
@@ -957,7 +957,7 @@ final class MobileVisitProductUITests: XCTestCase {
         XCTAssertEqual(more.label, "Mostra solo l’ultima")
         let note = startWriting(in: app)
         note.typeText("Testo <p> letterale")
-        XCTAssertEqual(note.value as? String, "Testo <p> letterale")
+        assertTyped("Testo <p> letterale", in: note)
         app.terminate()
         app.launchArguments = ["-mediflow.apple.appearance.theme", "dark", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
         app.launchEnvironment["MEDIFLOW_APPLE_UITEST_VISIT_OFFLINE"] = "1"

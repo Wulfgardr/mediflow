@@ -123,6 +123,13 @@ extension XCTestCase {
                        "Il controllo deve essere visibile e abilitato: \(element)", file: file, line: line)
     }
 
+    func assertTyped(_ expected: String, in field: XCUIElement, timeout: TimeInterval = 15,
+                     file: StaticString = #filePath, line: UInt = #line) {
+        let typed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", expected), object: field)
+        _ = XCTWaiter.wait(for: [typed], timeout: timeout)
+        XCTAssertEqual(field.value as? String, expected, file: file, line: line)
+    }
+
     func attachUIReadinessDiagnostics(in app: XCUIApplication, named name: String) {
         let tree = app.debugDescription
         let accessibilityTree = XCTAttachment(string: tree)
