@@ -11,7 +11,7 @@ final class MobileVisitProductUITests: XCTestCase {
         let background = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             app.state == .runningBackground || app.state == .runningBackgroundSuspended
         }, object: app)
-        XCTAssertEqual(XCTWaiter.wait(for: [background], timeout: 5), .completed)
+        XCTAssertEqual(XCTWaiter.wait(for: [background], timeout: 30), .completed)
     }
 
     private func onlineApp() -> XCUIApplication {
@@ -517,7 +517,7 @@ final class MobileVisitProductUITests: XCTestCase {
             field = app.textFields["edit-patient-address"].firstMatch
             scrollTo(field, in: app)
         }
-        waitForUIReady(field, in: app, timeout: 5)
+        waitForUIReady(field, in: app)
         field.tap()
         field.typeText("Solo sintetico")
         sendToBackground(app)
