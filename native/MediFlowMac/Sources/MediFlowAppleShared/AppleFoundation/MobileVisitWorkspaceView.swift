@@ -58,34 +58,39 @@ struct MobileVisitWorkspaceView: View {
     }
 
     var body: some View {
+        guardedPage
+            .task(id: searchingForMac) { await findMac() }
+            .onChange(of: model.selectedNote?.id) { followSelection() }
+            .onReceive(workspace.clinicalSessionInvalidationEvents) { leaveLostSession() }
+            .onDisappear { coordinator.dismiss() }
+            .sensoryFeedback(.success, trigger: model.selectedNote?.status, condition: justRegistered)
+            .overlay { privacyCover }
+    }
+
+    private var guardedPage: some View {
         page
             .background { PlatformColors.groupedBackground.ignoresSafeArea() }
             .privacySensitive()
-            .confirmationDialog(consentTitle, isPresented: asksConsent, titleVisibility: .visible, presenting: consentFor) { patient in
-                Button("Acconsento e preparo la visita") {
-                    preparing = patient
-                    Task { await coordinator.prepare(patient) }
-                }
-                    .accessibilityIdentifier("mobile-visit-consent")
-                Button("Annulla", role: .cancel) {}
-            } message: { _ in
+            .confirmationDialog(consentTitle, isPresented: asksConsent, titleVisibility: .visible, presenting: consentFor, actions: consentActions) { _ in
                 Text("Comprende indirizzo, telefono e persona di riferimento. È cifrata, fuori dal backup, e scade entro 24 ore. Nome, età e appunti restano finché non decidi tu. Se togli il codice del dispositivo, gli appunti non registrati possono andare persi.")
             }
-            .task(id: searchingForMac) { await findMac() }
-            .onChange(of: model.selectedNote?.id) { _, id in
-                searchResult = nil
-                if let id, id != writingID { writingID = nil }
-            }
-            .onReceive(workspace.clinicalSessionInvalidationEvents) { leaveLostSession() }
-            .onDisappear { coordinator.dismiss() }
-            .sensoryFeedback(.success, trigger: model.selectedNote?.status) { before, after in
-                before != nil && before != .registered && after == .registered
-            }
-            .overlay {
-                if scenePhase != .active {
-                    Rectangle().fill(.background).ignoresSafeArea().overlay { Label("Dati protetti", systemImage: "lock") }
-                }
-            }
+    }
+
+    @ViewBuilder
+    private func consentActions(_ patient: HomeBasePatientSummary) -> some View {
+        Button("Acconsento e preparo la visita") {
+            preparing = patient
+            Task { await coordinator.prepare(patient) }
+        }
+        .accessibilityIdentifier("mobile-visit-consent")
+        Button("Annulla", role: .cancel) {}
+    }
+
+    @ViewBuilder
+    private var privacyCover: some View {
+        if scenePhase != .active {
+            Rectangle().fill(.background).ignoresSafeArea().overlay { Label("Dati protetti", systemImage: "lock") }
+        }
     }
 
     @ViewBuilder
@@ -296,6 +301,16 @@ struct MobileVisitWorkspaceView: View {
     private func openPrepared(_ visit: MobileVisitRetainedNote) {
         isPreparing = false
         model.open(visit.id)
+    }
+
+    private func followSelection() {
+        searchResult = nil
+        if let id = model.selectedNote?.id, id != writingID { writingID = nil }
+    }
+
+    private func justRegistered(_ before: MobileVisitNoteStatus?, _ after: MobileVisitNoteStatus?) -> Bool {
+        guard let before else { return false }
+        return before != .registered && after == .registered
     }
 
     private func leavePreparation() {

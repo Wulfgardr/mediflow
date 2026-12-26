@@ -5,7 +5,7 @@ import XCTest
 final class TodayVisitsTests: XCTestCase {
     private let calendar: Calendar = {
         var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "Europe/Rome")!
+        calendar.timeZone = .current
         return calendar
     }()
 
