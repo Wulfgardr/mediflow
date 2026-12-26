@@ -82,7 +82,7 @@ function EntryAttachments({ attachments, onView }: { attachments: Attachment[]; 
 
     return (
         <div className="relative mt-4 pl-5">
-            <LumeFilo variant="connettore" fill={100} className="absolute left-0 top-0 h-4 w-5" />
+            <LumeFilo className="absolute left-0 top-0 h-4 w-5" />
             <ul className="divide-y divide-[color:var(--lume-record-island-rule)] border-t border-[color:var(--lume-record-island-rule)]">
                 {attachments.map(file => (
                     <li key={file.id}>

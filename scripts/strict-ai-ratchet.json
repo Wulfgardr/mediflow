@@ -19,8 +19,7 @@
     "type-assertion": 1
   },
   "app/api/agent-mandates/registrations/route.ts": {
-    "catch-discards-error": 1,
-    "type-assertion": 1
+    "catch-discards-error": 1
   },
   "app/api/agent-mandates/unlock/route.ts": {
     "type-assertion": 1
@@ -536,8 +535,7 @@
   },
   "components/intelligent-host-checkup-action.tsx": {
     "catch-discards-error": 1,
-    "no-misused-promises": 7,
-    "type-assertion": 1
+    "no-misused-promises": 7
   },
   "components/kree8/areas/diario-area.tsx": {
     "exact-optional-property-types": 4
@@ -601,7 +599,7 @@
   "components/observation-manager.tsx": {
     "exact-optional-property-types": 3,
     "no-misused-promises": 2,
-    "no-unchecked-indexed-access": 13
+    "no-unchecked-indexed-access": 11
   },
   "components/onboarding-wizard.tsx": {
     "no-misused-promises": 1
@@ -916,8 +914,7 @@
     "exact-optional-property-types": 1
   },
   "components/ui/lume-filo.tsx": {
-    "exact-optional-property-types": 2,
-    "type-assertion": 3
+    "type-assertion": 1
   },
   "components/ui/toast-provider.tsx": {
     "exact-optional-property-types": 1
@@ -3261,7 +3258,7 @@
   },
   "lib/domain/documents/lab-report-parser.ts": {
     "exact-optional-property-types": 1,
-    "no-unchecked-indexed-access": 8
+    "no-unchecked-indexed-access": 5
   },
   "lib/domain/documents/patient-review-queue-summary.test.ts": {
     "exact-optional-property-types": 1,
@@ -4519,7 +4516,6 @@
   },
   "lib/security/agent-local-kit-http.ts": {
     "catch-discards-error": 1,
-    "empty-catch": 1,
     "type-assertion": 2
   },
   "lib/security/agent-local-kit-pending-visits.test.ts": {
@@ -4536,7 +4532,7 @@
   },
   "lib/security/agent-mandate-http.ts": {
     "catch-discards-error": 1,
-    "type-assertion": 2
+    "type-assertion": 1
   },
   "lib/security/agent-unlock-session.test.ts": {
     "type-assertion": 1

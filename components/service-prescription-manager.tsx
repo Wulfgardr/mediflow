@@ -174,14 +174,14 @@ function formatDate(value: Date | string | null | undefined): string | null {
     return parsed.toLocaleDateString('it-IT');
 }
 
-function parseItemDrafts(value: string, fallbackName: string): Array<{ serviceName: string; serviceCode?: string }> {
+export function parseItemDrafts(value: string, fallbackName: string): Array<{ serviceName: string; serviceCode?: string }> {
     const lines = value
         .split(/\n|;/)
         .map((line) => line.trim())
         .filter(Boolean);
     const source = lines.length > 0 ? lines : [fallbackName.trim()].filter(Boolean);
     return source.map((line) => {
-        const match = line.match(/^([A-Za-z0-9._/-]{2,})\s+(.+)$/);
+        const match = line.match(/^(?!\d+(?:[.,]\d+)?-[A-Za-z])([A-Za-z0-9._/-]{2,})\s+(.+)$/);
         const looksLikeCode = Boolean(match?.[1] && /[0-9._/-]/.test(match[1]));
         return match && looksLikeCode
             ? { serviceCode: match[1].trim(), serviceName: match[2].trim() }

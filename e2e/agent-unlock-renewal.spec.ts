@@ -198,6 +198,7 @@ for (const credentialKind of ['passphrase', 'pin'] as const) (credentialKind ===
                 expect(future.status()).toBe(201);
                 const pending = await future.json();
                 await page.getByLabel('PIN di conferma', { exact: true }).fill(agentVisitPin);
+                await page.getByLabel('Autorizzo il passaggio di documenti e trascrizioni al fornitore scelto', { exact: true }).check();
                 const templateResponse = page.waitForResponse(response => response.url().endsWith('/api/agent-mandates') && response.request().method() === 'POST');
                 await page.getByRole('button', { name: 'Crea mandato', exact: true }).click();
                 expect((await templateResponse).status()).toBe(201);

@@ -1,4 +1,4 @@
-import { classifyObservationRange, toNumericValue, type ObservationRangeFlag } from '../../observation-range';
+import { classifyObservationRange, hasTwoReadings, rangeFlag, reportedFlag, type ObservationSignal } from '../../observation-range';
 
 export interface ParsedLabResult {
     analyte: string;
@@ -9,7 +9,7 @@ export interface ParsedLabResult {
         low?: string;
         high?: string;
     };
-    flag?: ObservationRangeFlag;
+    flag?: ObservationSignal;
     lineNumber: number;
     sourceLine: string;
 }
@@ -17,40 +17,34 @@ export interface ParsedLabResult {
 const NUMBER_SOURCE = String.raw`-?\d+(?:[.,]\d+)?`;
 const UNIT_SOURCE = String.raw`(?:mg\/dL|mg\/L|g\/dL|g\/L|mmol\/L|mEq\/L|U\/L|UI\/L|mUI\/L|uUI\/mL|[µμ]UI\/mL|ng\/mL|ng\/dL|pg\/mL|pg|fL|%|[µμu]g\/dL|[µμu]mol\/L|10(?:\^|\*)[36]\/[µμu]L)`;
 const RANGE_SOURCE = String.raw`(?:${NUMBER_SOURCE}\s*[-–]\s*${NUMBER_SOURCE}|[<>]=?\s*${NUMBER_SOURCE})`;
-const labRow = (unitSource: string | null) => new RegExp(
-    String.raw`^(?<analyte>[\p{L}][\p{L}\p{N}()./' +%-]{1,79}?)\s+(?<leadingMark>\*{1,2}\s*)?(?<value>${NUMBER_SOURCE})(?<valueMark>\s*\*{1,2})?\s+${unitSource === null ? '' : String.raw`(?<unit>${unitSource})\s+`}\(?(?<range>${RANGE_SOURCE})\)?(?:\s+(?<flag>H|L|ALTO|BASSO|HIGH|LOW|↑|↓|\*{1,2}))?$`,
+const labRow = (unitSource: string) => new RegExp(
+    String.raw`^(?<analyte>[\p{L}][\p{L}\p{N}()./' +%-]{1,79}?)\s+(?<leadingMark>\*{1,2}\s*)?(?<value>${NUMBER_SOURCE})(?<valueMark>\s*\*{1,2})?\s+${unitSource}\(?(?<range>${RANGE_SOURCE})\)?(?:\s+(?<flag>H|L|ALTO|BASSO|HIGH|LOW|↑|↓|\*{1,2}))?$`,
     'iu',
 );
-const LAB_ROW_WITHOUT_UNIT = labRow(null);
+const LAB_ROW_WITHOUT_UNIT = labRow('');
 
 export interface LabReportUnits {
     spellings: readonly string[];
     acceptsMissingUnit: (analyte: string) => boolean;
+    knowsAnalyte: (analyte: string) => boolean;
 }
 
-const LEGACY_UNITS: LabReportUnits = { spellings: [], acceptsMissingUnit: () => false };
+const LEGACY_UNITS: LabReportUnits = { spellings: [], acceptsMissingUnit: () => false, knowsAnalyte: () => false };
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\/]/gu, '\\$&');
-const unitRows = new WeakMap<LabReportUnits, RegExp>();
-function labRowWithUnit(units: LabReportUnits): RegExp {
-    const cached = unitRows.get(units);
-    if (cached) return cached;
-    const spellings = [...units.spellings].sort((a, b) => b.length - a.length).map(escapeRegExp);
-    const row = labRow(spellings.length ? `(?:${[UNIT_SOURCE, ...spellings].join('|')})` : UNIT_SOURCE);
-    unitRows.set(units, row);
-    return row;
+function forUnits(build: (spellings: string[]) => RegExp): (units: LabReportUnits) => RegExp {
+    const built = new WeakMap<LabReportUnits, RegExp>();
+    return units => {
+        const row = built.get(units) ?? build([UNIT_SOURCE, ...[...units.spellings].sort((a, b) => b.length - a.length).map(escapeRegExp)]);
+        built.set(units, row);
+        return row;
+    };
 }
+const labRowWithUnit = forUnits(spellings => labRow(String.raw`(?<unit>${spellings.join('|')})\s+`));
 
 const HEADER_OR_NOISE = /^(?:esame|analita|parametro|risultato|valore|unita|unità|intervallo|range|valori? di riferimento|metodo|materiale|campione)\b/i;
 
-interface ParsedReferenceRange {
-    range: ParsedLabResult['referenceRange'];
-    lowerExclusive: boolean;
-    upperExclusive: boolean;
-}
-
-function normalizeDecimal(value: string): string {
-    return value.replace(/\s+/g, '').replace(',', '.');
-}
+const decimalText = (written = '') => written.replace(',', '.');
+const keptText = (written: string) => hasTwoReadings(decimalText(written)) ? written : decimalText(written);
 
 function normalizeUnit(value: string): string {
     const normalized = value.replace(/[µμ]/g, 'u');
@@ -80,83 +74,50 @@ function normalizeUnit(value: string): string {
     return canonicalUnits[normalized.toLowerCase()] ?? normalized;
 }
 
-function parseReferenceRange(value: string): ParsedReferenceRange | undefined {
-    const text = value.replace(/\s+/g, ' ').trim();
-    const bilateral = text.match(new RegExp(String.raw`^(${NUMBER_SOURCE})\s*[-–]\s*(${NUMBER_SOURCE})$`));
-    if (bilateral) {
-        const low = normalizeDecimal(bilateral[1]);
-        const high = normalizeDecimal(bilateral[2]);
-        const lowNumber = toNumericValue(low);
-        const highNumber = toNumericValue(high);
-        if (lowNumber === null || highNumber === null || lowNumber > highNumber) return undefined;
-        return {
-            range: { text, low, high },
-            lowerExclusive: false,
-            upperExclusive: false,
-        };
-    }
+const PRINTED_RANGE = new RegExp(String.raw`^(?:(?<low>${NUMBER_SOURCE})\s*[-–]\s*(?<high>${NUMBER_SOURCE})|<=?\s*(?<below>${NUMBER_SOURCE})|>=?\s*(?<above>${NUMBER_SOURCE}))$`);
 
-    const unilateral = text.match(new RegExp(String.raw`^([<>]=?)\s*(${NUMBER_SOURCE})$`));
-    if (!unilateral) return undefined;
-    const operator = unilateral[1];
-    const bound = normalizeDecimal(unilateral[2]);
-    if (toNumericValue(bound) === null) return undefined;
-    return operator.startsWith('<')
-        ? {
-            range: { text, high: bound },
-            lowerExclusive: false,
-            upperExclusive: operator === '<',
-        }
-        : {
-            range: { text, low: bound },
-            lowerExclusive: operator === '>',
-            upperExclusive: false,
-        };
-}
-
-function explicitFlag(value: string | undefined): ObservationRangeFlag | undefined {
-    if (!value || /^\*+$/.test(value)) return undefined;
-    return /^(?:H|ALTO|HIGH|↑)$/i.test(value) ? 'alto' : 'basso';
-}
-
-function parseLabRow(sourceLine: string, lineNumber: number, units: LabReportUnits): ParsedLabResult | undefined {
-    const normalizedLine = sourceLine
+function normalizeLine(line: string): string {
+    return line
         .replace(/\u00a0/g, ' ')
         .replace(/[|;\t]+/g, ' ')
         .replace(/\s+/g, ' ')
         .trim();
-    if (!normalizedLine || HEADER_OR_NOISE.test(normalizedLine)) return undefined;
+}
 
-    const withUnit = normalizedLine.match(labRowWithUnit(units));
-    const withoutUnit = withUnit ? null : normalizedLine.match(LAB_ROW_WITHOUT_UNIT);
-    const match = withUnit ?? (withoutUnit?.groups && units.acceptsMissingUnit(withoutUnit.groups.analyte.trim()) ? withoutUnit : null);
-    if (!match?.groups) return undefined;
-    const analyte = match.groups.analyte.trim();
-    if (analyte.length < 2 || /\d{4,}/.test(analyte.replace(/\bCKD-EPI\s*(?:2009|2021)\b/giu, ''))) return undefined;
+const ANY_NUMBER = String.raw`(?!\d{1,2}(?:/\d{1,2}/|-\d{1,2}-|\.\d{1,2}\.)\d{2})-?(?!0\d)\d[\d.,']*`;
+const ANY_RANGE = String.raw`(?:${ANY_NUMBER}\s*[-–]\s*${ANY_NUMBER}|[<>≤≥]=?\s*${ANY_NUMBER})`;
+const unreadRow = forUnits(spellings => new RegExp(
+    String.raw`^(?=\P{L}{0,6}\p{L})(?:.{80,}\s${ANY_NUMBER}\s*(?=\S*/)(?:${spellings.join('|')})(?![\p{L}\p{N}/])|.{2,79}?\s(?:[<>≤≥]=?\s*|\*{1,2}\s*)?${ANY_NUMBER}(?:[\s*]*(?!%(?!\s+\(?${ANY_RANGE}))(?:${spellings.join('|')})(?![\p{L}\p{N}/])|(?!\s+(?:tel|fax|ore|pagin))(?:\s*[^\s\d]\S{0,14}|\s+\S{1,15})?\s+\(?${ANY_RANGE}\)?(?:\s+\S{1,6})?$))`, 'iu'));
+const resultNumber = forUnits(spellings => new RegExp(
+    String.raw`(?=\s(?:[<>≤≥]=?\s*|\*{1,2}\s*)?${ANY_NUMBER}(?:[\s*]*(?:${spellings.join('|')})(?![\p{L}\p{N}/])|(?:\s+\S{1,15})?\s+\(?${ANY_RANGE}))`, 'giu'));
 
-    const parsedReferenceRange = parseReferenceRange(match.groups.range);
-    if (!parsedReferenceRange) return undefined;
-    const referenceRange = parsedReferenceRange.range;
-    const value = normalizeDecimal(match.groups.value);
-    if ((value.match(/\d/g) ?? []).length > 8) return undefined;
-    const numericValue = toNumericValue(value);
-    const low = referenceRange.low === undefined ? null : toNumericValue(referenceRange.low);
-    const high = referenceRange.high === undefined ? null : toNumericValue(referenceRange.high);
-    const calculatedFlag = classifyObservationRange(value, referenceRange.low, referenceRange.high)
-        ?? (parsedReferenceRange.lowerExclusive && numericValue === low ? 'basso' : undefined)
-        ?? (parsedReferenceRange.upperExclusive && numericValue === high ? 'alto' : undefined);
-    const statedFlag = explicitFlag(match.groups.flag);
-    if (statedFlag && statedFlag !== calculatedFlag) return undefined;
+function knownEnding(text: string, units: LabReportUnits): string {
+    const [known = ''] = text.split(' ').slice(-8).map((_word, at, words) => words.slice(at).join(' ')).filter(units.knowsAnalyte);
+    return known;
+}
 
-    return {
-        analyte,
-        value,
-        unit: match.groups.unit === undefined ? '' : normalizeUnit(match.groups.unit),
-        referenceRange,
-        flag: statedFlag ?? calculatedFlag,
-        lineNumber,
-        sourceLine: sourceLine.trim(),
-    };
+export function looksLikeLabResult(sourceLine: string, units: LabReportUnits): boolean {
+    const line = normalizeLine(sourceLine).replace(/^(?:[-*+>#]+ )+/, '').replace(/^(?:esame|materiale|campione)\b(?:[^:]{0,30}:[\s\d/-]*|(?=.{80}))/i, '');
+    return !HEADER_OR_NOISE.test(line) && unreadRow(units).test(line)
+        || [...line.matchAll(resultNumber(units))].some(({ index }) => knownEnding(line.slice(0, index), units));
+}
+
+function parseLabRow(sourceLine: string, lineNumber: number, units: LabReportUnits): ParsedLabResult | undefined {
+    const line = normalizeLine(sourceLine);
+    const { analyte: name = '', value = '', unit = '', range = '', flag: mark = '' } = (line.match(labRowWithUnit(units)) ?? line.match(LAB_ROW_WITHOUT_UNIT))?.groups ?? {};
+    const analyte = name.trim();
+    if (HEADER_OR_NOISE.test(line) || !(unit || units.acceptsMissingUnit(analyte)) || value.replace(/\D/g, '').length > 8
+        || analyte.length < 2 || /\d{4,}/.test(analyte.replace(/\bCKD-EPI\s*(?:2009|2021)\b/giu, ''))) return undefined;
+
+    const { low, high, below, above } = PRINTED_RANGE.exec(range)?.groups ?? {};
+    const [from, to] = [low ?? above, high ?? below];
+    const decimal = { value: Number(decimalText(value)), low: Number(decimalText(from) || NaN), high: Number(decimalText(to) || NaN), strict: /^[<>](?!=)/.exec(range)?.[0] };
+    const stated = reportedFlag(`${range} ${mark}`);
+    if (decimal.low > decimal.high || stated && stated !== rangeFlag(decimal)) return undefined;
+
+    const bounds = { ...from && { low: keptText(from) }, ...to && { high: keptText(to) } }, kept = keptText(value);
+    const flag = classifyObservationRange({ value: kept, refLow: bounds.low, refHigh: bounds.high, refText: range }) ?? undefined;
+    return { analyte, value: kept, unit: normalizeUnit(unit), referenceRange: { text: range, ...bounds }, flag, lineNumber, sourceLine: sourceLine.trim() };
 }
 
 /** Estrae solo righe complete e non ambigue. Nessun dato viene persistito. */

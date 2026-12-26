@@ -1065,6 +1065,18 @@ test('accept verified and apply writes only what the source supports, with activ
     assert.equal((await loadPatientDossier(cautious.ports, 'pa', live.signal))!.documents[0].record.residualReview.state, 'pending');
 });
 
+test('a result row that was not read is never acknowledged for the physician', async () => {
+    const text = `${letterText(CF_A)}\nTroponina > 50 pg/mL\n`;
+    const { ports, files } = setup([['settimana/a.pdf', text]]);
+    const groups = await buildDossierInventory(ports, files, { ...live, prepared: preparedFor([{ text, cf: CF_A }]) });
+    for (const group of groups) await acquireDossierGroup(ports, { group, patientId: 'pa', confirmed: true, ...live });
+    const result = await acceptVerifiedAndApply(ports, { patientId: 'pa', includeSummaries: true, ...live });
+    const { documents } = (await loadPatientDossier(ports, 'pa', live.signal))!;
+    assert.deepEqual([result.accepted, result.residualAcknowledged], [3, 0]);
+    assert.deepEqual(documents.map(({ record, coverage }) => [record.residualReview.state, coverage.gaps.includes('residual_pending')]), [['pending', true]]);
+    assert.deepEqual(documents.flatMap(({ residual }) => residual).filter(({ unreadRow }) => unreadRow).map(({ excerpt }) => excerpt), ['Troponina > 50 pg/mL']);
+});
+
 test('rechecks prepared doses saved as verified before the upgrade', async () => {
     const body = 'In terapia Farmaco Sintetico 5 mg al mattino.';
     const text = `%PDF-1.4 sintetico\nCodice fiscale paziente: ${CF_A}\nData referto: 03/11/2026\n${body}`;

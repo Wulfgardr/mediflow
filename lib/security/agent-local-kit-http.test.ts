@@ -60,10 +60,6 @@ const handlers = createAgentLocalKitHttp({
         return result.kind === 'verified' ? result.account.id : null;
     },
     store: () => createAgentLocalKitStore(database),
-    renew(_request, session, generation) {
-        createAgentRegistrationStore(database).renew(session.userId, generation, `synthetic-direct-renewal-${randomUUID()}`);
-        return true;
-    },
 });
 
 installLoopbackIngress();
@@ -248,16 +244,6 @@ test('connects Codex in one click, writes kit files without leaking tokens, supp
     assert.equal(statusInLaterSession.expiresAt, renewed.expiresAt);
     current = confirmingSession;
 
-    const directRenewRes = await fetch(origin, { method: 'PATCH', headers: mutationHeaders() });
-    assert.equal(directRenewRes.status, 200);
-    const directRenewText = await directRenewRes.text();
-    assert.equal(directRenewText.includes('mfa_'), false);
-    assert.equal(directRenewText.includes('mfr_'), false);
-    const directRenewBody = JSON.parse(directRenewText);
-    assert.equal(directRenewBody.connected, true);
-    assert.equal(directRenewBody.active, true);
-    assert.ok(typeof directRenewBody.expiresAt === 'number' && directRenewBody.expiresAt > Date.now());
-
     const creationAudits = database.prepare("SELECT event_type FROM audit_events WHERE actor_ref=? ORDER BY rowid").all(actor) as { event_type: string }[];
     assert.ok(creationAudits.some(row => row.event_type === 'agent.mandate.created'));
     assert.ok(creationAudits.some(row => row.event_type === 'agent.client.registered'));
@@ -285,7 +271,4 @@ test('connects Codex in one click, writes kit files without leaking tokens, supp
     assert.equal(statusAfter.connected, false);
     assert.equal(statusAfter.active, false);
     assert.equal(statusAfter.agentRef, null);
-    const renewDisconnected = await fetch(origin, { method: 'PATCH', headers: mutationHeaders() });
-    assert.equal(renewDisconnected.status, 409);
-    assert.equal((await renewDisconnected.json()).code, 'LOCAL_KIT_NOT_CONNECTED');
 });

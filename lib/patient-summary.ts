@@ -6,7 +6,7 @@ import type {
 import { readEncryptedList } from './encrypted-list';
 import { formatCountLabel } from './format-count';
 import { allergyDetail, patientAllergiesSchema } from './patient-allergies';
-import { classifyObservationRange } from './observation-range';
+import { classifyObservationRange, UNCERTAIN_NUMBER, type ObservationSignal } from './observation-range';
 import { deriveOpenLoops } from './patient-open-loops';
 import { observationSeriesKey } from './patient-quadro';
 import { projectTherapyRecordUpdates, recordDate, type projectVisitReference } from './patient-therapy-changes';
@@ -47,7 +47,7 @@ export type SummaryRow = Readonly<{
     date: Date | null;
     dates: readonly SummaryDate[];
     gaps?: readonly SummaryDateGap[];
-    flag?: 'alto' | 'basso';
+    flag?: ObservationSignal;
     sources: SummarySources;
     children?: readonly SummaryRow[];
 }>;
@@ -78,7 +78,7 @@ export type PatientSummaryInput = Readonly<{
 }>;
 
 const REPORT_AWAITED = new Set<ServicePrescription['status']>(['prescribed', 'booked', 'performed']);
-const CHANGE_RANK: Record<string, number> = { Sospesa: 0, Conclusa: 1, 'Fuori intervallo': 2, Aggiornata: 3, Avviata: 4, Registrata: 4, 'Valore nuovo': 5, Documento: 6 };
+const CHANGE_RANK: Record<string, number> = { Sospesa: 0, Conclusa: 1, [UNCERTAIN_NUMBER]: 2, 'Fuori intervallo': 2, Aggiornata: 3, Avviata: 4, Registrata: 4, 'Valore nuovo': 5, Documento: 6 };
 const PENDING_RANK: Partial<Record<SummaryRowKind, number>> = { therapy_unverified: 0, checkup: 1, service_awaiting_report: 2, document_review: 3, series_without_recent_value: 4 };
 const KNOWN_RANK: Partial<Record<SummaryRowKind, number>> = { allergy: 0, problem: 1, therapy: 2, exemption: 3, prosthetic: 4 };
 const PROSTHETIC_STATUS_LABELS: Readonly<Record<Exclude<ProstheticPrescription['status'], 'cancelled'>, string>> = {
@@ -138,9 +138,11 @@ function observationTitle(observation: Observation) {
 }
 
 function observationValue(observation: Observation): Pick<SummaryRow, 'flag'> & { detail: string } {
-    const flag = classifyObservationRange(observation.value, observation.refLow, observation.refHigh) ?? undefined;
+    const flag = classifyObservationRange(observation) ?? undefined;
     return { detail: formatMeasureValue(observation.value, observation.unitCode), ...(flag ? { flag } : {}) };
 }
+
+const FLAG_LABELS: Record<ObservationSignal, string> = { alto: 'Fuori intervallo', basso: 'Fuori intervallo', 'da verificare': UNCERTAIN_NUMBER };
 
 function bySeries(observations: readonly Observation[]): Map<string, Observation[]> {
     const series = Map.groupBy(observations.filter(item => recordDate(item.observedAt)), observationSeriesKey);
@@ -307,7 +309,7 @@ function changedSinceVisit(input: PatientSummaryInput, index: ProvenanceIndex, v
         if (!value.flag && shownUnderDocument.has(observation.id)) continue;
         const measured = recordDate(observation.observedAt);
         rows.push({
-            key: `new_value:${observation.id}`, kind: 'new_value', label: value.flag ? 'Fuori intervallo' : 'Valore nuovo', title: observationTitle(observation),
+            key: `new_value:${observation.id}`, kind: 'new_value', label: value.flag ? FLAG_LABELS[value.flag] : 'Valore nuovo', title: observationTitle(observation),
             ...value, ...(measured && isoDay(measured) === isoDay(registered) ? dated([['misurata', measured]]) : dated([['registrata', registered], ['misurata', measured]])),
             sources: sources(record('observations', observation.id), sourcesForRecord(index, 'observation', observation.id)),
         });
@@ -339,7 +341,7 @@ function latestResults(input: PatientSummaryInput, index: ProvenanceIndex): Summ
         const [latest] = list, previous = list.slice(1, 2);
         const value = observationValue(latest);
         values.push({
-            key: `latest_value:${key}`, kind: 'latest_value', label: value.flag ? 'Fuori intervallo' : 'Ultimo valore', title: observationTitle(latest),
+            key: `latest_value:${key}`, kind: 'latest_value', label: value.flag ? FLAG_LABELS[value.flag] : 'Ultimo valore', title: observationTitle(latest),
             ...value, detail: [value.detail, ...previous.map(item => ['precedente', observationValue(item).detail, observationValue(item).flag, `misurata il ${recordDate(item.observedAt)!.toLocaleDateString('it-IT')}`].filter(Boolean).join(' '))].join(' · '),
             ...dated([['misurata', latest.observedAt]]),
             sources: sources(record('observations', latest.id), [...previous.map(item => record('observations', item.id)), ...sourcesForRecord(index, 'observation', latest.id)]),

@@ -8,11 +8,22 @@ import Database from 'better-sqlite3';
 import * as owner from '../security/web-auth-lifecycle-owner-adapter';
 import { createLocalProviderOnboardingService } from '../ai-providers/fabric/local-provider-onboarding-service';
 import { createLocalProviderBindingReader, HOST_LOCAL_PROVIDER_SETTING_KEYS } from '../ai-providers/local-provider-binding-reader';
-import { saveLocalOllamaBinding } from './use-ai-settings-controller';
+import { harness } from './ai-settings-controller.test-support.ts';
 
-test('il salvataggio ordinario persiste il provider Ollama esplicito richiesto dall onboarding', async () => {
+test('il salvataggio ordinario persiste il provider Ollama esplicito richiesto dall onboarding', async t => {
     const settings = new Map<string, string>();
-    const store = { put: async ({ key, value }: { key: string; value: string }) => { settings.set(key, value); return key; } };
+    t.mock.method(globalThis, 'fetch', async (input: string | URL | Request, options?: RequestInit) => {
+        const url = String(input);
+        if (url === '/api/settings/ai/configuration' && options?.method === 'PUT') {
+            const { values } = JSON.parse(String(options.body));
+            for (const [key, value] of Object.entries(values)) settings.set(key, String(value));
+            return Response.json({ success: true, values });
+        }
+        assert.ok(url.startsWith('/api/settings/') && (options?.method ?? 'GET') === 'GET', `Unexpected request: ${url}`);
+        const key = decodeURIComponent(url.slice('/api/settings/'.length));
+        if (key === 'aiModelDefaultVersion') return Response.json({ key, value: 'qwen35-default-v1' });
+        return settings.has(key) ? Response.json({ key, value: settings.get(key) }) : Response.json({}, { status: 404 });
+    });
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-ai-settings-save-'));
     const database = new Database(path.join(root, 'medical.db'));
     database.exec('CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)');
@@ -35,13 +46,17 @@ test('il salvataggio ordinario persiste il provider Ollama esplicito richiesto d
         assert.equal(missing.state, 'configuration_missing');
         assert.equal(missing.canActivate, false);
 
-        await saveLocalOllamaBinding({
-            model_clinical: 'qwen3.5:35b-a3b',
-            model_reasoning: 'qwen3.5:35b-a3b',
-            url: 'http://127.0.0.1:11434/v1',
-        }, store);
+        const controller = harness(new EventTarget());
+        t.after(controller.close);
+        controller.render();
+        await new Promise<void>(resolve => setImmediate(resolve));
+        const ready = controller.render();
+        assert.equal(ready.aiSettingsLoadState, 'ready');
+        assert.equal(settings.size, 0);
+        await ready.saveAiConfig();
+        assert.equal(controller.toasts.at(-1)?.tone, 'success');
 
-        assert.deepEqual(Object.fromEntries(settings), {
+        assert.partialDeepStrictEqual(Object.fromEntries(settings), {
             aiProvider: 'ollama',
             aiModel_clinical: 'qwen3.5:35b-a3b',
             aiModel_reasoning: 'qwen3.5:35b-a3b',

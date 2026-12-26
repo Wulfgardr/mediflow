@@ -3,8 +3,8 @@
 
 import { Disclosure } from '@/components/disclosure';
 import PrivacyBlur from '@/components/privacy-blur';
-import { Clipboard, ShieldCheck } from 'lucide-react';
-import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { Clipboard } from 'lucide-react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import workspaceStyles from '@/components/kree8/kree8-workspace-shell.module.css';
 import { notifyDbChange } from '@/lib/live-query';
@@ -12,17 +12,11 @@ import { IntelligentHostCheckupBrowserAdapterError,
   createIntelligentHostCheckupBrowserAdapter } from '@/lib/security/intelligent-host-checkup-browser-adapter';
 import { useConfirmationPin } from '@/components/use-confirmation-pin';
 
-import popoverStyles from './intelligent-host-checkup-action.module.css';
-
 type Checkup = Readonly<{ id: string; title: string; status?: string; version?: number }>;
 type Proposal = Readonly<{ proposalRef: string; targetStatus: 'completed' | 'cancelled';
   expectedRevision: number; expiresAt: number; resourceTitle: string; resourceRevision: number }>;
 type SelectedResource = Readonly<{ checkupId: string; title: string; revision: number }>;
-type PopoverPosition = Readonly<{ top: number; left: number }>;
 const actionClass = `${workspaceStyles.headerActionButton} min-h-11 min-w-11 sm:min-w-0 disabled:cursor-not-allowed disabled:opacity-[0.55]`;
-const POPOVER_GUTTER = 8;
-const POPOVER_WIDTH_REM = 22;
-const POPOVER_MIN_HEIGHT = 160;
 function status(error: unknown): string {
   if (!(error instanceof IntelligentHostCheckupBrowserAdapterError)) return 'Operazione non verificabile. Rileggi la proposta prima di riprovare.';
   if (error.code === 'session_unavailable') return 'Sessione non disponibile. Sblocca MediFlow prima di riprovare.';
@@ -36,13 +30,13 @@ function target(value: Proposal['targetStatus']): string {
 }
 
 /** Trusted UI for explicit enrollment, opaque selection, proposal review, and one-click PIN confirmation. */
-export function IntelligentHostCheckupAction({ patientId, ambulatoryId, checkups, embedded = false }: Readonly<{
-  patientId: string; ambulatoryId: string | null; checkups: readonly Checkup[]; embedded?: boolean;
+export function IntelligentHostCheckupAction({ patientId, ambulatoryId, checkups }: Readonly<{
+  patientId: string; ambulatoryId: string | null; checkups: readonly Checkup[];
 }>) {
   const [client] = useState(() => createIntelligentHostCheckupBrowserAdapter());
   const pendingCheckups = useMemo(() => checkups.filter((item) => item.status === 'pending'), [checkups]);
   const firstPendingCheckupId = pendingCheckups[0]?.id ?? '';
-  const [open, setOpen] = useState(false), [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [selectedId, setSelectedId] = useState(firstPendingCheckupId);
   const pinEntry = useConfirmationPin();
   const { pin, setPin } = pinEntry;
@@ -51,8 +45,6 @@ export function IntelligentHostCheckupAction({ patientId, ambulatoryId, checkups
   const [selectedResource, setSelectedResource] = useState<SelectedResource | null>(null);
   const [committed, setCommitted] = useState(false);
   const [message, setMessage] = useState('Inserisci il PIN per abilitare la gestione assistita dei checkup, poi collega il checkup scelto.');
-  const actionButtonRef = useRef<HTMLButtonElement>(null);
-  const [popoverPosition, setPopoverPosition] = useState<PopoverPosition | null>(null);
   const mounted = useRef(true), statusId = useId(), pinId = useId(), proposalId = useId();
   useEffect(() => {
     mounted.current = true; client.reset(); setSelectedId('');
@@ -67,34 +59,6 @@ export function IntelligentHostCheckupAction({ patientId, ambulatoryId, checkups
     setSelectedId((current) => checkupRef || pendingCheckups.some((item) => item.id === current)
       ? current : firstPendingCheckupId);
   }, [checkupRef, firstPendingCheckupId, pendingCheckupKey, pendingCheckups]);
-  useEffect(() => {
-    if (!open) {
-      setPopoverPosition(null);
-      return;
-    }
-    const updatePopoverPosition = () => {
-      const actionButton = actionButtonRef.current;
-      if (!actionButton) return;
-      const rect = actionButton.getBoundingClientRect();
-      const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
-      const viewportHeight = window.innerHeight;
-      const rootFontSize = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-      const panelWidth = Math.min(POPOVER_WIDTH_REM * rootFontSize, viewportWidth - POPOVER_GUTTER * 2);
-      const maxTop = Math.max(POPOVER_GUTTER, viewportHeight - POPOVER_MIN_HEIGHT - POPOVER_GUTTER);
-      const maxLeft = Math.max(POPOVER_GUTTER, viewportWidth - panelWidth - POPOVER_GUTTER);
-      setPopoverPosition({
-        top: Math.max(POPOVER_GUTTER, Math.min(rect.bottom + 6, maxTop)),
-        left: Math.min(Math.max(POPOVER_GUTTER, rect.left), maxLeft),
-      });
-    };
-    updatePopoverPosition();
-    window.addEventListener('resize', updatePopoverPosition);
-    window.addEventListener('scroll', updatePopoverPosition, true);
-    return () => {
-      window.removeEventListener('resize', updatePopoverPosition);
-      window.removeEventListener('scroll', updatePopoverPosition, true);
-    };
-  }, [open]);
   const pinError = pinEntry.error;
   const pinValid = pinEntry.valid;
   const run = async (operation: (candidatePin: string) => Promise<void>, needsPin = false) => {
@@ -148,77 +112,66 @@ export function IntelligentHostCheckupAction({ patientId, ambulatoryId, checkups
       if (mounted.current) setMessage('Codice del checkup copiato.'); }
     catch { if (mounted.current) setMessage('Copia non disponibile: seleziona il codice mostrato.'); }
   };
-  const popoverStyle = popoverPosition ? {
-    '--checkup-popover-top': `${popoverPosition.top}px`,
-    '--checkup-popover-left': `${popoverPosition.left}px`,
-  } as CSSProperties : undefined;
 
   return (
     <div className={workspaceStyles.headerActionsMenu} data-testid="intelligent-host-checkup-action">
-      {!embedded ? <button ref={actionButtonRef} type="button" className={actionClass} data-lume-action="quiet" aria-expanded={open}
-        aria-controls={statusId} aria-label="Gestisci checkup" title="Gestisci checkup: rivedi una proposta di completamento o annullamento e conferma con il PIN"
-        onClick={() => setOpen((value) => !value)}>
-        <ShieldCheck size={14} aria-hidden="true" /><span className="hidden sm:inline">Gestisci checkup</span>
-      </button> : null}
-      {embedded || open ? (
-        <div id={statusId} style={popoverStyle} className={`${embedded ? '' : `mf-popover ${popoverStyles.popover}`} space-y-3 text-sm max-h-[calc(100dvh_-_var(--checkup-popover-top,0.5rem)_-_0.5rem)] overflow-y-auto overscroll-contain [overflow-wrap:anywhere] [&_button]:max-w-full [&_button]:whitespace-normal [&_button]:text-left [&_button]:h-auto`}>
-          <p className="font-semibold">Completa o annulla un checkup</p>
-          <ol className="list-decimal space-y-1 pl-5" aria-label="Passi per gestire il checkup">
-            <li>Abilita la gestione con il PIN.</li>
-            <li>{checkupRef ? 'Checkup collegato: copia il codice per l’assistente.' : pendingCheckups.length === 0 ? 'Nessun checkup da completare disponibile.' : 'Scegli il checkup, poi attiva e collega.'}</li>
-            <li>{proposal ? 'Proposta riletta: reinserisci il PIN per confermare.' : 'Incolla il codice ricevuto dall’assistente per abilitare «Rileggi proposta».'}</li>
-          </ol>
-          <p>Rivedi la proposta dell’assistente prima di confermare: la conferma con il PIN modifica lo stato del checkup. Non è un controllo del computer.</p>
-          <p role="status" aria-live="polite" aria-atomic="true">{message}</p>
-          <p id={`${pinId}-reason`} role={pinError ? 'alert' : undefined}>{busy ? 'Operazione in corso: attendi prima di un nuovo comando.' : pinError ? pinError : !pinValid ? 'Inserisci il PIN per abilitare o revocare la gestione.' : 'PIN inserito: puoi abilitare o revocare la gestione.'}</p>
-          <label htmlFor={pinId} className="mf-field-label">Reinserisci il PIN per autorizzare</label>
-          <input id={pinId} className="mf-input mf-input-sm w-full" type="password" inputMode="text"
-            autoComplete="current-password" aria-invalid={Boolean(pinError)} aria-describedby={`${pinId}-reason`} value={pin} onChange={(event) => setPin(event.target.value)} />
-          {pinEntry.legacyControl}
-          <div className="flex flex-wrap gap-2">
-            <button type="button" className={actionClass} aria-describedby={`${pinId}-reason`} disabled={busy || !pinValid} onClick={enroll}>Abilita gestione checkup</button>
-            <button type="button" className="mf-button-destructive" aria-describedby={`${pinId}-reason`} disabled={busy || !pinValid} onClick={revokeRole}>Revoca definitivamente la gestione</button>
-          </div>
-          <label className="mf-field-label" htmlFor={`${statusId}-checkup`}>Checkup da completare</label>
-          <PrivacyBlur interactive><select id={`${statusId}-checkup`} className="mf-input mf-input-sm w-full" value={selectedId}
-            disabled={busy || (pendingCheckups.length === 0 && !selectedResource)}
-            onChange={(event) => { void changeSelection(event.target.value); }}>
-            {selectedResource && !pendingCheckups.some((item) => item.id === selectedResource.checkupId)
-              ? <option value={selectedResource.checkupId}>{selectedResource.title} · versione {selectedResource.revision} · operazione</option>
-              : null}
-            {pendingCheckups.map((item) => <option key={item.id} value={item.id}>{item.title} · versione {item.version ?? 1}</option>)}
-          </select></PrivacyBlur>
-          <p id={`${statusId}-selection-reason`}>{!ambulatoryId ? 'Serve un ambulatorio associato alla scheda.' : checkupRef ? 'Checkup già collegato. Chiudi l’operazione prima di cambiarlo.' : !selectedId ? 'Scegli un checkup da completare.' : 'Il collegamento attiva il servizio sul checkup scelto.'} {!checkupRef && !proposalRef ? '«Chiudi operazione» sarà disponibile dopo il collegamento.' : 'Puoi chiudere l’operazione senza revocare la gestione.'}</p>
-          <div className="flex flex-wrap gap-2">
-            <button type="button" className={actionClass} aria-describedby={`${statusId}-selection-reason`}
-              disabled={busy || !ambulatoryId || !selectedId || Boolean(checkupRef)} onClick={select}>Attiva e collega checkup</button>
-            <button type="button" className={actionClass} aria-describedby={`${statusId}-selection-reason`} disabled={busy || (!checkupRef && !proposalRef)}
-              onClick={revokeOperation}>Chiudi operazione</button>
-          </div>
-          {checkupRef ? <div className="space-y-1"><p className="mf-field-label">Codice del checkup per l’assistente</p>
-            {selectedResource ? <p data-testid="checkup-host-resource"><PrivacyBlur>{selectedResource.title}</PrivacyBlur> · versione {selectedResource.revision}</p> : null}
-            <code className="block break-all" data-testid="checkup-host-ref">{checkupRef}</code>
-            <button type="button" className={actionClass} onClick={copy}><Clipboard size={14} aria-hidden="true" /> Copia codice</button>
-          </div> : null}
-          <label htmlFor={proposalId} className="mf-field-label">Codice della proposta ricevuta dall’assistente</label>
-          <input id={proposalId} className="mf-input mf-input-sm w-full type-code" value={proposalRef}
-            onChange={(event) => { setProposalRef(event.target.value); setProposal(null); }} />
-          <p id={`${proposalId}-reason`}>{proposalRef.trim() ? 'Codice inserito: rileggi la proposta prima di confermare.' : 'Per rileggere serve il codice della proposta ricevuta.'}</p>
-          <button type="button" className={actionClass} aria-describedby={`${proposalId}-reason`} disabled={busy || !proposalRef.trim()} onClick={read}>Rileggi proposta</button>
-          {proposal ? <div className="space-y-2 border-t pt-3" data-testid="checkup-host-proposal">
-            <p className="font-semibold">{target(proposal.targetStatus)}</p>
-            <p><PrivacyBlur>{proposal.resourceTitle}</PrivacyBlur></p>
-            <p>Stato atteso: da completare · versione {proposal.resourceRevision}</p>
-            <p>Scadenza: {new Date(proposal.expiresAt).toLocaleTimeString('it-IT')}</p>
-            <button type="button" className={actionClass} disabled={busy || !pinValid} onClick={confirm}>
-              {committed ? 'Rileggi conferma con PIN' : 'Conferma modifica con PIN'}
-            </button>
-          </div> : null}
-          <Disclosure className="pt-3" title="Dettagli per l’assistenza">
-            <p>Il servizio tecnico è Intelligent Host. Il codice del checkup è un riferimento opaco per l’anteprima MCP; il codice della proposta proviene dallo stesso percorso. La ricevuta conferma una modifica già eseguita: rileggerla non esegue una seconda scrittura. Chiudere l’operazione non revoca la gestione; la revoca definitiva è un’azione distinta.</p>
-          </Disclosure>
+      <div className="space-y-3 text-sm max-h-[calc(100dvh_-_1rem)] overflow-y-auto overscroll-contain [overflow-wrap:anywhere] [&_button]:max-w-full [&_button]:whitespace-normal [&_button]:text-left [&_button]:h-auto">
+        <p className="font-semibold">Completa o annulla un checkup</p>
+        <ol className="list-decimal space-y-1 pl-5" aria-label="Passi per gestire il checkup">
+          <li>Abilita la gestione con il PIN.</li>
+          <li>{checkupRef ? 'Checkup collegato: copia il codice per l’assistente.' : pendingCheckups.length === 0 ? 'Nessun checkup da completare disponibile.' : 'Scegli il checkup, poi attiva e collega.'}</li>
+          <li>{proposal ? 'Proposta riletta: reinserisci il PIN per confermare.' : 'Incolla il codice ricevuto dall’assistente per abilitare «Rileggi proposta».'}</li>
+        </ol>
+        <p>Rivedi la proposta dell’assistente prima di confermare: la conferma con il PIN modifica lo stato del checkup. Non è un controllo del computer.</p>
+        <p role="status" aria-live="polite" aria-atomic="true">{message}</p>
+        <p id={`${pinId}-reason`} role={pinError ? 'alert' : undefined}>{busy ? 'Operazione in corso: attendi prima di un nuovo comando.' : pinError ? pinError : !pinValid ? 'Inserisci il PIN per abilitare o revocare la gestione.' : 'PIN inserito: puoi abilitare o revocare la gestione.'}</p>
+        <label htmlFor={pinId} className="mf-field-label">Reinserisci il PIN per autorizzare</label>
+        <input id={pinId} className="mf-input mf-input-sm w-full" type="password" inputMode="text"
+          autoComplete="current-password" aria-invalid={Boolean(pinError)} aria-describedby={`${pinId}-reason`} value={pin} onChange={(event) => setPin(event.target.value)} />
+        {pinEntry.legacyControl}
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={actionClass} aria-describedby={`${pinId}-reason`} disabled={busy || !pinValid} onClick={enroll}>Abilita gestione checkup</button>
+          <button type="button" className="mf-button-destructive" aria-describedby={`${pinId}-reason`} disabled={busy || !pinValid} onClick={revokeRole}>Revoca definitivamente la gestione</button>
         </div>
-      ) : null}
+        <label className="mf-field-label" htmlFor={`${statusId}-checkup`}>Checkup da completare</label>
+        <PrivacyBlur interactive><select id={`${statusId}-checkup`} className="mf-input mf-input-sm w-full" value={selectedId}
+          disabled={busy || (pendingCheckups.length === 0 && !selectedResource)}
+          onChange={(event) => { void changeSelection(event.target.value); }}>
+          {selectedResource && !pendingCheckups.some((item) => item.id === selectedResource.checkupId)
+            ? <option value={selectedResource.checkupId}>{selectedResource.title} · versione {selectedResource.revision} · operazione</option>
+            : null}
+          {pendingCheckups.map((item) => <option key={item.id} value={item.id}>{item.title} · versione {item.version ?? 1}</option>)}
+        </select></PrivacyBlur>
+        <p id={`${statusId}-selection-reason`}>{!ambulatoryId ? 'Serve un ambulatorio associato alla scheda.' : checkupRef ? 'Checkup già collegato. Chiudi l’operazione prima di cambiarlo.' : !selectedId ? 'Scegli un checkup da completare.' : 'Il collegamento attiva il servizio sul checkup scelto.'} {!checkupRef && !proposalRef ? '«Chiudi operazione» sarà disponibile dopo il collegamento.' : 'Puoi chiudere l’operazione senza revocare la gestione.'}</p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={actionClass} aria-describedby={`${statusId}-selection-reason`}
+            disabled={busy || !ambulatoryId || !selectedId || Boolean(checkupRef)} onClick={select}>Attiva e collega checkup</button>
+          <button type="button" className={actionClass} aria-describedby={`${statusId}-selection-reason`} disabled={busy || (!checkupRef && !proposalRef)}
+            onClick={revokeOperation}>Chiudi operazione</button>
+        </div>
+        {checkupRef ? <div className="space-y-1"><p className="mf-field-label">Codice del checkup per l’assistente</p>
+          {selectedResource ? <p data-testid="checkup-host-resource"><PrivacyBlur>{selectedResource.title}</PrivacyBlur> · versione {selectedResource.revision}</p> : null}
+          <code className="block break-all" data-testid="checkup-host-ref">{checkupRef}</code>
+          <button type="button" className={actionClass} onClick={copy}><Clipboard size={14} aria-hidden="true" /> Copia codice</button>
+        </div> : null}
+        <label htmlFor={proposalId} className="mf-field-label">Codice della proposta ricevuta dall’assistente</label>
+        <input id={proposalId} className="mf-input mf-input-sm w-full type-code" value={proposalRef}
+          onChange={(event) => { setProposalRef(event.target.value); setProposal(null); }} />
+        <p id={`${proposalId}-reason`}>{proposalRef.trim() ? 'Codice inserito: rileggi la proposta prima di confermare.' : 'Per rileggere serve il codice della proposta ricevuta.'}</p>
+        <button type="button" className={actionClass} aria-describedby={`${proposalId}-reason`} disabled={busy || !proposalRef.trim()} onClick={read}>Rileggi proposta</button>
+        {proposal ? <div className="space-y-2 border-t pt-3" data-testid="checkup-host-proposal">
+          <p className="font-semibold">{target(proposal.targetStatus)}</p>
+          <p><PrivacyBlur>{proposal.resourceTitle}</PrivacyBlur></p>
+          <p>Stato atteso: da completare · versione {proposal.resourceRevision}</p>
+          <p>Scadenza: {new Date(proposal.expiresAt).toLocaleTimeString('it-IT')}</p>
+          <button type="button" className={actionClass} disabled={busy || !pinValid} onClick={confirm}>
+            {committed ? 'Rileggi conferma con PIN' : 'Conferma modifica con PIN'}
+          </button>
+        </div> : null}
+        <Disclosure className="pt-3" title="Dettagli per l’assistenza">
+          <p>Il servizio tecnico è Intelligent Host. Il codice del checkup è un riferimento opaco per l’anteprima MCP; il codice della proposta proviene dallo stesso percorso. La ricevuta conferma una modifica già eseguita: rileggerla non esegue una seconda scrittura. Chiudere l’operazione non revoca la gestione; la revoca definitiva è un’azione distinta.</p>
+        </Disclosure>
+      </div>
     </div>
   );
 }

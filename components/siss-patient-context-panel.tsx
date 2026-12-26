@@ -33,7 +33,6 @@ type Props = {
     patientId: string;
     patientTaxCode: string | null | undefined;
     identifierType?: PatientIdentifierType;
-    embedded?: boolean;
     fseReadiness: FseReadinessState;
     onRefreshFseReadiness: () => void;
 };
@@ -82,7 +81,7 @@ function CopyFieldButton({ field, onCopy }: { field: PrescriptiveCopyField; onCo
     );
 }
 
-export default function SissPatientContextPanel({ patientId, patientTaxCode, identifierType, embedded = false, fseReadiness, onRefreshFseReadiness }: Props) {
+export default function SissPatientContextPanel({ patientId, patientTaxCode, identifierType, fseReadiness, onRefreshFseReadiness }: Props) {
     const { activeAction, feedback, launch } = useSissHandoff({ patientId });
     const normalized = normalizeSissPatientTaxCode(patientTaxCode, identifierType);
     const hasTaxCode = normalized !== null;
@@ -143,13 +142,7 @@ export default function SissPatientContextPanel({ patientId, patientTaxCode, ide
     );
 
     return (
-        <section className={embedded ? styles.panel : `${styles.panel} patient-detail-section border p-5 md:p-6`}>
-            {!embedded && (
-                <header>
-                    <h2 className="type-section-heading">SISS e FSE</h2>
-                </header>
-            )}
-
+        <section className={styles.panel}>
             <div role="region" aria-label="Passaggio al portale regionale">
                 <h3 className={styles.heading}>
                     Passaggio al portale regionale

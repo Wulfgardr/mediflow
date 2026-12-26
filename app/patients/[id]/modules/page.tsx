@@ -441,7 +441,6 @@ function PatientDetail({ id, entryParam, documentId }: { id: string; entryParam:
     const reviewQueueAttentionRows = reviewQueueSummary.rows.filter((row) =>
         ['da-rivedere', 'serve-testo'].includes(row.state),
     );
-    const updatedLabel = new Date(patient.updatedAt).toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' });
     const openLoopCount = openLoopProjection.groups.reduce((total, group) => total + group.loops.length, 0)
         + openLoopProjection.standaloneLoops.length;
     const scaleCount = entries !== undefined ? formatCountLabel(scaleEntries.length, 'valutazione', 'valutazioni') : undefined;
@@ -618,14 +617,8 @@ function PatientDetail({ id, entryParam, documentId }: { id: string; entryParam:
         <Kree8WorkspaceShell
             variant="clinical"
             writing={writing}
-            eyebrow="Scheda clinica"
             title={patientDisplayName(patient) || patient.taxCode}
             parent={{ href: '/?area=incarico', label: 'Pazienti' }}
-            patientAtoms={[
-                patient.taxCode ? `Codice ${patient.taxCode}` : 'Codice non disponibile',
-                ageLabel,
-                `Aggiornato ${updatedLabel}`,
-            ]}
             patientDetails={{
                 ...patientAllergiesForHeader(patient.allergies),
                 birthDateLabel: patient.birthDate ? birthDateLabel : patient.birthYear ? `anno stimato ${patient.birthYear}` : undefined,
@@ -817,7 +810,7 @@ function PatientDetail({ id, entryParam, documentId }: { id: string; entryParam:
                             exemptionCodes={exemptionCodes} prescriptions={servicePrescriptions} items={servicePrescriptionItems}
                             observations={observations} asOf={localCalendarDay(currentTimestampMs)} /></MountOnSectionOpen></> : null} />
 
-                    <ObservationManager patientId={id} records={observations} observationsLoading={observationsLoading} observationsError={observationsError} refresh={refreshObservations} embedded prefill={observationPrefill}
+                    <ObservationManager patientId={id} records={observations} observationsLoading={observationsLoading} observationsError={observationsError} refresh={refreshObservations} prefill={observationPrefill}
                         surfaceClassName={workspaceStyles.clinicalSection} />
 
                     <ProstheticPrescriptionManager patientId={id} register={prostheticRegister}

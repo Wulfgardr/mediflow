@@ -9,7 +9,7 @@ della cassetta sono verificati dalle prove TypeScript e HTTP.
 
 | Transizione | Codice |
 | --- | --- |
-| Registra e revoca | `approve` e `register`, `revoke` in agent-pairing-store e agent-registration-store |
+| Registra e revoca | `approve` e `register`, `revoke` e `revokeMandate` in agent-pairing-store e agent-registration-store |
 | Login, conferma tardiva | `beginAgentUnlock`, `confirmAgentUnlock` |
 | Blocco per inattività, blocco manuale | `completeExactWebP3ApplicationLock`; solo il manuale chiama `revokeAll` |
 | Trasferimento e recupero | `confirmSharedAgentUnlock` con la generazione e il controllo Web della scheda. Il recupero ritira l’accesso prima che lo sblocco possa ripartire. |

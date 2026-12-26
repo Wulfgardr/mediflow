@@ -2,6 +2,7 @@ import { demoIdentifier, expandDemoIdentifiers } from '../../fixtures/demo-ident
 import test from 'node:test';
 import { dossierStepId, type DossierStepMap } from './dossier-step-map';
 import assert from 'node:assert/strict';
+import { classifyObservationRange, measuredNumber } from '../../observation-range';
 
 import {
     DOSSIER_SCHEMA_VERSION, DossierArtifactConflictError, buildDossierReceipt, classifyDossierSource, collectDossierTaxCodes, currentPresence,
@@ -561,6 +562,76 @@ test('residual text is everything no proposal covers, per unit', async () => {
     const facts = candidates(text);
     const residual = dossierResidualSegments(text, units, facts);
     assert.deepEqual(residual.map((segment) => segment.excerpt), ['Nota libera senza struttura.']);
+});
+
+test('a result row that is not read stays among the leftovers, on its own and as printed', async () => {
+    const { dossierResidualSegments } = await import('./dossier-import');
+    const text = 'Referto sintetico.\nTSH < 0,5 mUI/L 0,270 - 4,200\nCreatinina 0,9 mg/dL 0,5 - 1,1\nPiastrine 1,250,000 /uL 150,000 - 400,000 H\nNota libera.';
+    const { units } = splitDossierUnits(text, null);
+    const facts = candidates(text);
+    assert.deepEqual(facts.filter(({ kind }) => kind === 'observation').map(({ values }) => values.display), ['Creatinina']);
+    assert.deepEqual(dossierResidualSegments(text, units, facts).map(({ excerpt, unreadRow, start, end }) => [excerpt, unreadRow, text.slice(start, end).trim()]), [
+        ['Referto sintetico.', false, 'Referto sintetico.'], ['TSH < 0,5 mUI/L 0,270 - 4,200', true, 'TSH < 0,5 mUI/L 0,270 - 4,200'],
+        ['Piastrine 1,250,000 /uL 150,000 - 400,000 H', true, 'Piastrine 1,250,000 /uL 150,000 - 400,000 H'], ['Nota libera.', false, 'Nota libera.']]);
+    const heading = 'Referto di laboratorio sintetico, prelievo eseguito in ambulatorio il giorno indicato nella testata. Creatinina 0,9 mg/dL 0,6 - 1,2';
+    const merged = `${heading} Troponina T > 50 pg/mL 0 - 14 H Ferritina 4.853 ng/mL 13 - 150`;
+    assert.deepEqual(dossierResidualSegments(merged, splitDossierUnits(merged, null).units, candidates(merged)).map(({ excerpt, unreadRow }) => [excerpt, unreadRow]),
+        [[heading, true], ['Troponina T > 50 pg/mL 0 - 14 H', true]]);
+});
+
+const reading = (text: string, documentDate: string | null = '2026-01-10') => {
+    const facts = candidates(text, documentDate);
+    return {
+        rows: facts.filter(({ kind }) => kind === 'observation').map(({ values, evidence }) => [values.display, values.value, values.unit, values.refText, values.observedAt, evidence?.excerpt]),
+        unread: dossierResidualSegments(text, splitDossierUnits(text, null).units, facts).filter(({ unreadRow }) => unreadRow).map(({ excerpt }) => excerpt),
+    };
+};
+const CREATININE = 'Creatinina 0,9 mg/dL 0,6 - 1,2';
+
+test('a result fused with a heading is an unread row and the next ones are proposed', () => {
+    for (const heading of ['Referto di laboratorio sintetico Data referto: 10/01/2026', 'Esame urine del 10/01/2026', 'Campione: 12345', `Codice fiscale: ${CF_A} Data referto: 10/01/2026`]) {
+        assert.deepEqual(reading(`${heading} ${CREATININE}`), { rows: [], unread: [`${heading} ${CREATININE}`] }, heading);
+        const { rows, unread } = reading(`${heading} ${CREATININE} Troponina T > 50 pg/mL 0 - 14 H Ferritina 85 ng/mL 13 - 150`);
+        assert.deepEqual([rows.map(([name]) => name), unread], [['Ferritina'], [`${heading} ${CREATININE}`, 'Troponina T > 50 pg/mL 0 - 14 H']], heading);
+    }
+    const long = 'Referto di laboratorio sintetico, prelievo eseguito in ambulatorio, accettazione della mattina, stampa di prova Data referto: 10/01/2026';
+    for (const result of ['Enzima ignoto 12 U/L 5 - 40', 'Globuli bianchi 7200 /mmc 4000 - 10000', 'Neutrofili 60 %', 'Creatinina: 0,9 mg/dL'])
+        assert.deepEqual(reading(`${long} ${result}`), { rows: [], unread: [`${long} ${result}`] }, result);
+});
+
+test('every row of a fused paragraph is proposed on its own, whether or not the catalogue knows it', () => {
+    const rows = ['Leucociti 7,2 10^3/uL 4 - 10', 'Eritrociti 5,1 10^6/uL 4,5 - 5,9', 'ALT (GPT) 22 U/L 5 - 41', 'LDH 180 U/L 135 - 225', 'TSH 2,1 mUI/L 0,27 - 4,2', 'PTH 40 pg/mL 15 - 65', 'Prolattina 30 ng/mL 4 - 23 H', 'Cortisolo 12 ug/dL 5 - 25'];
+    assert.deepEqual(reading(rows.join(' ')).rows.map(([, , , , , excerpt]) => excerpt), rows);
+    const unknown = 'Osmolalità 310 mOsm/kg 275 - 295 H';
+    assert.deepEqual(reading(`${unknown} Prolattina 15 ng/mL 4 - 23`), { rows: [['Prolattina', '15', 'ng/mL', '4 - 23', '2026-01-10', 'Prolattina 15 ng/mL 4 - 23']], unread: [unknown] });
+});
+
+test('a proposal never contradicts the flag printed beside its row', () => {
+    for (const mark of ['High', 'HIGH', 'H*', 'H.', 'Alto']) {
+        const { rows, unread } = reading(`Ferritina 4,853 ng/mL 13 - 150 ${mark} Sodio 140 mmol/L 136 - 145`);
+        assert.deepEqual([rows.some(([name]) => name === 'Ferritina'), unread.some(row => row.startsWith('Ferritina 4,853 ng/mL 13 - 150'))], [false, true], mark);
+    }
+    assert.deepEqual(reading('Ferritina 200 ng/mL 13 - 150 High Sodio 140 mmol/L 136 - 145').rows.map(([, value]) => value), ['200', '140']);
+    const [row] = candidates('Ferritina 4.853 ng/mL 13 - 150 High Sodio 140 mmol/L 136 - 145').filter(({ kind }) => kind === 'observation').map(({ values }) => ({ ...values, value: values.value ?? null }));
+    assert.deepEqual([row?.value, row && classifyObservationRange(row), row && measuredNumber(row)], ['4.853', 'da verificare', null]);
+});
+
+test('a normal row stays proposed when the next words only look like a printed flag', () => {
+    for (const [row, next] of [
+        ['Glicemia 92 mg/dL 70 - 100', 'H. pylori IgG 12 U/L 0 - 20'], ['Creatinina 0,9 mg/dL 0,5 - 1,2', 'H pylori IgG 3,1 U/mL 0 - 20'],
+        ['LDL 92 mg/dL 0 - 115', 'High sensitivity troponina 5 ng/L 0 - 14'], ['LDL 90 mg/dL 0 - 115', 'Alto rischio 0 - 70 Sodio 140 mmol/L 135 - 145'],
+        ['Glicemia 92 mg/dL 70 - 100', 'L. Caso ha validato. Sodio 140 mmol/L 135 - 145'],
+    ]) assert.equal(reading(`${row} ${next}`).rows[0]?.at(-1), row, next);
+});
+
+test('dates, ages, telephone numbers and sample codes without results raise no unread row', () => {
+    for (const text of [
+        'Referto di laboratorio sintetico Codice fiscale paziente: XXXXX Data referto: 10/01/2026', 'Soggetto Fittizio Età 72 anni nato il 01/02/1950',
+        'Prelievo del 10/01/2026 8 - 10', 'Ambulatorio aperto il 10/01/2026 ore 8-10', 'Età 72 Tel. 00-0000001', 'Campione 12345 Tel. 00-0000001',
+        'Codice campione 2026-00123 accettazione 456789 pagina 1 di 2', 'Creatinina e glicemia da ripetere il 10/02/2026 ore 8.30, tel. 00 0000001',
+        `Referto sintetico, ${'testo di prova '.repeat(8)}via delle Betulle 12 S. Alfa, riduzione del 20 % entro 6 mesi`, 'Campione: 12345 Materiale: siero',
+        'Valori di riferimento: 70 - 99 mg/dL', 'Pressione arteriosa 130/80 mmHg, frequenza cardiaca 72 /min, SpO2 98 %, Ramipril 5 mg', 'Creatinina del 10/01/2026',
+    ]) assert.deepEqual(reading(text), { rows: [], unread: [] }, text);
 });
 
 test('identity proposals only from explicit labels; birth date validated', async () => {

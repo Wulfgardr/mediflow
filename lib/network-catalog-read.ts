@@ -146,7 +146,7 @@ export async function searchAtcTerminology(query: string, limit: number): Promis
             .from(drugs)
             .where(and(
                 isNotNull(drugs.atc),
-                sql`${drugs.atc} LIKE ${pattern} OR ${drugs.name} LIKE ${pattern} OR ${drugs.activePrinciple} LIKE ${pattern}`,
+                sql`(${drugs.atc} LIKE ${pattern} OR ${drugs.name} LIKE ${pattern} OR ${drugs.activePrinciple} LIKE ${pattern})`,
             ))
             .orderBy(asc(drugs.atc), asc(drugs.name))
             .limit(sourceLimit)

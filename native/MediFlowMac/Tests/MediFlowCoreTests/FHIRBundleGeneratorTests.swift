@@ -18,6 +18,23 @@ final class FHIRBundleGeneratorTests: XCTestCase {
         }
     }
 
+    func testObservationStoredWithACommaIsExportedAsAQuantity() throws {
+        for (value, quantity) in [("1,875", 1.875), ("7,2", 7.2), ("7.2", 7.2), ("250.000", nil), ("+4.853", nil), ("4,8530", 4.853), ("assente", nil)] as [(String, Double?)] {
+            let observation = FHIRObservationInput(id: "synthetic", patientId: "synthetic", code: "2339-0", display: "Misura sintetica", unitCode: "mg/dL", value: .string(value), observedAt: "2026-11-05")
+            let input = FHIRBundleInput(generatedAt: "2026-11-05", patient: FHIRPatientInput(id: "synthetic", firstName: "Qax", lastName: "Sintetica", taxCode: "SYNTHETIC"), entries: [], therapies: [], checkups: [], observations: [observation])
+            guard case .object(let root) = FHIRBundleGenerator.generate(input: input),
+                  case .array(let entries)? = root["entry"], case .object(let entry)? = entries.last,
+                  case .object(let resource)? = entry["resource"] else { return XCTFail("Missing observation for \(value)") }
+            if let quantity, case .object(let measured)? = resource["valueQuantity"] {
+                XCTAssertEqual(measured["value"], .number(quantity), value)
+                XCTAssertNil(resource["valueString"], value)
+            } else {
+                XCTAssertNil(quantity, value)
+                XCTAssertEqual(resource["valueString"], .string(value), value)
+            }
+        }
+    }
+
     /// A record without a declared type (older home-base, older cache) falls back
     /// to the value. A fiscal code that starts with STP or ENI stays a fiscal code.
     func testUndeclaredTypeRecognisesStpAndEniOnlyWithThirteenDigits() throws {

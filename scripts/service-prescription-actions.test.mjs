@@ -66,7 +66,7 @@ function fixture({ ok = true, status = ok ? 200 : 409, retained = 1, items = [it
     }
     const manager = load('../components/service-prescription-manager.tsx');
     return {
-        calls, changes, inserted, refreshed, notices,
+        calls, changes, inserted, refreshed, notices, drafts: manager.parseItemDrafts,
         register() { return load('../lib/hooks/use-patient-registers.ts').useServiceRegister('p'); },
         action(row, props = {}) { cursor = 0; return manager.ReportAction({ item: row, ...props }); },
         confirmation(row, notice) { return manager.ReportConfirmation({ item: row, notice, onNotice: value => notices.push(value) }); },
@@ -433,4 +433,15 @@ for (const retainedIds of [['other'], ['first', 'first'], null]) test('conteggio
     await flush();
     assert.match(alert(view.prescription()), /non confermata/);
     assert.equal(statusText(view.prescription()), '');
+});
+
+test('an analyte that starts with a number keeps its whole name', () => {
+    const drafts = text => JSON.parse(JSON.stringify(fixture().drafts(text, '')));
+    assert.deepEqual(drafts('25-OH vitamina D\n17-OH progesterone; 5-HIAA urinario\n1.25-OH vitamina D\n1,25-OH vitamina D'), [
+        { serviceName: '25-OH vitamina D' }, { serviceName: '17-OH progesterone' }, { serviceName: '5-HIAA urinario' },
+        { serviceName: '1.25-OH vitamina D' }, { serviceName: '1,25-OH vitamina D' },
+    ]);
+    assert.deepEqual(drafts('90.44.1 Emocromo completo\nRX-TORACE Radiografia torace\nVisita cardiologica'), [
+        { serviceCode: '90.44.1', serviceName: 'Emocromo completo' }, { serviceCode: 'RX-TORACE', serviceName: 'Radiografia torace' }, { serviceName: 'Visita cardiologica' },
+    ]);
 });

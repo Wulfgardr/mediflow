@@ -83,6 +83,7 @@ alphanumeric('a saved text PIN confirms a mandate and rotates to an eight-digit 
   page.on('request', request => {
     if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/agent-mandates') requests.push(request);
   });
+  await page.getByLabel('Autorizzo il passaggio di documenti e trascrizioni al fornitore scelto', { exact: true }).check();
   await field.fill(ALPHANUMERIC_PIN);
   await field.press('Enter');
   await expect(create).toBeDisabled();

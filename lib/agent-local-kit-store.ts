@@ -63,39 +63,28 @@ function deleteSetting(database: Database.Database, key: string): void {
     database.prepare('DELETE FROM settings WHERE key=?').run(key);
 }
 
-function auditSettingUpdate(database: Database.Database, actorRef: string, key: string, time: number): void {
+function audit(database: Database.Database, eventType: string, subjectType: string, subjectRef: string, actorRef: string, time: number): void {
     database.prepare(`INSERT INTO audit_events(event_id,schema_version,event_type,occurred_at,outcome,actor_type,actor_ref,
         subject_type,subject_ref,source_surface,created_at)
-        VALUES (?,1,'settings.updated',?,'success','user',?,'settings',?,'web',?)`)
-        .run(randomUUID(), time, actorRef, key, Math.floor(time / 1000));
+        VALUES (?,1,?,?,'success','user',?,?,?,'web',?)`)
+        .run(randomUUID(), eventType, time, actorRef, subjectType, subjectRef, Math.floor(time / 1000));
 }
 
 export function createAgentLocalKitStore(database: Database.Database, now = Date.now) {
     const mandates = createAgentMandateStore(database, now);
     const registrations = createAgentRegistrationStore(database, now);
 
-    function actorUnlocked(actorRef: string): boolean {
-        return Boolean(database.prepare("SELECT 1 FROM users WHERE id=? AND role='admin' AND (locked_until IS NULL OR locked_until<=?)")
-            .get(actorRef, Math.floor(now() / 1000)));
-    }
-
     function revokeExistingAgent(agentRef: string, actorRef: string, generation: string, expectedPendingVisits?: number): boolean {
-        const row = database.prepare(`SELECT registration.template_ref AS templateRef, registration.current_mandate_ref AS currentRef,
-            registration.revoked_at AS revokedAt
+        const row = database.prepare(`SELECT registration.template_ref AS templateRef, registration.current_mandate_ref AS currentRef
             FROM agent_registrations AS registration
             JOIN agent_mandates AS template ON template.id=registration.template_ref
             WHERE registration.id=? AND template.actor_ref=? AND template.archive_generation=?`)
-            .get(agentRef, actorRef, generation) as { templateRef: string; currentRef: string | null; revokedAt: number | null } | undefined;
+            .get(agentRef, actorRef, generation) as { templateRef: string; currentRef: string | null } | undefined;
         if (!row) return false;
-        const time = now();
-        if (row.revokedAt === null) {
-            registrations.revoke(agentRef, actorRef, generation, expectedPendingVisits);
-        }
-        database.prepare('UPDATE agent_clients SET revoked_at=? WHERE id=? AND revoked_at IS NULL').run(time, agentRef);
+        registrations.revoke(agentRef, actorRef, generation, expectedPendingVisits);
+        database.prepare('UPDATE agent_clients SET revoked_at=? WHERE id=? AND revoked_at IS NULL').run(now(), agentRef);
         mandates.revoke(row.templateRef, actorRef, generation);
-        if (row.currentRef && row.currentRef !== row.templateRef) {
-            mandates.revoke(row.currentRef, actorRef, generation);
-        }
+        if (row.currentRef) mandates.revoke(row.currentRef, actorRef, generation);
         return true;
     }
 
@@ -107,7 +96,7 @@ export function createAgentLocalKitStore(database: Database.Database, now = Date
             database.transaction(() => {
                 if (readSqliteArchiveGeneration(database) !== generation) throw new ArchiveReplacedError();
                 writeSetting(database, LOCAL_KIT_PATH_SETTING_KEY, kitPath);
-                auditSettingUpdate(database, actorRef, LOCAL_KIT_PATH_SETTING_KEY, now());
+                audit(database, 'settings.updated', 'settings', LOCAL_KIT_PATH_SETTING_KEY, actorRef, now());
             }).immediate();
             return this.status(actorRef);
         },
@@ -179,7 +168,6 @@ export function createAgentLocalKitStore(database: Database.Database, now = Date
             }
             return database.transaction(() => {
                 if (readSqliteArchiveGeneration(database) !== generation) throw new ArchiveReplacedError();
-                if (!actorUnlocked(actorRef)) throw new AgentMandateDenied();
                 const previousAgentRef = readSetting(database, LOCAL_KIT_AGENT_SETTING_KEY);
                 if (previousAgentRef) {
                     revokeExistingAgent(previousAgentRef, actorRef, generation);
@@ -193,17 +181,7 @@ export function createAgentLocalKitStore(database: Database.Database, now = Date
                     VALUES (?,?,?,?,?,?,?,'approved',?)`)
                     .run(agentRef, code, LOCAL_KIT_AGENT_NAME, JSON.stringify(mandate.operations), hash('mediflow.agent.claim.v1', claim), createdAt, createdAt + 300000, mandate.id);
                 if (insertedRequest.changes !== 1) throw new AgentMandateDenied();
-
-                registrations.register({
-                    id: agentRef,
-                    code,
-                    name: LOCAL_KIT_AGENT_NAME,
-                    operations: mandate.operations,
-                    createdAt,
-                    expiresAt: createdAt + 300000,
-                    status: 'approved',
-                    mandateRef: mandate.id,
-                }, mandate);
+                registrations.register(agentRef, mandate);
                 const registrationCredential = registrations.registrationCredential(agentRef, claim);
                 if (!registrationCredential) throw new AgentMandateDenied();
 
@@ -214,7 +192,7 @@ export function createAgentLocalKitStore(database: Database.Database, now = Date
 
                 if (kitPath !== undefined) {
                     writeSetting(database, LOCAL_KIT_PATH_SETTING_KEY, kitPath);
-                    auditSettingUpdate(database, actorRef, LOCAL_KIT_PATH_SETTING_KEY, createdAt);
+                    audit(database, 'settings.updated', 'settings', LOCAL_KIT_PATH_SETTING_KEY, actorRef, createdAt);
                 }
                 const salt = newReferenceSalt();
                 const patientReferenceKey = derivePatientReferenceKey(database, agentRef, salt);
@@ -301,11 +279,7 @@ export function createAgentLocalKitStore(database: Database.Database, now = Date
                     const current = this.status(actorRef);
                     if (!current.connected || !current.active) throw new AgentMandateDenied();
                 }
-                const time = now();
-                database.prepare(`INSERT INTO audit_events(event_id,schema_version,event_type,occurred_at,outcome,actor_type,actor_ref,
-                    subject_type,subject_ref,source_surface,created_at)
-                    VALUES (?,1,?,?,'success','user',?,'agent_operation',?,'web',?)`)
-                    .run(randomUUID(), eventType, time, actorRef, subjectRef, Math.floor(time / 1000));
+                audit(database, eventType, 'agent_operation', subjectRef, actorRef, now());
             }).immediate();
         },
     };

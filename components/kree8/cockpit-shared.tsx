@@ -35,7 +35,6 @@ export type AreaId =
   | 'governance';
 
 export const AREA_ID_VALUES: AreaId[] = ['turno', 'incarico', 'scheda', 'diario', 'revisione', 'repertori', 'handoff', 'governance'];
-type InboxScope = 'ambulatorio' | 'network' | 'tutti';
 type HandoffFeedback = {
   kind: 'success' | 'warning' | 'error';
   message: string;
@@ -231,7 +230,7 @@ function isMetadataLikeClinicalText(value: string): boolean {
   if (!trimmed) return true;
   if (trimmed.startsWith('ENC:') || trimmed.includes('[LOCKED')) return true;
   if (/^[A-Z0-9_.:-]{24,}$/i.test(trimmed)) return true;
-  if (/^\s*[\[{]/.test(trimmed) && /["{}[\]:]/.test(trimmed)) return true;
+  if (/^(?:\{|\[\s*["{[])/.test(trimmed)) return true;
   if (/(^|[,{]\s*)"(?:id|type|source|payload|metadata|createdAt|updatedAt|hash|raw|version)"\s*:/i.test(trimmed)) {
     return true;
   }
@@ -367,7 +366,6 @@ function mapPatientForKree8(patient: Kree8PatientSource, dateFormatter: Intl.Dat
     id: patient.id,
     name,
     code: maskTaxCode(patient.taxCode),
-    scope: 'ambulatorio',
     list: isArchived ? 'archivio' : 'attivi',
     status: 'neutral',
     statusLabel: isArchived ? 'Archiviato' : isAdi ? 'ADI' : diagnoses.length > 0 ? 'In carico' : 'Attivo',
@@ -515,7 +513,6 @@ export {
 };
 
 export type {
-  InboxScope,
   HandoffFeedback,
   Kree8PatientStatus,
   Kree8PatientClientState,

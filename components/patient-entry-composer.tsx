@@ -19,10 +19,11 @@ import { PatientSheetSources, type SheetSourceSelection } from '@/components/pat
 import { ClinicalRichTextContent } from '@/components/clinical-rich-text-content';
 import { AttachmentCollectionChangedError, AttachmentCollectionView, uploadFilesOnce } from '@/lib/attachment-collection-client';
 import { db, type Attachment, type ClinicalEntry, type Therapy } from '@/lib/db';
-import { isEncryptedFieldValue, LOCKED_DATA_PLACEHOLDER } from '@/lib/locked-field-guard';
+import { isEncryptedFieldValue, isLockedDataPlaceholder, LOCKED_DATA_PLACEHOLDER } from '@/lib/locked-field-guard';
 import { clinicalRichTextToPlainText, isClinicalRichTextBlank, sanitizeClinicalRichTextHtml } from '@/lib/clinical-rich-text';
 import { notifyDbChange, useLiveQueryState } from '@/lib/live-query';
 import { cn } from '@/lib/utils';
+import { LEGACY_REVISION_MESSAGE } from '@/lib/diary-revision-envelope';
 import { useToast } from '@/components/ui/toast-provider';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import type { VisitMedicationCandidate, VisitSessionEvent, VisitSessionState } from '@/lib/visit-transcript-draft';
@@ -36,8 +37,9 @@ import type { FinderKind } from '@/components/entry-surface/finder-kinds';
 import surfaceStyles from '@/components/entry-surface/entry-surface.module.css';
 import { loadClinicalEntryCatalog } from '@/lib/entry-surface/catalog-index-store';
 import { buildLocalVoiceVocabulary } from '@/lib/local-voice/clinical-vocabulary';
-import { ITEM_DESTINATION, ITEM_TAG, draftItemsEditState, draftItemsReducer, includedItems, itemCode, toVisitDraft, existingRecordsOf, type DraftItemsAction, type DraftItemsState } from '@/lib/entry-surface/draft-items';
-import { derivedCheckupId, deriveVaccinationCheckups, draftVaccinations, formatItalianCalendarDate, scanVaccinationLines, unreadableVaccinationMessage, vaccinationCheckupDateIso, vaccinationCheckupNote } from '@/lib/vaccination-line';
+import { ITEM_DESTINATION, ITEM_TAG, draftItemsEditState, draftItemsReducer, includedItems, itemCode, toVisitDraft, visitDraftItems, existingRecordsOf, type DraftItemsAction, type DraftItemsState } from '@/lib/entry-surface/draft-items';
+import { changedVaccinationFollowUps, derivedCheckupId, deriveVaccinationCheckups, draftVaccinations, formatItalianCalendarDate, scanVaccinationLines, unreadableVaccinationMessage, vaccinationCheckupDateIso, vaccinationCheckupNote } from '@/lib/vaccination-line';
+import { unregisteredChanges, type RegisteredVisit } from '@/lib/entry-surface/unregistered-changes';
 import { runVisitCommit, type PreparedVisitCommit } from '@/lib/entry-surface/visit-commit-flow';
 import { sendVisitCommit } from '@/lib/visit-commit-client';
 import { patientDocumentScope } from '@/lib/patient-document-create-client';
@@ -96,7 +98,14 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
     const [files, setFiles] = useState<File[]>([]);
     // Files the server already stored in an earlier attempt of this entry: a retry reuses their ids.
     const confirmedUploads = useRef(new Map<File, string>());
+    const uploadedNames = useRef(new Map<string, string>());
     const [isSubmitting, setIsSubmitting] = useState(false);
+    const busy = useRef(false);
+    const exclusively = async (work: () => Promise<void>) => {
+        if (busy.current) return;
+        busy.current = true;
+        try { await work(); } finally { busy.current = false; }
+    };
     const [uploadProgress, setUploadProgress] = useState('');
     /* WUL-420 */
     const [dictatedDraft, setDictatedDraft] = useState('');
@@ -138,6 +147,8 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
     }), [reviewing]);
     const [savedId, setSavedId] = useState<string | null>(null);
     const [registered, setRegistered] = useState<ClinicalEntry | null>(null);
+    const [alreadyRegistered, setAlreadyRegistered] = useState<RegisteredVisit | null>(null);
+    const [correctionError, setCorrectionError] = useState('');
     const [readbackFailed, setReadbackFailed] = useState(false);
     const [writeFailed, setWriteFailed] = useState(false);
     const [entryAttempt, setEntryAttempt] = useState<string>();
@@ -166,6 +177,10 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
         const entries = await db.entries.query({ patientId: id, entryId }).toArray({ rejectAuthUnavailable: true });
         return entries.find(value => value.id === entryId && value.patientId === id && !value.deletedAt);
     };
+    const notifyCommit = () => {
+        for (const table of ['entries', 'patients', 'therapies', 'prosthetic_prescriptions', 'checkups'] as const) notifyDbChange(table);
+    };
+    const draftPortals = () => includedItems(elements.items).flatMap(({ id, portal }) => portal ? [{ ...portal, itemId: id }] : []);
     const clearAfterCommit = () => localDraft.clear().catch(() => showToast({ tone: 'warning', title: 'Voce registrata', description: 'La copia della bozza non è stata rimossa. Non registrarla di nuovo.' }));
     const readBackItems = async (committed: VisitReceipt) => {
         const [profile, therapies, devices, checkups] = await Promise.all([db.patients.get(id),
@@ -196,36 +211,90 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
             setReadbackFailed(true);
         }
     };
-    const verifyAttempt = async (entryId: string) => {
+    const closeRegistered = async (entry: ClinicalEntry) => {
+        setAlreadyRegistered(null);
+        setSavedId(entry.id);
+        setRegistered(entry);
+        await clearAfterCommit();
+    };
+    const verifyAttempt = async (entryId: string): Promise<'registered' | 'absent' | 'unread'> => {
         try {
             const entry = await readSavedEntry(entryId);
-            if (!entry) return false;
-            setSavedId(entryId);
-            setRegistered(entry);
-            notifyDbChange('entries');
-            notifyDbChange('checkups');
-            await clearAfterCommit();
-            return true;
+            if (!entry) return 'absent';
+            notifyCommit();
+            setWriteFailed(false);
+            const textPending = sanitizeClinicalRichTextHtml(entry.content) !== sanitizeClinicalRichTextHtml(content);
+            const pending = unregisteredChanges(entry, { type, setting, date: dateSource === 'user' ? entryDate : null,
+                items: visitDraftItems(elements.items), portals: type === 'note' ? [] : draftPortals(),
+                files: files.map(file => ({ id: confirmedUploads.current.get(file), name: file.name })), uploads: uploadedNames.current, documents: attachmentsRead.data });
+            setIsSubmitting(false);
+            setUploadProgress('');
+            if (textPending || pending.length) setAlreadyRegistered({ entry, pending, textPending });
+            else await closeRegistered(entry);
+            return 'registered';
         } catch {
-            return false;
+            return 'unread';
         }
+    };
+    const discardChanges = async (entry: ClinicalEntry) => {
+        const { confirmed } = await confirm({ title: 'Scartare le modifiche?', message: 'Le modifiche non registrate andranno perse.',
+            confirmLabel: 'Scarta le modifiche', cancelLabel: 'Annulla', tone: 'danger' });
+        if (confirmed) await closeRegistered(entry);
+    };
+    const registerCorrection = async (visit: RegisteredVisit) => {
+        const { entry } = visit;
+        setIsSubmitting(true);
+        setCorrectionError('');
+        const unconfirmed = 'Correzione non confermata. Controlla il testo in scheda e riprova.';
+        let failure = '';
+        try {
+            if (typeof entry.version !== 'number') throw new Error('Entry version unavailable');
+            await db.correctDiaryEntry(entry, { version: entry.version, content: sanitizeClinicalRichTextHtml(content) }, db.getSessionReadSignal());
+        } catch (error) {
+            failure = error instanceof Error && error.message === LEGACY_REVISION_MESSAGE ? LEGACY_REVISION_MESSAGE : unconfirmed;
+        }
+        const outcome = await verifyAttempt(entry.id);
+        if (outcome === 'absent') {
+            setAlreadyRegistered({ ...visit, missing: true });
+            failure = '';
+        }
+        if (outcome === 'unread') failure ||= unconfirmed;
+        setCorrectionError(failure);
+        setIsSubmitting(false);
     };
     const openReview = () => {
         if (!entryAttempt) setWriteFailed(false);
         setReviewing(true);
     };
     const resumeEditor = () => {
+        setAlreadyRegistered(null);
+        setCorrectionError('');
         setReviewing(false);
         requestAnimationFrame(() => editorFocus.current?.resume());
     };
     const holdForVoice = useRef<() => boolean>(null);
+    const dictationField = useRef<HTMLTextAreaElement>(null);
+    const hasDictatedDraft = dictatedDraft.trim().length > 0;
+    const holdForPendingText = () => {
+        const voice = holdForVoice.current?.();
+        if (!voice && !hasDictatedDraft) return false;
+        setReviewing(false);
+        if (!voice) showToast({ tone: 'warning', title: 'Trascrizione non inserita', description: 'Inserisci nel resoconto il testo di «Bozza o trascrizione» oppure cancellalo.' });
+        requestAnimationFrame(() => {
+            if (voice) { holdForVoice.current?.(); return; }
+            const session = dictationField.current?.closest('details');
+            if (session) session.open = true;
+            dictationField.current?.focus();
+        });
+        return true;
+    };
     const hasSessionContent = files.length > 0 || visitSessionEvents.length > 0;
     const hasUnsavedChanges = !isClinicalRichTextBlank(content)
         || elements.items.length > 0
         || type !== 'visit'
         || setting !== 'ambulatory'
         || dateSource === 'user'
-        || dictatedDraft.trim().length > 0
+        || hasDictatedDraft
         || hasSessionContent;
 
     const recoverable = localDraft.saved && !hasSessionContent;
@@ -263,7 +332,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
         ['therapies'],
     );
 
-    const existingRecords = useMemo(() => existingRecordsOf(patient, activeTherapies.data ?? []), [patient, activeTherapies.data]);
+    const existingRecords = useMemo(() => existingRecordsOf(patient, activeTherapies.error ? undefined : activeTherapies.data), [patient, activeTherapies.data, activeTherapies.error]);
     const plainText = useMemo(() => clinicalRichTextToPlainText(content), [content]);
     const vaccinationScan = useMemo(() => scanVaccinationLines(content), [content]);
     const vaccinations = useMemo(() => draftVaccinations(content), [content]);
@@ -364,7 +433,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                 medications?: VisitMedicationCandidate[];
             };
 
-            setDictatedDraft(result.draftText || dictatedDraft);
+            setDictatedDraft(current => current === dictatedDraft ? result.draftText || current : current);
             setVisitMedicationCandidates(result.medications || []);
             setIsDictatedDraftReviewed(false);
             setVisitSessionState('processed');
@@ -397,6 +466,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
     const insertReviewedDraft = () => {
         if (!dictatedDraft.trim() || !isDictatedDraftReviewed) return;
         appendReviewedText(dictatedDraft);
+        setDictatedDraft('');
         setIsDictatedDraftReviewed(false);
     };
 
@@ -409,10 +479,14 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
             requestAnimationFrame(() => editorFocus.current?.resume());
         }} />;
 
+    const refuse = async (entryId: string, failure: CommitFailure) => {
+        const attempt = failure === 'uncertain' ? 'unread' : await verifyAttempt(entryId);
+        if (attempt !== 'registered') setCommitFailure(attempt === 'unread' ? 'uncertain' : failure);
+        return false;
+    };
     const commitStructured = async (entryId: string, html: string, attachmentIds: string[]) => {
         if (typeof patient?.version !== 'number') {
-            setCommitFailure('rejected');
-            return false;
+            return refuse(entryId, 'rejected');
         }
         setUploadProgress('Registrazione della visita…');
         const ambulatoryId = await patientDocumentScope(async () => (await db.ambulatories.toArray()).find(item => item.isDefault)?.id ?? null);
@@ -441,7 +515,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
         };
         if (type !== 'note') draft.assessment = {
             mode: type === 'per_atti' ? type : type === 'remote' ? 'remoto' : setting === 'home' ? 'domicilio' : 'presenza',
-            portals: chosenItems.flatMap(({ id, portal }) => portal ? [{ ...portal, itemId: id }] : []),
+            portals: draftPortals(),
         };
         const result = await runVisitCommit(draft, preparedCommit.current, { prepare: value => db.prepareVisitCommit(value), send: sendVisitCommit });
         preparedCommit.current = result.prepared;
@@ -450,19 +524,16 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
             committedCheckups.current = savedCheckups;
             setReceipt({ value: result.outcome.receipt, read: null, checkups: savedCheckups });
             committedReceipt.current = result.outcome.receipt;
-            for (const table of ['entries', 'patients', 'therapies', 'prosthetic_prescriptions', 'checkups'] as const) notifyDbChange(table);
+            notifyCommit();
             return true;
         }
-        if (result.outcome.outcome === 'rejected' && result.outcome.code === 'VISIT_ATTEMPT_CONFLICT' && await verifyAttempt(entryId)) return false;
-        setCommitFailure(result.outcome.outcome);
         if (result.outcome.outcome === 'conflict') patientRead.refresh();
-        return false;
+        return refuse(entryId, result.outcome.outcome);
     };
 
-    const handleSubmit = async (event: React.FormEvent) => {
-        event.preventDefault();
-        if (localDraft.state === 'loading' || isSubmitting || savedId) return;
-        if (holdForVoice.current?.()) return;
+    const submitEntry = async () => {
+        if (localDraft.state === 'loading' || isSubmitting || savedId || alreadyRegistered) return;
+        if (holdForPendingText()) return;
         const normalizedContent = sanitizeClinicalRichTextHtml(content);
 
         if (isClinicalRichTextBlank(normalizedContent)) {
@@ -494,9 +565,10 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
         setIsSubmitting(true);
         setUploadProgress('Salvataggio allegati...');
 
-        let postedEntryId: string | undefined;
+        let postedEntryId = entryAttempt;
         try {
             const attachmentIds = await uploadFilesOnce(files, confirmedUploads.current, async (file) => {
+                if (entryAttempt && await verifyAttempt(entryAttempt) !== 'absent') throw new Error('Entry attempt not settled');
                 const summary = 'Allegato alla voce clinica · revisione documentale richiesta';
                 const attachmentId = uuidv4();
 
@@ -518,6 +590,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                     summarySnapshot: summary,
                     createdAt: new Date(),
                 }, { attachmentCollection });
+                uploadedNames.current.set(attachmentId, file.name);
                 return attachmentId;
             });
 
@@ -554,7 +627,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
             await clearAfterCommit();
             await readBack(entryId);
         } catch (error) {
-            if (postedEntryId && await verifyAttempt(postedEntryId)) return;
+            if (postedEntryId && await verifyAttempt(postedEntryId) === 'registered') return;
             setWriteFailed(true);
             if (error instanceof AttachmentCollectionChangedError) {
                 attachmentsRead.refresh();
@@ -578,8 +651,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
         { id: 'remote', label: 'Remoto', icon: Video },
         { id: 'note', label: 'Nota', icon: FileText },
     ];
-    const hasDictatedDraft = dictatedDraft.trim().length > 0;
-    const canInsertReviewedDraft = type === 'visit' && hasDictatedDraft && isDictatedDraftReviewed;
+    const canInsertReviewedDraft = hasDictatedDraft && isDictatedDraftReviewed;
     const acceptedNoteHasContent = !isClinicalRichTextBlank(content);
     /* WUL-421 */
     const visitSessionStatusLabel: Record<VisitSessionUiState, string> = {
@@ -590,8 +662,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
         processing: 'Elaborazione',
         processed: 'Bozza pronta',
     };
-    const canProcessVisitDraft = type === 'visit'
-        && hasDictatedDraft
+    const canProcessVisitDraft = hasDictatedDraft
         && visitSessionState !== 'recording'
         && visitSessionState !== 'processing';
 
@@ -693,6 +764,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                         </label>
                         <textarea
                             id="dictated-draft"
+                            ref={dictationField}
                             value={dictatedDraft}
                             onChange={(event) => handleDictatedDraftChange(event.target.value)}
                             placeholder={VISIT_DRAFT_PLACEHOLDER}
@@ -768,7 +840,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
             </div>
         </section>
     );
-    const visitSession = type === 'visit' ? (
+    const visitSession = type === 'visit' || hasDictatedDraft ? (
         <details key="session" id="sessione-visita" className={composerStyles.session}>
             <summary className={composerStyles.sessionSummary}>
                 <ClipboardList className={composerStyles.icon} aria-hidden="true" />
@@ -853,12 +925,35 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
     const failureNotice = commitFailure ? <div className={surfaceStyles.commitFailure} role="alert">
         <strong>{commitFailure === 'uncertain' ? 'Esito non confermato.' : 'Non registrata. Nulla è stato scritto.'}</strong>
         <p>{commitFailure === 'conflict' ? 'La scheda è stata modificata da un’altra postazione. La bozza è intatta: rileggi la scheda e riprova.'
-            : commitFailure === 'uncertain' ? 'La bozza è intatta. Riprova invia la stessa registrazione.' : 'La bozza è intatta: controlla gli elementi e riprova.'}</p>
+            : commitFailure === 'uncertain' ? 'La bozza è intatta. Riprova non crea una seconda voce.' : 'La bozza è intatta: controlla gli elementi e riprova.'}</p>
         <div>
             {commitFailure === 'conflict' ? <button {...tooltipProps('Rilegge scheda e terapie prima di riprovare')} type="button" className="mf-button-secondary" onClick={() => { patientRead.refresh(); activeTherapies.refresh(); }}>Rileggi la scheda</button> : null}
             <button {...tooltipProps('Prova di nuovo a registrare la voce')} type="submit" className="mf-button-secondary" disabled={isSubmitting}>Riprova</button>
         </div>
     </div> : null;
+
+    const correctable = alreadyRegistered?.textPending && !alreadyRegistered.missing
+        && [alreadyRegistered.entry.title, alreadyRegistered.entry.content].every(value => !isLockedDataPlaceholder(value) && !isEncryptedFieldValue(value));
+    const followUpWarning = correctable && changedVaccinationFollowUps(alreadyRegistered.entry.content, content);
+    const registeredNotice = alreadyRegistered ? <section className={composerStyles.review} aria-label="Modifiche non registrate">
+        <h2 tabIndex={-1} ref={focusReviewHeading}>{alreadyRegistered.missing ? 'La voce non è più in scheda' : 'La voce è già in scheda, senza le ultime modifiche'}</h2>
+        {alreadyRegistered.missing ? null : <>
+            <h3 className={surfaceStyles.sub}>In scheda</h3>
+            <PrivacyBlur><ClinicalRichTextContent content={alreadyRegistered.entry.content} /></PrivacyBlur>
+        </>}
+        <h3 className={surfaceStyles.sub}>Non registrato</h3>
+        {alreadyRegistered.textPending ? <PrivacyBlur><ClinicalRichTextContent content={content} /></PrivacyBlur> : null}
+        {alreadyRegistered.pending.length ? <PrivacyBlur><ul className={surfaceStyles.receiptItems}>{alreadyRegistered.pending.map(change => <li key={change}>{change}</li>)}</ul></PrivacyBlur> : null}
+        {followUpWarning ? <p role="status">{followUpWarning}</p> : null}
+        {alreadyRegistered.textPending && correctionError ? <p role="alert">{correctionError}</p> : null}
+        <div className={composerStyles.actions}>
+            {alreadyRegistered.missing ? null : <button {...tooltipProps('Chiude la bozza e perde le modifiche non registrate')} type="button" className="mf-button-text" disabled={isSubmitting}
+                onClick={() => void discardChanges(alreadyRegistered.entry)}>Scarta le modifiche</button>}
+            <button {...tooltipProps('Torna a modificare il testo della visita')} type="button" className="mf-button-secondary" disabled={isSubmitting} onClick={resumeEditor}>Torna alla bozza</button>
+            {correctable ? <button {...tooltipProps('Corregge il testo della voce già in scheda')} type="button" className="mf-button-primary" disabled={isSubmitting}
+                onClick={() => void exclusively(() => registerCorrection(alreadyRegistered))}>Registra la correzione</button> : null}
+        </div>
+    </section> : null;
 
     const documentSummaryRows = patientAttachments.length ? (
         <div className={composerStyles.contextList}>
@@ -879,8 +974,8 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
             data-testid="lume-editor-workflow"
         >
             <form ref={focusEditorOnOpen} onFocusCapture={() => loadClinicalEntryCatalog()}
-                onSubmit={handleSubmit} className={composerStyles.form} aria-label="Nuova voce clinica" onKeyDown={event => {
-                if (reviewing && event.key === 'Escape') { event.stopPropagation(); resumeEditor(); }
+                onSubmit={event => { event.preventDefault(); return exclusively(submitEntry); }} className={composerStyles.form} aria-label="Nuova voce clinica" onKeyDown={event => {
+                if (reviewing && event.key === 'Escape') { event.stopPropagation(); if (!isSubmitting) resumeEditor(); }
                 if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
                 if (event.defaultPrevented || event.nativeEvent.isComposing || event.repeat || isSubmitting) return;
                 if (reviewing && !event.currentTarget.querySelector('[data-review-heading]')) return;
@@ -892,8 +987,9 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                     <li aria-current={reviewing ? 'step' : undefined}>2 · Rivedi</li>
                     <li>3 · Registrata</li>
                 </ol>
-                <div hidden={reviewing}>{fields}</div>
-                {reviewing ? <section className={composerStyles.review} aria-label="Riepilogo della voce">
+                <div hidden={reviewing || alreadyRegistered !== null} inert={isSubmitting}>{fields}</div>
+                {registeredNotice}
+                {reviewing && !alreadyRegistered ? <section className={composerStyles.review} aria-label="Riepilogo della voce">
                     <h2 tabIndex={-1} ref={focusReviewHeading} data-review-heading>Che cosa verrà registrato</h2>
                     <dl>
                         <dt>Paziente</dt><dd><PrivacyBlur>{patient ? patientDisplayName(patient) : 'Paziente non disponibile'}</PrivacyBlur></dd>
@@ -903,7 +999,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                     </dl>
                     <PrivacyBlur><ClinicalRichTextContent content={content} /></PrivacyBlur>
                     {vaccinationWarning}
-                    <div className={surfaceStyles.reviewGroup}>
+                    <div className={surfaceStyles.reviewGroup} inert={isSubmitting}>
                         <h3 className={surfaceStyles.sub}>Elementi della visita</h3>
                         <ReviewElements assessment={type !== 'note'} items={elements.items} vaccinations={vaccinations} dispatch={editElements} />
                         {pendingProposals ? <p>Una proposta a matita resta fuori finché non la accetti.</p> : null}
@@ -912,11 +1008,12 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                     {failureNotice}
                 </section> : null}
 
-                <div className={composerStyles.actions}>
+                <div className={composerStyles.actions} hidden={alreadyRegistered !== null}>
                     {writeFailed ? <>
                         <p role="alert">Registrazione non confermata. La bozza è ancora aperta.</p>
                         {entryAttempt ? <button {...tooltipProps('Controlla se la voce è stata registrata comunque')} type="button" className="mf-button-text" disabled={isSubmitting}
                             onClick={async () => {
+                                if (holdForPendingText()) return;
                                 setIsSubmitting(true);
                                 setUploadProgress('Rilettura della voce…');
                                 try { await verifyAttempt(entryAttempt); }

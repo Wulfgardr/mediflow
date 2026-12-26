@@ -32,7 +32,11 @@ const handlers = createAgentMandateHttp({ session: async () => current,
         const result = await verifyHostCredentials({ username, pin });
         if (sessionAfterPin !== undefined) current = sessionAfterPin;
         return result.kind === 'verified' ? result.account.id : null;
-    }, store: () => createAgentMandateStore(database) });
+    }, list: actorRef => createAgentMandateStore(database).list(actorRef), store: () => createAgentMandateStore(database),
+    revoke(id, actorRef, generation) {
+        createAgentMandateStore(database).revoke(id, actorRef, generation);
+        return false;
+    } });
 let probe: ((request: Request) => Promise<Response>) | undefined;
 installLoopbackIngress();
 const server = createServer(async (incoming, outgoing) => {

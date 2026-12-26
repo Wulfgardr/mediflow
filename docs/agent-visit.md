@@ -15,6 +15,19 @@ si eseguono dalla radice della repository.
 In MediFlow, sbloccare con la credenziale dell’account, aprire Impostazioni, Agenti e creare
 un mandato fino a 24 ore. Il PIN conferma il mandato, che indica operazioni,
 fornitore del modello e autorizzazione ad inviare dati clinici al fornitore.
+Per un fornitore esterno l’autorizzazione parte spenta: senza, la pagina non crea
+il mandato e il server rifiuta il collegamento.
+
+Collegare Codex e Claude come due agenti distinti, ciascuno con il proprio
+`agentRef` e un mandato del proprio fornitore (`openai` o `anthropic`). Dalla chat
+di Claude, `deposita` ed `esito-conferma` usano solo l’`agentRef` di Claude. Nella
+pagina Agenti «Rinnova ora» e «Revoca» valgono per il solo agente scelto. Dopo la
+revoca di Claude, MediFlow rifiuta anche le sue richieste di esito. Il controllo
+vale per la credenziale: usare da Claude l’`agentRef` di Codex lo aggirerebbe.
+Claude si ferma con «Revoca» in «App collegate», oppure revocando in «Mandati» il
+mandato usato per approvarlo. In questo caso si fermano tutte le app approvate con
+quel mandato e la conferma le nomina. Un vecchio collegamento esterno senza
+consenso non si rinnova a mano: va revocato e ricollegato.
 
 ```sh
 npm run agent:visita -- collega --origine http://127.0.0.1:3000 --nome "Fine visita"
@@ -28,7 +41,7 @@ npm run agent:visita -- completa --richiesta UUID-DELLA-RICHIESTA
 ```
 
 Conservare `agentRef` dalla ricevuta. Dopo lo sblocco con PIN o passphrase, o dopo
-«Rinnova accesso» riuscito, il client registrato può ritirare il mandato di 24 ore. «Blocca», la revoca
+«Rinnova accesso» riuscito, o con «Rinnova ora» nella pagina Agenti, il client registrato può ritirare il mandato di 24 ore. «Blocca», la revoca
 in Agenti o la scadenza del mandato interrompono l’accesso. «Esci», il blocco per inattività, la
 chiusura del browser e il riavvio del server non lo interrompono.
 

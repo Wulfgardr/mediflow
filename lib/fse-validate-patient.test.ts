@@ -101,3 +101,16 @@ test('validatePatientExport marks as not ok every active therapy and observation
         assert.equal(summary.items[0]?.ok, false);
     }
 });
+
+test('validatePatientExport does not state a number when its reference leaves two readings', async () => {
+    const patientId = 'patient-fse-two-readings';
+    dbServer.insert(schema.patients).values({ id: patientId, firstName: 'Prova', lastName: 'Neutra', taxCode: 'TEST-FSE-TWO-READINGS', version: 1 }).run();
+    for (const [id, value] of [['a', '250,000'], ['b', '4.853'], ['c', '250000'], ['d', '7,2']] as const) dbServer.insert(schema.observations).values({
+        id: `two-readings-${id}`, patientId, codeSystem: 'LOINC', code: '8867-4', display: 'Misura sintetica', unitSystem: 'UCUM', unitCode: '/min',
+        value, refLow: '150000', refHigh: '400000', observedAt: new Date('2026-01-02T00:00:00.000Z'),
+    }).run();
+
+    const items = (await validatePatientExport(patientId))?.observationVitals.items ?? [];
+
+    assert.deepEqual(items.map(({ id, errors }) => [id.at(-1), errors.map(({ code }) => code)]).sort(), [['a', ['NUMERIC_REQUIRED']], ['b', ['NUMERIC_REQUIRED']], ['c', []], ['d', []]]);
+});

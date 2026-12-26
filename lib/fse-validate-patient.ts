@@ -4,6 +4,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { dbServer } from './db-server';
 import { observations, patients, therapies } from './schema';
 import { activePatients } from './patient-lifecycle';
+import { measuredNumber } from './observation-range';
 import {
     hasAtcInCatalog,
     validateObservationDocument,
@@ -66,7 +67,7 @@ export async function validatePatientExport(patientId: string): Promise<Validate
             code: observation.code,
             unitSystem: observation.unitSystem,
             unitCode: observation.unitCode,
-            value: observation.value,
+            value: measuredNumber(observation),
         });
         return {
             id: observation.id,

@@ -1,7 +1,7 @@
 import { demoIdentifier } from '../fixtures/demo-identifiers.mjs';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -15,6 +15,9 @@ import { AGENT_OPERATIONS, type AgentMandateInput } from '../agent-mandate-contr
 import { agentBase64, type AgentItemKind } from '../agent-cassette-crypto';
 import { AGENT_ITEM_OPERATION } from '../agent-cassette-contract';
 import { sealAgentItemNode } from '../../packages/agent-client/src/cassette-crypto';
+import { readAgentCredential, saveAgentRegistration } from '../../packages/agent-client/src/credentials';
+import { depositAgentVisitWithoutCode, requestAgentVisitConfirmation } from '../../packages/agent-client/src/visit-client';
+import { withdrawConsent } from '../test-fixtures/agent-consent';
 import { installLoopbackIngress } from './loopback-ingress.mjs';
 import { agentChannelFailure, withAuthenticatedAgentTransaction } from './agent-channel';
 
@@ -23,6 +26,7 @@ process.env.MEDIFLOW_DATA_DIR = directory; process.env.MEDIFLOW_E2E_DISABLE_LEGA
 const { openDbServer } = await import('../db-server.ts'); const database = openDbServer();
 const { POST: visits } = await import('../../app/api/agent/v1/visits/route.ts');
 const { POST: confirm, GET: confirmation } = await import('../../app/api/agent/v1/confirmation/route.ts');
+const { GET: mandate } = await import('../../app/api/agent/v1/mandate/route.ts');
 const { GET: context } = await import('../../app/api/agent/v1/context/route.ts');
 const actor = 'synthetic-egress-doctor', sentinel = 'SYNTHETIC_EGRESS_6742_CLINICAL_TEXT';
 database.prepare('INSERT INTO users(id,username,role,password_hash,encrypted_master_key,salt) VALUES (?,?,?,?,?,?)')
@@ -37,10 +41,12 @@ installLoopbackIngress();
 async function agent(provider: AgentMandateInput['provider'], allowsClinicalEgress: boolean) {
     const keys = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
     const publicKey = agentBase64(new Uint8Array(await crypto.subtle.exportKey('raw', keys.publicKey)));
-    const mandate = mandates.create({ id: randomUUID(), durationMs: 43200000, operations: [...AGENT_OPERATIONS], provider, allowsClinicalEgress,
+    const mandate = mandates.create({ id: randomUUID(), durationMs: 43200000, operations: [...AGENT_OPERATIONS], provider,
+        allowsClinicalEgress: provider === 'local' ? allowsClinicalEgress : true,
         publicKey, wrappedPrivateKey }, actor, generation);
     const pairing = pairings.request('Synthetic egress agent', [...AGENT_OPERATIONS]);
     pairings.approve(pairing.request.id, pairing.request.code, mandate.id, actor, generation);
+    if (provider !== 'local' && !allowsClinicalEgress) withdrawConsent(database, mandate.id);
     const token = pairings.poll(pairing.request.id, pairing.claim).credential!.token;
     const principal = database.transaction(() => pairings.principal(token)!).immediate();
     const seal = (visitId: string, itemId: string, kind: AgentItemKind, value: unknown) =>
@@ -71,6 +77,7 @@ const server = createServer(async (incoming, outgoing) => {
         let response: Response;
         if (pathname === '/api/agent/v1/visits') response = await visits(request);
         else if (pathname === '/api/agent/v1/confirmation') response = await (incoming.method === 'POST' ? confirm(request) : confirmation(request));
+        else if (pathname === '/api/agent/v1/mandate') response = await mandate(request);
         else if (pathname === '/api/agent/v1/context') response = await context(request);
         else if (pathname.startsWith('/synthetic-counter/')) {
             const operation = AGENT_OPERATIONS.find(value => pathname === '/synthetic-counter/' + value);
@@ -143,11 +150,12 @@ test('J3: the mandate context stays readable without clinical content while clin
 });
 
 test('J3: a renewable registration with a cloud mandate without egress still retrieves its non-clinical credential receipt', async () => {
-    const template = mandates.create({ id: randomUUID(), durationMs: 3600000, operations: ['visita.apri', 'visita.nota'], provider: 'openai', allowsClinicalEgress: false,
+    const template = mandates.create({ id: randomUUID(), durationMs: 3600000, operations: ['visita.apri', 'visita.nota'], provider: 'openai', allowsClinicalEgress: true,
         publicKey: 'B' + 'A'.repeat(86) + '=', wrappedPrivateKey }, actor, generation);
     const registrations = createAgentRegistrationStore(database);
     const pairing = pairings.request('Synthetic renewable egress agent', ['visita.apri', 'visita.nota']);
     pairings.approve(pairing.request.id, pairing.request.code, template.id, actor, generation, true);
+    withdrawConsent(database, template.id);
     const polled = pairings.poll(pairing.request.id, pairing.claim);
     assert.ok('registrationCredential' in polled && polled.registrationCredential);
     registrations.renew(actor, generation, 'synthetic-unlock');
@@ -250,4 +258,46 @@ test('declared clinical operations check provider consent and exact mandate expi
             } finally { clock.mock.restore(); }
         }
     }
+});
+
+const revocations = {
+    'l’app Claude': (id: string) => createAgentRegistrationStore(database).revoke(id, actor, generation),
+    'il mandato che ha approvato Claude': (id: string, mandateRef: string) => createAgentRegistrationStore(database).revokeMandate(mandateRef, actor, generation, [id]),
+};
+for (const [target, revoke] of Object.entries(revocations)) test(`revocare ${target} chiude a Claude deposito ed esito, anche col rinnovo, e lascia Codex com’era`, async () => {
+    const credentials = join(directory, 'credenziali-agenti');
+    const registrations = createAgentRegistrationStore(database);
+    const linked = async (provider: 'openai' | 'anthropic') => {
+        const keys = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+        const publicKey = agentBase64(new Uint8Array(await crypto.subtle.exportKey('raw', keys.publicKey)));
+        const template = mandates.create({ id: randomUUID(), durationMs: 43200000, operations: [...AGENT_OPERATIONS], provider, allowsClinicalEgress: true,
+            publicKey, wrappedPrivateKey }, actor, generation);
+        const { request: { id, code }, claim } = pairings.request('Agente sintetico ' + provider, [...AGENT_OPERATIONS]);
+        pairings.approve(id, code, template.id, actor, generation, true);
+        saveAgentRegistration(credentials, { agentRef: id, token: pairings.poll(id, claim).registrationCredential!.token, origin });
+        registrations.extend(id, actor, generation, 'rinnovo-sintetico');
+        const visitId = randomUUID(), note = join(directory, visitId + '.txt');
+        writeFileSync(note, sentinel);
+        const deposit = () => depositAgentVisitWithoutCode(credentials, id, { visitId, date: '2026-12-01', note });
+        const receipt = await deposit();
+        assert.equal(receipt.status, 'closed');
+        assert.equal(receipt.modelProvider, provider);
+        return { id, mandateRef: template.id, visitId, deposit, bearer: () => ({ Authorization: 'Bearer ' + readAgentCredential(credentials, id)!.token }),
+            outcome: (reference = visitId) => requestAgentVisitConfirmation(credentials, id, { reference }) };
+    };
+    const codex = await linked('openai'), claude = await linked('anthropic');
+    const pending = { stato: 'in_attesa', registrate: 0, giaInScheda: 0, corrette: 0, scartate: 0, restano: 1 };
+    for (const agent of [codex, claude]) assert.deepEqual((await agent.outcome()).outcome, pending);
+    assert.deepEqual((await claude.outcome(codex.visitId)).outcome, { stato: 'da_verificare' });
+    const bearer = claude.bearer(), endpoint = origin + '/api/agent/v1/confirmation?reference=' + claude.visitId;
+    assert.equal((await fetch(endpoint, { headers: bearer })).status, 200);
+
+    revoke(claude.id, claude.mandateRef);
+    registrations.renew(actor, generation, 'sblocco-dopo-la-revoca');
+    assert.equal((await fetch(endpoint, { headers: bearer })).status, 401);
+    for (const attempt of [() => claude.outcome(), () => claude.outcome(codex.visitId), claude.deposit]) {
+        await assert.rejects(attempt(), { code: 'AGENT_ACCESS_DENIED' });
+    }
+    assert.deepEqual((await codex.outcome()).outcome, pending);
+    assert.equal((await codex.deposit().catch((error: { visitId?: string }) => error)).visitId, codex.visitId);
 });

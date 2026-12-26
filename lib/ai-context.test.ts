@@ -67,6 +67,7 @@ interface HarnessOptions {
     diagnoses?: unknown;
     therapyUpdatedAt?: Date;
     observationUpdatedAt?: Date;
+    observation?: object;
 }
 
 async function withHarness(options: HarnessOptions = {}) {
@@ -254,6 +255,7 @@ async function withHarness(options: HarnessOptions = {}) {
             observedAt: new Date('2025-03-13T00:00:00Z'),
             createdAt: new Date('2025-03-13T00:00:00Z'),
             updatedAt: options.observationUpdatedAt ?? new Date('2025-03-13T00:00:00Z'),
+            ...options.observation,
         },
     ]) as typeof dbModule.db.observations.query;
 
@@ -342,6 +344,16 @@ test('buildPatientInsightContext orders structured domains and documents determi
         assert.equal(diaryRef?.evidenceSchemaVersion, 'mediflow.evidence_queue.v1');
         assert.equal(diaryRef?.citation?.sourceId, 'diary:entry-1');
         assert.match(diaryRef?.promptLine ?? '', /Dolore toracico riferito in riduzione/i);
+    } finally {
+        restore();
+    }
+});
+
+test('buildPatientInsightContext declares a number whose reading changes the outcome', async () => {
+    const restore = await withHarness({ observation: { value: '4.853', unitCode: 'ng/mL', refLow: '13', refHigh: '150' } });
+    try {
+        const { buildPatientInsightContext } = await import('./ai-context');
+        assert.match((await buildPatientInsightContext('patient-1')).prompt, / = 4\.853 ng\/mL \(Numero da verificare, rif 13-150\)/u);
     } finally {
         restore();
     }

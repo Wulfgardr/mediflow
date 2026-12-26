@@ -1,5 +1,5 @@
 import type { Observation } from '@/lib/db';
-import { toNumericValue } from '@/lib/observation-range';
+import { measuredNumber } from '@/lib/observation-range';
 import { observationSeriesKey } from '@/lib/patient-quadro';
 import styles from './twin-synoptic-sheet.module.css';
 
@@ -22,7 +22,7 @@ export function measureSeries(observations: readonly Observation[], latestId: st
         if (!byId.has(item.id)) byId.set(item.id, series);
         if (item.deletedAt) continue;
         const time = new Date(item.observedAt).getTime();
-        const value = toNumericValue(item.value);
+        const value = measuredNumber(item);
         if (Number.isFinite(time) && value !== null) series.push({ time, value });
     }
     for (const series of groups.values()) {

@@ -15,7 +15,7 @@ import {CollapsibleSection} from './components/kree8/collapsible-section';
 import {MountOnSectionOpen} from './components/kree8/section-opened';
 import {Disclosure} from './components/disclosure';
 const Archivio = lazy(() => new Promise(resolve => setTimeout(() => resolve({ default: () => <div><section id="document-synthesis" className="solo-da-ancora"><h3>Sintesi documenti</h3></section><Disclosure id="document-insights" title="Sintesi archiviate"><p>Sintesi sintetica</p></Disclosure></div> }), 50)));
-const shell = <Kree8WorkspaceShell variant="clinical" eyebrow="Scheda" title="Paziente sintetico" subtitle="" backHref="/" backLabel="Pazienti" navItems={[{href:'#quadro',label:'Quadro'},{href:'#documenti',label:'Documenti'}]}>
+const shell = <Kree8WorkspaceShell variant="clinical" eyebrow="Scheda" title="Paziente sintetico" subtitle="" backHref="/" backLabel="Pazienti" patientDetails={{}} navItems={[{href:'#quadro',label:'Quadro'},{href:'#documenti',label:'Documenti'}]}>
 <section id="quadro"><h3>Quadro</h3></section>
 <CollapsibleSection id="documenti" keepMounted title="Archivio documenti"><p>Conteggio file</p><MountOnSectionOpen anchors={['document-synthesis', 'document-insights']}><Suspense fallback={null}><Archivio /></Suspense></MountOnSectionOpen></CollapsibleSection>
 </Kree8WorkspaceShell>;

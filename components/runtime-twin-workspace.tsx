@@ -38,7 +38,7 @@ const destinations = [
 
 /* the mounted cockpit publishes its displayed area, including a
    profile-derived default. This is presentation state, never a URL command. */
-type DirectoryReturn = { patientId: string; query: string; scope: 'ambulatorio' | 'network' | 'tutti'; list: 'attivi' | 'archivio'; restore: boolean };
+type DirectoryReturn = { patientId: string; query: string; list: 'attivi' | 'archivio'; restore: boolean };
 const DirectoryReturnContext = createContext<{ current: DirectoryReturn | null } | null>(null);
 export const useDirectoryReturn = () => useContext(DirectoryReturnContext);
 

@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { and, asc, isNotNull, sql } from 'drizzle-orm';
+import { toNumericValue } from './observation-range';
 import {
     buildValidationResponse,
     normalizeTerminologySystem,
@@ -113,7 +114,7 @@ export function validateObservationDocument(payload: ObservationDocumentPayload)
     const code = asNonEmptyString(payload.code);
     const unitSystem = normalizeTerminologySystem(payload.unitSystem);
     const unitCode = asNonEmptyString(payload.unitCode);
-    const numericValue = typeof payload.value === 'number' ? payload.value : Number(payload.value);
+    const numericValue = typeof payload.value === 'number' ? payload.value : toNumericValue(asNonEmptyString(payload.value)) ?? NaN;
 
     if (codeSystem !== 'LOINC') {
         errors.push({

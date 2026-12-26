@@ -4,7 +4,6 @@ import { Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 
 import { AREA_ID_VALUES, Kree8ClinicalCockpit, type AreaId } from '@/components/kree8/kree8-clinical-cockpit';
-import { useSecurity } from '@/components/security-provider';
 import { AppStartupScreen } from '@/components/app-startup-screen';
 import { WorkProfileOnboarding } from '@/components/work-profile-onboarding';
 import { useWorkProfile } from '@/lib/hooks/use-work-profile';
@@ -14,7 +13,6 @@ import { workProfileStartArea } from '@/lib/work-profile';
    "Torna ai pazienti" (/?area=incarico) riaprono il cockpit sul punto giusto.
    Il cockpit riflette lo stato nella query via history.replaceState. */
 function HomeCockpit() {
-  const { user } = useSecurity();
   const params = useSearchParams();
   const areaParam = params.get('area');
   const explicitArea = AREA_ID_VALUES.includes(areaParam as AreaId) ? (areaParam as AreaId) : undefined;
@@ -29,7 +27,6 @@ function HomeCockpit() {
 
   return (
     <Kree8ClinicalCockpit
-      operatorName={user?.displayName}
       initialArea={initialArea}
       initialPatientId={initialPatientId}
     />

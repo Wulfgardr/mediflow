@@ -20,8 +20,9 @@ const { NextRequest } = await import('next/server.js');
 const { dbServer, openDbServer } = await import('@/lib/db-server');
 const { readSqliteArchiveGeneration, rotateSqliteArchiveGeneration } = await import('@/lib/archive-generation');
 const { issueSyntheticWebSessionContext, retireSyntheticWebSession } = await import('@/lib/security/web-auth-lifecycle-owner-test-fixture');
-const { GET, POST, PATCH, PUT } = await import('./route.ts');
+const { GET, POST, PUT } = await import('./route.ts');
 const registrationRoutes = await import('../registrations/route.ts');
+const mandateRoutes = await import('../route.ts');
 const { createAgentMandateStore } = await import('@/lib/agent-mandate-store');
 const { createAgentPairingStore } = await import('@/lib/agent-pairing-store');
 const { createAgentRegistrationStore } = await import('@/lib/agent-registration-store');
@@ -48,15 +49,15 @@ function session(t: TestContext) {
     return context;
 }
 
-const kitHandlers = { GET, POST, PATCH, PUT };
-const registrationHandlers = { DELETE: registrationRoutes.DELETE, LIST: registrationRoutes.GET, EXTEND: registrationRoutes.POST };
-const handlers = { ...kitHandlers, ...registrationHandlers };
+const kitHandlers = { GET, POST, PUT };
+const registrationHandlers = { DELETE: registrationRoutes.DELETE, LIST: registrationRoutes.GET, EXTEND: registrationRoutes.POST, PATCH: registrationRoutes.PATCH };
+const handlers = { ...kitHandlers, ...registrationHandlers, REVOKE_MANDATE: mandateRoutes.DELETE };
 
 function request(method: keyof typeof handlers, context: ReturnType<typeof session>, controlId = context.controlId, body?: unknown,
-    headers: Record<string, string> = {}) {
-    const endpoint = method in registrationHandlers ? '/api/agent-mandates/registrations' : route;
+    headers: Record<string, string> = {}, whenRead?: () => void) {
+    const endpoint = method === 'REVOKE_MANDATE' ? '/api/agent-mandates' : method in registrationHandlers ? '/api/agent-mandates/registrations' : route;
     const request = new NextRequest(syntheticWebClientRequest(origin + endpoint, {
-        method: method === 'LIST' ? 'GET' : method === 'EXTEND' ? 'POST' : method,
+        method: method === 'LIST' ? 'GET' : method === 'EXTEND' ? 'POST' : method === 'REVOKE_MANDATE' ? 'DELETE' : method,
         headers: {
             'Content-Type': 'application/json',
             Origin: origin,
@@ -69,6 +70,8 @@ function request(method: keyof typeof handlers, context: ReturnType<typeof sessi
         body: body === undefined ? undefined : JSON.stringify(body),
     }));
     assert.equal(isTrustedWebMutationRequest(request), headers.Origin === undefined, 'the synthetic request must have the route’s same-origin mutation headers');
+    const { body: payload } = request;
+    if (whenRead) Object.defineProperty(request, 'body', { get() { whenRead(); return payload; } });
     const store = createRequestStoreForAPI(request, request.nextUrl, { tags: [], expirationsByCacheKind: new Map() },
         undefined, undefined, undefined);
     return workAsyncStorage.run({ route: endpoint, page: endpoint, isStaticGeneration: false } as never, () =>
@@ -235,12 +238,12 @@ test('the real local kit route rejects a wrong PIN, then connects and renews the
         const kitBeforeRenewal = kitSnapshot();
 
         for (const control of [other.controlId, retired.controlId]) {
-            assert.equal((await request('PATCH', context, control)).status, 403);
+            assert.equal((await request('PATCH', context, control, { id: agentRef })).status, 403);
             assert.deepEqual(registrationState(), before);
             assert.deepEqual(kitSnapshot(), kitBeforeRenewal);
         }
 
-        assert.equal((await request('PATCH', context)).status, 200);
+        assert.equal((await request('PATCH', context, context.controlId, { id: agentRef })).status, 200);
         assert.deepEqual(kitSnapshot(), kitBeforeRenewal);
         const renewed = registrationState();
         assert.equal(renewed.grants.length, before.grants.length + 1, 'PATCH must persist an unlock grant');
@@ -252,7 +255,7 @@ test('the real local kit route rejects a wrong PIN, then connects and renews the
         assert.deepEqual(renewed.registrations, before.registrations.map(row => row.id === agentRef
             ? { id: agentRef, current_mandate_ref: grant.mandate_ref, revoked_at: null } : row));
 
-        assert.equal((await request('PATCH', retired)).status, 403);
+        assert.equal((await request('PATCH', retired, retired.controlId, { id: agentRef })).status, 403);
         assert.deepEqual(registrationState(), renewed);
         assert.deepEqual(kitSnapshot(), kitBeforeRenewal);
     });
@@ -287,21 +290,21 @@ async function connectedKit(context: ReturnType<typeof session>) {
     assert.ok(registration && first);
     const files = () => readdirSync(body.kitPath, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile())
         .map(entry => readFileSync(join(entry.parentPath, entry.name), 'utf8')).sort();
-    return { id, name: 'Codex · Ambulatorio', token: registration.token, first: first.token, files };
+    return { id, name: 'Codex · Ambulatorio', token: registration.token, first: first.token, files, mandateRef: body.mandate.id, kitPath: body.kitPath, credentials };
 }
 
-async function pairedAgent() {
+async function pairedAgent(provider: 'openai' | 'anthropic' = 'openai') {
     const { body: { mandate } } = await connectionInput();
-    const template = createAgentMandateStore(database).create({ ...mandate, operations: [...historical], provider: 'openai' }, actor.id, generation);
+    const template = createAgentMandateStore(database).create({ ...mandate, operations: [...historical], provider }, actor.id, generation);
     const pairings = createAgentPairingStore(database);
     const { request: { id, code }, claim } = pairings.request('Agente abbinato a mano', [...historical]);
     pairings.approve(id, code, template.id, actor.id, generation, true);
     const credential = database.transaction(() => createAgentRegistrationStore(database).registrationCredential(id, claim)).immediate();
     assert.ok(credential);
-    return { id, name: 'Agente abbinato a mano', token: credential.token, first: null, files: () => [] };
+    return { id, name: 'Agente abbinato a mano', token: credential.token, first: null, files: () => [], mandateRef: template.id };
 }
 
-for (const [agent, register] of [['il kit collegato', connectedKit], ['un agente abbinato a mano', pairedAgent]] as const) test(`il PIN del medico aggiunge un permesso e ${agent} resta lo stesso`, async t => {
+for (const [agent, register] of [['il kit collegato', connectedKit], ['un agente abbinato a mano', () => pairedAgent()]] as const) test(`il PIN del medico aggiunge un permesso e ${agent} resta lo stesso`, async t => {
     const context = session(t), other = session(t);
     const { id, name, token, first, files } = await register(context);
     const registrations = createAgentRegistrationStore(database), pairings = createAgentPairingStore(database);
@@ -353,6 +356,112 @@ for (const [agent, register] of [['il kit collegato', connectedKit], ['un agente
     const revoked = registrationState();
     assert.equal((await request('EXTEND', context, context.controlId, gesture)).status, 403);
     assert.deepEqual(registrationState(), revoked);
+});
+
+test('«Rinnova» vale per il solo agente scelto: Codex e Claude restano separati, e chi è revocato non si rinnova', async t => {
+    const context = session(t), other = session(t);
+    const codex = await connectedKit(context), claude = await pairedAgent('anthropic');
+    const registrations = createAgentRegistrationStore(database);
+    const currentOf = (id: string) => registrationState().registrations.find(row => row.id === id)?.current_mandate_ref;
+    const listed = async (id: string) => (await (await request('LIST', context)).json()).find((row: { id: string }) => row.id === id);
+    const renew = (body: unknown, controlId = context.controlId, headers = {}) => request('PATCH', context, controlId, body, headers);
+    const refuse = async (status: number, ...args: Parameters<typeof renew>) => {
+        const before = registrationState();
+        assert.equal((await renew(...args)).status, status);
+        assert.deepEqual(registrationState(), before);
+    };
+    assert.equal((await listed(claude.id)).expiresAt, null);
+    for (const body of [{}, { id: 'non-un-id' }, { id: claude.id, operations: [allergy] }]) await refuse(400, body);
+    await refuse(403, { id: randomUUID() });
+    await refuse(403, { id: claude.id }, other.controlId);
+    await refuse(403, { id: claude.id }, context.controlId, { Origin: 'http://localhost:8080' });
+
+    assert.equal((await renew({ id: claude.id })).status, 200);
+    assert.equal(currentOf(codex.id), null);
+    const issued = registrations.retrieve(claude.token), first = currentOf(claude.id);
+    const principal = database.transaction(() => registrations.principal(issued.token)).immediate();
+    assert.deepEqual([principal?.modelProvider, principal?.allowsClinicalEgress, principal?.operations], ['anthropic', true, [...historical]]);
+    assert.equal((await listed(claude.id)).expiresAt, issued.expiresAt);
+
+    assert.equal((await renew({ id: codex.id })).status, 200);
+    assert.ok(currentOf(codex.id));
+    assert.equal(currentOf(claude.id), first);
+
+    createAgentMandateStore(database).revoke(issued.mandateRef, actor.id, generation);
+    assert.equal((await listed(claude.id)).expiresAt, null);
+    assert.equal((await renew({ id: claude.id })).status, 200);
+    assert.notEqual(currentOf(claude.id), first);
+
+    const beforeRevocation = registrationState();
+    assert.equal((await request('DELETE', context, context.controlId, { id: claude.id, pendingVisits: 1 })).status, 409);
+    assert.deepEqual(registrationState(), beforeRevocation);
+    assert.equal((await request('DELETE', context, context.controlId, { id: claude.id, pendingVisits: 0 })).status, 200);
+    await refuse(403, { id: claude.id });
+    assert.throws(() => registrations.retrieve(claude.token), /AGENT_MANDATE_DENIED/);
+    assert.equal(registrations.retrieve(codex.token).agentRef, codex.id);
+});
+
+test('la revoca del mandato ferma l’app che ha approvato e chiede conferma se le app sono cambiate', async t => {
+    const context = session(t), claude = await pairedAgent('anthropic'), other = await pairedAgent('anthropic');
+    const registrations = createAgentRegistrationStore(database);
+    for (const { id } of [claude, other]) assert.equal((await request('PATCH', context, context.controlId, { id })).status, 200);
+    const revoke = (body: unknown, headers = {}) => request('REVOKE_MANDATE', context, context.controlId, body, headers);
+    const before = registrationState(), id = claude.mandateRef;
+    for (const [status, body, headers] of [
+        [400, {}, {}], [400, { id, agents: claude.id }, {}], [400, { id, agents: [claude.id], extra: true }, {}],
+        [409, { id }, {}], [409, { id, agents: [other.id] }, {}],
+        [403, { id, agents: [claude.id] }, { Origin: 'http://localhost:8080' }], [403, { id: randomUUID(), agents: [] }, {}],
+    ] as const) {
+        assert.equal((await revoke(body, headers)).status, status);
+        assert.deepEqual(registrationState(), before);
+    }
+    assert.equal(registrations.retrieve(claude.token).agentRef, claude.id);
+    assert.equal((await revoke({ id, agents: [claude.id] })).status, 200);
+    const after = registrationState();
+    assert.throws(() => registrations.retrieve(claude.token), /AGENT_MANDATE_DENIED/);
+    assert.equal((await request('PATCH', context, context.controlId, { id: claude.id })).status, 403);
+    assert.equal(registrations.retrieve(other.token).agentRef, other.id);
+    assert.equal((await revoke({ id, agents: [claude.id] })).status, 200);
+    assert.deepEqual(registrationState(), after);
+});
+
+test('revocare il mandato del kit lo scollega e ne toglie i file; se la pulizia fallisce resta da completare', async t => {
+    const context = session(t);
+    const previous = await (await request('GET', context)).json();
+    assert.equal((await request('DELETE', context, context.controlId, { id: previous.agentRef })).status, 200);
+    t.after(() => database.exec('DROP TRIGGER IF EXISTS synthetic_cleanup_failure'));
+    for (const failure of ['nessuno', 'file', 'archivio']) {
+        const kit = await connectedKit(context), deposito = join(kit.kitPath, 'deposito.json'), original = readFileSync(deposito, 'utf8');
+        assert.equal((await request('PATCH', context, context.controlId, { id: kit.id })).status, 200);
+        if (failure === 'file') writeFileSync(deposito, '{');
+        if (failure === 'archivio') database.exec("CREATE TRIGGER synthetic_cleanup_failure BEFORE DELETE ON settings BEGIN SELECT RAISE(ABORT, 'synthetic'); END");
+        const revoked = await request('REVOKE_MANDATE', context, context.controlId, { id: kit.mandateRef, agents: [kit.id] });
+        assert.equal(revoked.status, 200, `guasto: ${failure}`);
+        assert.deepEqual(await revoked.json(), { status: 'revoked', cleanupPending: failure !== 'nessuno' });
+        assert.throws(() => createAgentRegistrationStore(database).retrieve(kit.token), /AGENT_MANDATE_DENIED/);
+        const status = await (await request('GET', context)).json();
+        assert.deepEqual([status.connected, status.cleanupPending], [false, failure === 'nessuno' ? undefined : true]);
+        if (failure !== 'nessuno') {
+            writeFileSync(deposito, original);
+            database.exec('DROP TRIGGER IF EXISTS synthetic_cleanup_failure');
+            assert.equal((await request('DELETE', context, context.controlId, { id: kit.id })).status, 200);
+        }
+        assert.equal((await (await request('GET', context)).json()).cleanupPending, undefined);
+        assert.deepEqual(readdirSync(kit.credentials), []);
+        assert.equal(JSON.parse(readFileSync(deposito, 'utf8')).agente, null);
+    }
+});
+
+test('la sessione chiusa mentre arriva la richiesta di rinnovo non emette un mandato', async t => {
+    const { id } = await pairedAgent(), context = session(t), before = registrationState();
+    let closed = false;
+    const response = await request('PATCH', context, context.controlId, { id }, {}, () => {
+        closed = true;
+        retireSyntheticWebSession(context.session);
+    });
+    assert.equal(closed, true, 'la rotta deve aver letto la richiesta');
+    assert.equal(response.status, 403);
+    assert.deepEqual(registrationState(), before);
 });
 
 test('la sessione chiusa o l’archivio sostituito durante la verifica del PIN non aggiungono permessi', async t => {

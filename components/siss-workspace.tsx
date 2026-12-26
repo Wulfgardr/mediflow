@@ -55,7 +55,7 @@ export default function SissWorkspace({ patientId, patientTaxCode, identifierTyp
                     )}
                 </div>
             </section>
-            <SissPatientContextPanel patientId={patientId} patientTaxCode={patientTaxCode} identifierType={identifierType} fseReadiness={fseReadiness} onRefreshFseReadiness={checks.refresh} embedded />
+            <SissPatientContextPanel patientId={patientId} patientTaxCode={patientTaxCode} identifierType={identifierType} fseReadiness={fseReadiness} onRefreshFseReadiness={checks.refresh} />
             <div className={styles.diary}><SissHandoffDiary patientId={patientId} embedded /></div>
         </div>
     );
