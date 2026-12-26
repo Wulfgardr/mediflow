@@ -48,7 +48,7 @@
     "lib/therapy-status-command-schema.ts": "98c0aba0a361ef83655a632be41a257f8b9e99a950591113683a8094e26f4c87",
     "lib/therapy-status-command-recovery-schema.ts": "8231c04d505139c63f36f9657e2a2a0c964cd48b39d4ae4b2d2a0f2c552f5f4a",
     "lib/ambulatory-destructive-command-recovery-schema.ts": "0dfee5e14e77ebc1df38513b10cc67ad86448e62a66b9740abaee354b6bc40f4",
-    "lib/api-table-response.ts": "5f19aab147a2d4459c1d2ec96e6c6d67bb20ad8c23b0cd9f38239771ffbb602c",
+    "lib/api-table-response.ts": "c4d1f72e5d0b538af823817f290af546ce68282e9554b0e2a42685aae05c387f",
     "lib/backup-encrypted-fields.json": "b56a10f487aa4c2ddee60f5ef5cec9839428eb26b67903cbd8446079e5ffabe8",
     "lib/backup-import-provenance.ts": "13eb1cc6083b5a07489d64cc9d195b82b6b8b660cb9874e4dc46b93fdf25999e",
     "lib/sqlite-schema.ts": "87f0aa7b5b8c9e44f6116037533b0b391f97b257be8e943cee2298d1b3154914",
@@ -156,5 +156,5 @@
     }
   },
   "legacyModelSyncCommit": "64e190438da8287928f0903b9b719c18b329a7ec",
-  "filesSha256": "993da5f5af11611aa499f5d11541011989f9ad20dcadbb5016457c861919a168"
+  "filesSha256": "0f5273b608a227ad43cfb7c2267eb8560342f1fbd2aae843606649ac8b6b645b"
 }

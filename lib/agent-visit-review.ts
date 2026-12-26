@@ -5,10 +5,11 @@ import { ALLERGY_SEVERITY_LABELS, patientAllergySchema, type PatientAllergy } fr
 import { compareTherapies, type TherapyRow } from './domain/documents/therapy-evidence';
 import { visitDiagnosisCodes, type CodeCandidate } from './visit-diagnosis-codes';
 
+import { withinReadLimit } from './api-table-response';
 import { db, type Patient } from './db';
 import { clinicalRichTextToPlainText, isClinicalRichTextBlank, isClinicalRichTextHtml, sanitizeClinicalRichTextHtml } from './clinical-rich-text';
 import { cassetteItems } from './agent-cassette-contract';
-import { agentBytes } from './agent-cassette-crypto';
+import { agentBytes, type AgentItemKind } from './agent-cassette-crypto';
 import { openAgentVisit, type OpenedAgentVisit } from './agent-cassette-client';
 import { newAgentPatientSchema, reviewedAgentApplicationSchema, agentItemDecisionSchema, agentProfileFields, isProfileKind, agentStructuredKind, AGENT_CHART_CHANGED, AGENT_PLAN_VERSION, type ReviewedAgentApplicationInput, type AgentCassetteIndexEntry, type IncomingAgentCassette, type NewAgentPatient,
     type AgentItemDecisionInput, type AgentItemDecision, type AgentCassetteReviewStatus } from './agent-visit-application-contract';
@@ -261,12 +262,10 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
     const currentSummary = new Map<string, string>(), therapyRows: TherapyRow[] = [];
     const inRecordItemIds = patient ? open.filter(item => agentItemAlreadyInRecord(patient, item, appliedItemIds)).map(item => item.id) : [];
     if (patient) {
+        const stored = async <T>(kind: AgentItemKind, table: { query(params: { patientId: string }): { toArray(options: object): Promise<T[]> } }) => !visit.items.some(item => item.kind === kind) ? []
+            : withinReadLimit(signal, bounded => table.query({ patientId: patient.id }).toArray({ signal: bounded, rejectAuthUnavailable: true }));
         const [therapies, services, observations, checkups] = await Promise.all([
-            visit.items.some(item => item.kind === 'therapy') ? db.therapies.query({ patientId: patient.id }).toArray({ signal, rejectAuthUnavailable: true }) : [],
-            visit.items.some(item => item.kind === 'service') ? db.servicePrescriptions.query({ patientId: patient.id }).toArray({ signal, rejectAuthUnavailable: true }) : [],
-            visit.items.some(item => item.kind === 'observation') ? db.observations.query({ patientId: patient.id }).toArray({ signal, rejectAuthUnavailable: true }) : [],
-            visit.items.some(item => item.kind === 'checkup') ? db.checkups.query({ patientId: patient.id }).toArray({ signal, rejectAuthUnavailable: true }) : [],
-        ]);
+            stored('therapy', db.therapies), stored('service', db.servicePrescriptions), stored('observation', db.observations), stored('checkup', db.checkups)]);
         const current = therapies.filter(stored => !stored.deletedAt);
         therapyRows.push(...current.map(({ id, drugName, activePrinciple, dosage, status, startDate, version }) => ({ id, drugName, activePrinciple, dosage, status, startDate, version })));
         const status = (value: string) => agentReviewDisplayValue('status', value).toLowerCase();
@@ -368,9 +367,9 @@ export const agentItemDiscardAdmitted = (review: AgentVisitReview) => !review.re
 
 async function currentPatient(review: AgentVisitReview, signal: AbortSignal, instruction: string) {
     if (!review.patient) return null;
-    const patient = await db.patients.get(review.patient.id, { signal });
+    const { id } = review.patient, patient = await withinReadLimit(signal, bounded => db.patients.get(id, { signal: bounded }));
     const expectedCode = review.appliedItemIds.length || depositedWithoutCode(review) ? chartCode(review.patient) : review.visit.anchor.fiscalCode;
-    if (!patient?.version || [patient.deletedAt, patient.isArchived, patient.id !== review.patient.id, chartCode(patient) !== expectedCode].some(Boolean)) return null;
+    if (!patient?.version || [patient.deletedAt, patient.isArchived, patient.id !== id, chartCode(patient) !== expectedCode].some(Boolean)) return null;
     if (patient.version !== review.patient.version) throw new Error('La scheda è cambiata. ' + instruction);
     return patient;
 }

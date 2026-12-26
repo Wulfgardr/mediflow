@@ -91,3 +91,7 @@ Nella stessa prova il mandato senza consenso nasce ora con il consenso, che vien
 ## Raccordo WUL-1018: visita con richiamo inviata dalla rete
 
 `createEntryWithFollowUpOperation` riguarda solo la voce inviata da un dispositivo abbinato, che non passa da `commitAgentVisit`. La prima nota della visita continua a usare `createEntryOperationInTransaction` in modalità Web, con lo stesso rifiuto se l’identificativo esiste già. Il confronto per la ripetizione di rete e delle scale considera gli stessi campi. L’impronta del richiamo nell’evento di creazione serve solo a riconoscere quella ripetizione. Destinatario, versione, sessione e generazione non cambiano.
+
+## Raccordo WUL-852: limite alle letture
+
+Ogni lettura fatta da `lib/agent-incoming.ts`, `lib/agent-visit-review.ts` e dalla rubrica scade dopo 60 secondi. Una rilettura scaduta lascia la coda com’era. Se scade una lettura prima di Show o prima dell’invio, il tentativo si ferma senza scrivere. L’invio al server non ha limite, non si interrompe e non si ripete per questo motivo. Il controllo periodico non aspetta più la fine di un tentativo nativo per rileggere la coda, e ne avvia uno solo per volta. Il confronto fra la cassetta riletta e la revisione iniziale resta lo stesso, scritto una volta sola. Se la lettura fallisce, la schermata non dichiara vuota la coda. Destinatario, versione, sessione e generazione non cambiano. Le prove sono in `lib/agent-incoming.test.ts`.

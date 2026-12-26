@@ -1558,7 +1558,7 @@ test('scartare la visita con la sessione finita chiude la coda', async t => {
     assert.deepEqual(agentIncomingSnapshot().visits, []);
 });
 
-async function drawnVisit(visitId: string) {
+async function drawnQueue(shown: Partial<ReturnType<typeof agentIncomingSnapshot>>) {
     const { registerHooks } = await import('node:module');
     const { createElement } = await import('react');
     const { renderToStaticMarkup } = await import('react-dom/server');
@@ -1566,10 +1566,18 @@ async function drawnVisit(visitId: string) {
         ? { format: 'commonjs', shortCircuit: true, source: '' } : next(url, context) });
     const { VisitQueue } = await import('../app/da-decidere/visit-queue').finally(() => css.deregister());
     const { ConfirmProvider } = await import('../components/ui/confirm-dialog');
-    const queue = createElement(VisitQueue, { ...agentIncomingSnapshot(), visits: [shownVisit(visitId) ?? assert.fail('Visita assente')], unreadableVisits: [] });
-    const html = renderToStaticMarkup(createElement(ConfirmProvider, null, queue));
+    const queue = createElement(VisitQueue, { ...agentIncomingSnapshot(), unreadableVisits: [], ...shown });
+    return renderToStaticMarkup(createElement(ConfirmProvider, null, queue));
+}
+async function drawnVisit(visitId: string) {
+    const html = await drawnQueue({ visits: [shownVisit(visitId) ?? assert.fail('Visita assente')] });
     return { html, title: /<h2[^>]*>(.*?)<\/h2>/u.exec(html)?.[1], code: /<span class="lume-code">(.*?)<\/span>/u.exec(html)?.[1] };
 }
+test('una coda che non si legge non risulta senza visite in attesa', async () => {
+    const settled = { visits: [], busy: false, refreshing: false, applicationErrors: new Map() };
+    assert.match(await drawnQueue({ ...settled, error: null }), /Nessuna visita in attesa/);
+    assert.doesNotMatch(await drawnQueue({ ...settled, error: queueNotUpdated }), /Nessuna visita in attesa/);
+});
 function fromPreviousArchive(visitId: string, status = {}) {
     const previous = randomUUID(), { mandateRef } = readAgentCassette(database, visitId, actor)!;
     database.prepare('UPDATE agent_mandates SET archive_generation=? WHERE id=?').run(previous, mandateRef);
@@ -1630,6 +1638,232 @@ for (const collision of [false, true]) test('codice corretto con voci rimandate'
     assert.equal(await f.write(), 1);
     assert.deepEqual(f.written(), [f.visitId]);
     assert.equal(shownVisit(f.visitId), undefined);
+});
+
+function silentServer(t: TestContext) {
+    const limits: AbortController[] = [], writes: AbortSignal[] = [], realFetch = globalThis.fetch;
+    const answers = new Map<string, unknown>([['/api/context', { ambulatoryId: 'amb-synthetic' }]]);
+    let silent: (path: string) => boolean = () => false, halfway = false, asked = Promise.withResolvers<void>();
+    const until = (signal?: AbortSignal | null) => new Promise<never>((_, reject) => {
+        asked.resolve();
+        signal?.addEventListener('abort', () => reject(new DOMException('BodyStreamBuffer was aborted', 'AbortError')), { once: true });
+    });
+    t.mock.method(AbortSignal, 'timeout', () => {
+        const limit = new AbortController();
+        limits.push(limit);
+        return limit.signal;
+    });
+    t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === 'POST') { writes.push(init.signal!); return realFetch(input, init); }
+        if (silent(String(input))) return !halfway ? until(init?.signal) : new Response(new ReadableStream({
+            start: body => body.enqueue(new TextEncoder().encode('{"visits":')),
+            pull: () => until(init?.signal),
+        }));
+        return answers.has(String(input)) ? Response.json(answers.get(String(input))) : realFetch(input, init);
+    });
+    t.after(() => { db.setKey(null); db.setKey(masterKey); });
+    return {
+        writes, until, answers,
+        silence: (next: typeof silent, afterHeaders = false) => { silent = next; halfway = afterHeaders; asked = Promise.withResolvers<void>(); },
+        expire: async () => {
+            await asked.promise;
+            limits.splice(0).forEach(limit => limit.abort(new DOMException('signal timed out', 'TimeoutError')));
+        },
+    };
+}
+const orStuck = <T>(task: Promise<T>) => Promise.race([task, new Promise<'bloccata'>(resolve => { setTimeout(() => resolve('bloccata'), 2000); })]);
+const queueNotUpdated = 'La coda non è aggiornata: MediFlow non ha risposto. Premi «Aggiorna».';
+
+test('una lettura senza risposta scade, lascia la coda usabile e conserva visite, bozze e dati scritti', async t => {
+    const visit = await depositCassette('local', false, [{ kind: 'note', value: { text: 'Nota sintetica in attesa' } },
+        { kind: 'transcription', value: { text: 'Dettato sintetico in attesa' } }], { fiscalCode: correctedCode });
+    const server = silentServer(t), key = visit.visitId + ':', [noteId = ''] = visit.ids;
+    const therapy = await depositCassette('local', false, [{ kind: 'note', value: { text: 'Nota sintetica' } },
+        { kind: 'therapy', value: { values: { drugName: 'Farmaco sintetico', dosage: '5 mg', status: 'active' } } }]);
+    let patientRevision = 0;
+    let directory = async (signal?: AbortSignal) => { signal?.throwIfAborted(); return [patient()]; };
+    let therapies = async (signal?: AbortSignal): Promise<Therapy[]> => { signal?.throwIfAborted(); return []; };
+    t.mock.method(db.patients, 'query', () => ({ toArray: (options?: { signal?: AbortSignal }) => directory(options?.signal) }));
+    t.mock.method(db.therapies, 'query', () => ({ toArray: (options?: { signal?: AbortSignal }) => therapies(options?.signal) }));
+    t.mock.method(db.ambulatories, 'toArray', (options?: { signal?: AbortSignal }) => server.until(options?.signal));
+    await reread();
+    const review = shownVisit(visit.visitId);
+    assert.ok(review?.newPatient && shownVisit(therapy.visitId));
+    const { revision } = review.visit.cassette, identity = { taxCode: correctedCode, firstName: 'Caso', lastName: 'Prova' };
+    keepNewPatientIdentity(key + revision, identity);
+    assert.equal(stageNewAgentVisitItem(visit.visitId, revision, noteId, { decision: 'discard' }), true);
+    const stuck: [string, () => void][] = [
+        ['elenco', () => server.silence(path => path === inbox)],
+        ['elenco interrotto a metà', () => server.silence(path => path === inbox, true)],
+        ['visita', () => server.silence(path => path.startsWith(inbox + '?visit='))],
+        ['profilo', () => server.silence(path => path === '/api/auth/profile')],
+        ['ambulatorio', () => server.silence(path => path === '/api/context')],
+        ['elenco degli ambulatori', () => { server.silence(() => false); server.answers.set('/api/context', {}); }],
+        ['rubrica', () => { server.silence(() => false); directory = server.until; }],
+        ['rubrica che ignora l’interruzione', () => { server.silence(() => false); directory = () => server.until(); }],
+        ['terapie', () => { server.silence(() => false); therapies = server.until; patientRevision++; }],
+    ];
+    const answering = [directory, therapies] as const;
+    for (const [name, hang] of stuck) {
+        hang();
+        if (patientRevision) directory = async () => [{ ...patient(), version: version() + patientRevision }];
+        const { visits, drafts, identities } = agentIncomingSnapshot(), reading = reread();
+        assert.ok(shownVisit(visit.visitId) && drafts[visit.visitId], name);
+        await server.expire();
+        assert.equal(await orStuck(reading), undefined, name);
+        const after = agentIncomingSnapshot();
+        assert.deepEqual([after.error, after.refreshing, after.busy], [queueNotUpdated, false, false], name);
+        assert.deepEqual([after.visits, after.drafts, after.identities], [visits, drafts, identities], name);
+        assert.deepEqual(after.unreadableVisits, [], name);
+        server.silence(() => false);
+        server.answers.set('/api/context', { ambulatoryId: 'amb-synthetic' });
+        [directory, therapies] = answering;
+        assert.equal(await orStuck(reread()), undefined, name + ' riletta');
+        assert.equal(agentIncomingSnapshot().error, null, name);
+        assert.deepEqual(agentIncomingSnapshot().drafts, drafts, name);
+    }
+    server.silence(path => path.startsWith(inbox + '?visit='));
+    const pdf = readIncomingAgentPdf(visit.visitId, revision, noteId);
+    const refused = assert.rejects(pdf, { message: 'MediFlow non ha risposto in tempo. Riprova.' });
+    await server.expire();
+    assert.equal(await orStuck(refused), undefined);
+});
+
+test('una visita uscita dall’elenco conserva la bozza se la sua lettura non riceve risposta', async t => {
+    const visit = await depositCassette('local', false, [{ kind: 'note', value: { text: 'Nota sintetica in attesa' } },
+        { kind: 'transcription', value: { text: 'Dettato sintetico in attesa' } }], { fiscalCode: correctedCode });
+    const server = silentServer(t);
+    await reread();
+    const { revision } = shownVisit(visit.visitId)!.visit.cassette;
+    assert.equal(stageNewAgentVisitItem(visit.visitId, revision, visit.ids[0]!, { decision: 'discard' }), true);
+    const { visits, drafts } = agentIncomingSnapshot();
+    server.answers.set(inbox, { visits: [], next: null });
+    server.silence(path => path === inbox + '?visit=' + visit.visitId);
+    const reading = reread();
+    await server.expire();
+    assert.equal(await orStuck(reading), undefined);
+    const after = agentIncomingSnapshot();
+    assert.deepEqual([after.error, after.visits, after.drafts], [queueNotUpdated, visits, drafts]);
+});
+
+test('dopo una visita applicata la rilettura senza risposta scade e la visita resta applicata, inviata una volta sola', async t => {
+    const visit = await depositCassette('local', false, [{ kind: 'note', value: { text: 'Nota sintetica da applicare' } }]);
+    await reread();
+    const server = silentServer(t);
+    server.silence(path => path === inbox);
+    posts.length = 0;
+    const applying = applyReviewedAgentVisits([visit.visitId]);
+    await server.expire();
+    assert.equal(await orStuck(applying), 1, 'l’esito dell’applicazione resta riuscito');
+    const after = agentIncomingSnapshot();
+    assert.deepEqual([after.error, after.refreshing, after.busy], [queueNotUpdated, false, false]);
+    assert.equal(shownVisit(visit.visitId), undefined);
+    assert.equal(after.applicationErrors.has(visit.visitId), false);
+    assert.equal(posts.length, 1);
+    assert.equal(visitApplied(visit.visitId).length, 1);
+    assert.equal(server.writes[0]?.aborted, false, 'il limite delle letture non tocca la scrittura');
+    server.silence(() => false);
+    await reread();
+    assert.equal(agentIncomingSnapshot().error, null);
+});
+
+for (const stuck of ['visita', 'scheda']) test('una lettura senza risposta prima dell’invio ferma le visite pronte senza scrivere e senza provarle una per una: ' + stuck, async t => {
+    const first = await depositCassette('local', false, [{ kind: 'note', value: { text: 'Prima nota sintetica' } }]);
+    const second = await depositCassette('local', false, [{ kind: 'note', value: { text: 'Seconda nota sintetica' } }]);
+    await reread();
+    const server = silentServer(t);
+    let visitReadsAsked = 0;
+    server.silence(path => stuck === 'visita' && path.startsWith(inbox + '?visit=') && ++visitReadsAsked === 1);
+    const chart = t.mock.method(db.patients, 'get', async () => patient());
+    if (stuck === 'scheda') chart.mock.mockImplementationOnce((_id: string, options?: { signal?: AbortSignal }) => server.until(options?.signal));
+    const before = snapshot();
+    const applying = applyReviewedAgentVisits([first.visitId, second.visitId]);
+    await server.expire();
+    assert.equal(await orStuck(applying), 0);
+    const { applicationErrors, busy } = agentIncomingSnapshot();
+    assert.deepEqual([server.writes, snapshot(), busy], [[], before, false]);
+    assert.deepEqual([...applicationErrors].filter(([id]) => id === first.visitId || id === second.visitId),
+        [[first.visitId, { message: 'La visita non è stata applicata. Rileggi la cassetta.' }]]);
+    assert.equal(await applyReviewedAgentVisits([first.visitId, second.visitId]), 2);
+});
+
+test('il limite delle letture non interrompe e non ripete un’applicazione in corso', async t => {
+    const visit = await depositCassette('local', false, [{ kind: 'note', value: { text: 'Nota sintetica con invio lento' } }]);
+    await reread();
+    const server = silentServer(t), writing = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), answer = globalThis.fetch;
+    t.after(() => release.resolve());
+    server.silence(() => false);
+    t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+        const response = await answer(input, init);
+        if (init?.method === 'POST') { writing.resolve(); await release.promise; }
+        return response;
+    });
+    posts.length = 0;
+    const applying = applyReviewedAgentVisits([visit.visitId]);
+    await writing.promise;
+    void server.until();
+    await server.expire();
+    assert.equal(agentIncomingSnapshot().busy, true);
+    assert.equal(server.writes[0]?.aborted, false);
+    release.resolve();
+    assert.equal(await applying, 1);
+    assert.equal(posts.length, 1);
+});
+
+function startPeriodicCheck(t: TestContext) {
+    const held = document, realTimeout = globalThis.setTimeout;
+    let pace = Promise.withResolvers<() => void>();
+    Object.defineProperty(globalThis, 'document', { configurable: true, value: { cookie: '', visibilityState: 'visible', addEventListener: () => {}, removeEventListener: () => {} } });
+    Object.defineProperty(globalThis, 'location', { configurable: true, value: { pathname: '/da-decidere' } });
+    t.mock.method(globalThis, 'setTimeout', (run: () => void, delay?: number, ...rest: unknown[]) => {
+        if (delay !== 5000) return realTimeout(run, delay, ...rest);
+        pace.resolve(run);
+        return realTimeout(() => {}, 0);
+    });
+    const stop = startAgentIncoming();
+    t.after(() => {
+        stop();
+        Object.defineProperty(globalThis, 'document', { configurable: true, value: held });
+        Reflect.deleteProperty(globalThis, 'location');
+    });
+    return async () => {
+        const again = await orStuck(pace.promise);
+        assert.ok(again !== 'bloccata', 'il controllo periodico è fermo');
+        pace = Promise.withResolvers<() => void>();
+        return again;
+    };
+}
+
+for (const [name, path] of [['elenco', inbox], ['richiesta di conferma', '/api/agent-mandates/confirmation']])
+    test('il controllo periodico riparte dopo una lettura senza risposta: ' + name, async t => {
+        const server = silentServer(t);
+        server.silence(asked => asked === path);
+        const paced = startPeriodicCheck(t);
+        await server.expire();
+        const again = await paced();
+        await new Promise(resolve => { setImmediate(resolve); });
+        server.silence(asked => asked === path);
+        again();
+        assert.equal(await orStuck(server.expire()), undefined, 'la lettura scaduta non viene richiesta di nuovo');
+    });
+
+test('le visite nuove arrivano anche se la conferma nativa resta senza risposta, e la conferma parte una volta sola', async t => {
+    const visit = await depositCassette('local', false, [{ kind: 'note', value: { text: 'Nota sintetica da confermare' } }]);
+    await reread();
+    const { revision } = shownVisit(visit.visitId)!.visit.cassette, answer = globalThis.fetch, asked: string[] = [];
+    t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (input !== '/api/agent-mandates/confirmation') return answer(input, init);
+        asked.push(init?.method ?? 'GET');
+        return init?.method === 'POST' ? new Promise<never>((_, reject) => init.signal?.addEventListener('abort', reject, { once: true }))
+            : Response.json({ reference: randomUUID(), visitId: visit.visitId, revision });
+    });
+    const paced = startPeriodicCheck(t);
+    const again = await paced();
+    const next = await depositCassette('local', false, [{ kind: 'note', value: { text: 'Nota sintetica arrivata dopo' } }]);
+    again();
+    await paced();
+    assert.ok(shownVisit(next.visitId));
+    assert.deepEqual(asked, ['GET', 'POST']);
 });
 
 test('la scheda registrata cambia anche se il codice del deposito resta uguale', async t => {
