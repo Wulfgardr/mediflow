@@ -6,7 +6,7 @@ import Link from 'next/link';
 import type { AgentRegistration } from '@/lib/agent-registration-store';
 import type { AgentPairingRequest } from '@/lib/agent-pairing-store';
 import type { AgentLocalKitStatus } from '@/lib/agent-local-kit-store';
-import { VISIT_OPERATIONS, compatibleMandate, MANDATE_MAX_DURATION_MS, type AgentMandate, type AgentMandateInput, type AgentOperation } from '@/lib/agent-mandate-contract';
+import { VISIT_OPERATIONS, clinicalContentAllowed, compatibleMandate, MANDATE_MAX_DURATION_MS, type AgentMandate, type AgentMandateInput, type AgentOperation } from '@/lib/agent-mandate-contract';
 import { desktopChannels, desktopChannelFor, desktopOperations, type DesktopRecipient } from '@/packages/aip/src/desktop-chat-channel';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { generateMandateKeys } from '@/lib/agent-mandate-client';
@@ -18,14 +18,14 @@ import { SETTINGS_CARD_CLASS, SETTINGS_INPUT_CLASS, SETTINGS_PRIMARY_BUTTON_CLAS
 
 const CONTEXT_UNAVAILABLE_MESSAGE = 'Impossibile accedere ai contesti del kit.';
 
-const LOCAL_KIT_ERROR_MESSAGES: Record<string, string> = {
+const ERROR_MESSAGES: Record<string, string> = {
     LOCAL_KIT_PATH_INVALID: 'Cartella del kit non valida, inesistente o sincronizzata.',
     LOCAL_KIT_CONNECTED: 'Scollega Codex prima di cambiare la cartella del kit.',
     LOCAL_KIT_WRITE_FAILED: 'Impossibile scrivere le credenziali nella cartella del kit.',
-    LOCAL_KIT_NOT_CONNECTED: 'Collega prima Codex · Ambulatorio.',
     LOCAL_KIT_INACTIVE: 'Collega e attiva prima Codex · Ambulatorio.',
     LOCAL_KIT_CLEANUP_PENDING: 'Completa la pulizia del kit e riprova.',
     LOCAL_KIT_CONTEXT_UNAVAILABLE: CONTEXT_UNAVAILABLE_MESSAGE,
+    MANDATE_AGENTS_CHANGED: 'Le app collegate sono cambiate. Premi «Aggiorna» e riprova.',
 };
 
 async function readFailureMessage(response: Response): Promise<string> {
@@ -34,8 +34,8 @@ async function readFailureMessage(response: Response): Promise<string> {
         if (body?.code === 'LOCAL_KIT_CONTEXT_CLEAR_INCOMPLETE' && typeof body.failed === 'number') {
             return body.failed === 1 ? 'Impossibile rimuovere 1 contesto.' : `Impossibile rimuovere ${body.failed} contesti.`;
         }
-        if (typeof body?.code === 'string' && body.code in LOCAL_KIT_ERROR_MESSAGES) {
-            return LOCAL_KIT_ERROR_MESSAGES[body.code];
+        if (typeof body?.code === 'string' && body.code in ERROR_MESSAGES) {
+            return ERROR_MESSAGES[body.code];
         }
     } catch {
     }
@@ -68,6 +68,8 @@ const operationLabels: Record<AgentOperation, string> = {
     'visita.proponi.osservazione': 'Proporre osservazioni', 'visita.chiudi': 'Chiudere una visita', 'visita.proponi.allergia': 'Proporre allergie', 'visita.proponi.controllo': 'Proporre controlli',
     'chat.claude': 'Chat con Claude Desktop', 'chat.codex': 'Chat con Codex in ChatGPT',
 };
+
+const providerNames: Record<AgentMandateInput['provider'], string> = { openai: 'OpenAI', anthropic: 'Anthropic', local: 'Locale' };
 
 type PinEntry = ReturnType<typeof useConfirmationPin>;
 
@@ -116,6 +118,7 @@ export default function AgentSettingsPage() {
     const label = (key: ActionKey, idle: string, waiting: string) => pending === key ? waiting : idle;
     const [operations, setOperations] = useState<AgentMandateInput['operations']>([...VISIT_OPERATIONS]);
     const desktop = desktopChannelFor(operations);
+    const consentMissing = !clinicalContentAllowed(provider, egress);
     const port = desktop && typeof location !== 'undefined' && location.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(location.hostname) ? location.port || '80' : null;
     const choose = (channel: DesktopRecipient | null) => {
         const target = desktopChannels.find(item => item.recipient === channel);
@@ -127,7 +130,6 @@ export default function AgentSettingsPage() {
         setOutcome(null);
     };
     const [pinSubmitError, setPinSubmitError] = useState<string | null>(null);
-    const [approvalPinSubmitError, setApprovalPinSubmitError] = useState<string | null>(null);
     const [localKit, setLocalKit] = useState<AgentLocalKitStatus | null>(null);
     const [localKitContextCount, setLocalKitContextCount] = useState<number | null>(null);
     const [kitPathDraft, setKitPathDraft] = useState<string | null>(null);
@@ -136,11 +138,11 @@ export default function AgentSettingsPage() {
     const { pin: localKitPin, setPin: setLocalKitPin } = localKitPinEntry;
     const [localKitPinSubmitError, setLocalKitPinSubmitError] = useState<string | null>(null);
     const pinError = pinEntry.valid ? null : pinEntry.error ?? pinSubmitError;
-    const approvalPinError = approvalPinEntry.valid ? null : approvalPinEntry.error ?? approvalPinSubmitError;
+    const approvalPinError = approvalPinEntry.valid ? null : approvalPinEntry.error;
     const localKitPinError = localKitPinEntry.valid ? null : localKitPinEntry.error ?? localKitPinSubmitError;
     async function run(key: ActionKey, action: () => Promise<string | void>, clearPins = true) {
         const section = sectionOf(key);
-        setPending(key); setOutcome(null); setPinSubmitError(null); setApprovalPinSubmitError(null); setLocalKitPinSubmitError(null);
+        setPending(key); setOutcome(null); setPinSubmitError(null); setLocalKitPinSubmitError(null);
         try {
             const done = await action();
             if (done) setOutcome({ section, tone: 'success', text: done });
@@ -193,10 +195,18 @@ export default function AgentSettingsPage() {
         await refresh();
         return localKitButton ? 'Codex scollegato.' : 'Accesso revocato.';
     }
+    const renewAgent = (key: ActionKey, id: string | null) => run(key, async () => {
+        await send('/registrations', 'PATCH', { id });
+        await refresh();
+        return 'Mandato rinnovato.';
+    });
     async function revokeMandate(mandate: AgentMandate) {
-        if (!(await confirm({ title: 'Revocare il mandato?', message: mandate.provider, confirmLabel: 'Conferma revoca', tone: 'danger' })).confirmed) return;
+        const stopped = registrations.filter(agent => agent.revokedAt === null && agent.templateRef === mandate.id);
+        const message = providerNames[mandate.provider] + (stopped.length ? `. Ferma anche: ${stopped.map(agent => agent.name).join(', ')}.` : '')
+            + (stopped.some(agent => agent.id === localKit?.agentRef) ? ' I contesti verranno rimossi dal kit.' : '');
+        if (!(await confirm({ title: 'Revocare il mandato?', message, confirmLabel: 'Conferma revoca', tone: 'danger' })).confirmed) return;
         await run(`mandates:${mandate.id}`, async () => {
-            await send('', 'DELETE', { id: mandate.id });
+            await send('', 'DELETE', { id: mandate.id, agents: stopped.map(agent => agent.id) });
             await refresh();
             return 'Mandato revocato.';
         });
@@ -275,13 +285,8 @@ export default function AgentSettingsPage() {
                     ) : localKitConnected ? (
                         <>
                             {!localKitActive ? (
-                                <button {...tooltipProps("Estendi l’accesso di Codex")} type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy} onClick={() => {
-                                    void run('kit:renew', async () => {
-                                        await send('/local-kit', 'PATCH');
-                                        await refresh();
-                                        return 'Mandato rinnovato.';
-                                    });
-                                }}>
+                                <button {...tooltipProps("Estendi l’accesso di Codex")} type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy}
+                                    onClick={() => void renewAgent('kit:renew', localKit.agentRef)}>
                                     {label('kit:renew', 'Rinnova ora', 'Rinnovo…')}
                                 </button>
                             ) : null}
@@ -391,13 +396,13 @@ export default function AgentSettingsPage() {
         </section>
         <form id="mandato-nuovo" aria-labelledby="mandato-nuovo-title" className={`${SETTINGS_CARD_CLASS} space-y-4`} onSubmit={event => {
             event.preventDefault();
-            if (desktop && !egress) return;
+            if (consentMissing) return;
             const pinProblem = pinEntry.submissionError;
             if (pinProblem) { setPinSubmitError(pinProblem); return; }
             void run('mandate:create', async () => {
                 const keys = await generateMandateKeys();
                 await send('', 'POST', { pin, mandate: { id: crypto.randomUUID(), durationMs: Number(hours) * 3600000,
-                    operations, provider, allowsClinicalEgress: provider !== 'local' && egress, ...keys } }, pinEntry.headers);
+                    operations, provider, allowsClinicalEgress: egress, ...keys } }, pinEntry.headers);
                 await refresh();
                 setEgress(false);
                 return desktop ? `Mandato creato per ${desktop.label}. Per collegare l’app, apri «Collega ${desktop.label}.command» nel pacchetto.` : 'Mandato creato.';
@@ -428,11 +433,11 @@ export default function AgentSettingsPage() {
             </div>}
             <label className="block">Durata in ore<input className={SETTINGS_INPUT_CLASS} type="number" min="1" max="24" required value={hours} onChange={event => setHours(event.target.value)} /></label>
             {desktop ? <label className="flex gap-2"><input {...tooltipProps("Consenti gli invii indicati per il mandato")} type="checkbox" required checked={egress} onChange={event => setEgress(event.target.checked)} />
-                Autorizzo gli invii che confermerò a {provider === 'openai' ? 'OpenAI' : 'Anthropic'} tramite {desktop.label}</label> : <>
+                Autorizzo gli invii che confermerò a {providerNames[provider]} tramite {desktop.label}</label> : <>
             <label className="block">Fornitore<select {...tooltipProps("Scegli dove elaborare i dati")} className={SETTINGS_INPUT_CLASS} value={provider} onChange={event => { setProvider(event.target.value as typeof provider); setEgress(false); }}>
                 <option value="openai">OpenAI (Codex) · esterno</option><option value="anthropic">Anthropic · esterno</option><option value="local">Locale · sul Mac</option>
             </select></label>
-            {provider !== 'local' && <label className="flex gap-2"><input {...tooltipProps("Consenti il passaggio dei dati al servizio scelto")} type="checkbox" checked={egress} onChange={event => setEgress(event.target.checked)} />Autorizzo il passaggio di documenti e trascrizioni al fornitore scelto</label>}
+            {provider !== 'local' && <label className="flex gap-2"><input {...tooltipProps("Consenti il passaggio dei dati al servizio scelto")} type="checkbox" required checked={egress} onChange={event => setEgress(event.target.checked)} />Autorizzo il passaggio di documenti e trascrizioni al fornitore scelto</label>}
             <fieldset><legend>Operazioni consentite</legend>{VISIT_OPERATIONS.map(operation => <label className="flex gap-2" key={operation}>
                 <input {...tooltipProps("Includi questa funzione nel mandato")} type="checkbox" checked={operations.includes(operation)} onChange={event => setOperations(current => event.target.checked ? [...current, operation] : current.filter(value => value !== operation))} />{operationLabels[operation]}
             </label>)}</fieldset>
@@ -442,7 +447,7 @@ export default function AgentSettingsPage() {
             <ActionOutcome outcome={outcome} section="mandate" />
             <div className="flex justify-end">
                 <button {...tooltipProps("Autorizza le funzioni selezionate per la durata indicata")} className={showLocalKitConfirmation ? SETTINGS_SECONDARY_BUTTON_CLASS : SETTINGS_PRIMARY_BUTTON_CLASS}
-                    disabled={busy || !operations.length || !pinEntry.valid || Boolean(desktop && !egress)}>{label('mandate:create', 'Crea mandato', 'Creazione…')}</button>
+                    disabled={busy || !operations.length || !pinEntry.valid || consentMissing}>{label('mandate:create', 'Crea mandato', 'Creazione…')}</button>
             </div>
         </form>
         <section id="abbinamenti" className={`${SETTINGS_CARD_CLASS} space-y-3`}>
@@ -457,9 +462,10 @@ export default function AgentSettingsPage() {
             <ActionOutcome outcome={outcome} section="pairings" />
             <ul>{pairings.map(pairing => {
                 const compatible = mandates.filter(mandate => mandate.revokedAt === null && mandate.expiresAt > readAt
-                    && compatibleMandate(mandate, pairing.operations));
+                    && compatibleMandate(mandate, pairing.operations) && clinicalContentAllowed(mandate.provider, mandate.allowsClinicalEgress));
                 const app = desktopChannelFor(pairing.operations);
-                const selected = compatible.find(mandate => mandate.id === selectedMandates[pairing.id])?.id ?? compatible[0]?.id ?? '';
+                const chosen = compatible.find(mandate => mandate.id === selectedMandates[pairing.id]) ?? compatible[0];
+                const selected = chosen?.id ?? '';
                 const renewOnUnlock = renewing === pairing.id;
                 const approveKey: ActionKey = `pairings:${pairing.id}`;
                 return <li className="space-y-3 border-t border-[var(--lume-record-island-rule)] py-4" key={pairing.id}>
@@ -470,22 +476,19 @@ export default function AgentSettingsPage() {
                     <label className="block">Mandato per {pairing.name}<select {...tooltipProps("Configura le funzioni richieste dall’app")} className={SETTINGS_INPUT_CLASS} value={selected}
                         onChange={event => setSelectedMandates(current => ({ ...current, [pairing.id]: event.target.value }))}>
                         {!compatible.length && <option value="">Crea un mandato con queste operazioni</option>}
-                        {compatible.map(mandate => <option key={mandate.id} value={mandate.id}>{mandate.provider} · {formatMandateExpiry(mandate.expiresAt, readAt)}</option>)}
+                        {compatible.map(mandate => <option key={mandate.id} value={mandate.id}>{providerNames[mandate.provider]} · {formatMandateExpiry(mandate.expiresAt, readAt)}</option>)}
                     </select></label>
+                    {chosen && !app && chosen.provider !== 'local' && <p>{pairing.name} potrà inviare documenti e trascrizioni a {providerNames[chosen.provider]}.</p>}
                     <label className="flex gap-2">
                         <input {...tooltipProps("Scegli se rinnovare l’accesso")} type="checkbox" checked={renewOnUnlock} onChange={event => {
-                            setRenewing(event.target.checked ? pairing.id : null); setApprovalPin(''); setApprovalPinSubmitError(null);
+                            setRenewing(event.target.checked ? pairing.id : null); setApprovalPin('');
                         }} />Rinnova allo sblocco
                     </label>
                     {renewOnUnlock && <>
                         <p>Dal prossimo sblocco il client riceve un mandato di 24 ore con queste operazioni. Il blocco per inattività non lo ferma; «Blocca» lo revoca.</p>
-                        <PinField label={`PIN per ${pairing.name}`} entry={approvalPinEntry} error={approvalPinError} errorId="approval-pin-error" onEdit={() => setApprovalPinSubmitError(null)} />
+                        <PinField label={`PIN per ${pairing.name}`} entry={approvalPinEntry} error={approvalPinError} errorId="approval-pin-error" />
                     </>}
                     <button {...tooltipProps("Conferma dopo aver confrontato i codici")} type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy || !selected || (renewOnUnlock && !approvalPinEntry.valid)} onClick={() => {
-                        if (renewOnUnlock) {
-                            const approvalProblem = approvalPinEntry.submissionError;
-                            if (approvalProblem) { setApprovalPinSubmitError(approvalProblem); return; }
-                        }
                         void run(approveKey, async () => {
                             await send('/pairings', 'POST', { requestId: pairing.id, code: pairing.code, mandateRef: selected, ...(renewOnUnlock ? { renewOnUnlock, pin: approvalPin } : {}) }, approvalPinEntry.headers);
                             await refresh();
@@ -497,22 +500,29 @@ export default function AgentSettingsPage() {
         </section>
         {registrations.length > 0 && <section id="client" className={`${SETTINGS_CARD_CLASS} space-y-3`}><h3 className="[font:var(--type-record-island)]">App collegate</h3>
             <ActionOutcome outcome={outcome} section="clients" />
-            <ul>{registrations.map(registration => <li key={registration.id} className="flex flex-wrap items-center justify-between gap-4 border-t border-[var(--lume-record-island-rule)] py-2">
+            <ul>{registrations.map(registration => {
+                const connected = registration.revokedAt === null, expired = (registration.expiresAt ?? 0) <= readAt;
+                const isKit = registration.id === localKit?.agentRef;
+                const renewKey: ActionKey = `clients:renew:${registration.id}`;
+                return <li key={registration.id} className="flex flex-wrap items-center justify-between gap-4 border-t border-[var(--lume-record-island-rule)] py-2">
                 <div>
                     <p>{registration.name}</p>
-                    <p>{registration.revokedAt !== null ? 'Revocato' : registration.lastRenewalAt === null ? 'In attesa del primo sblocco'
+                    <p>{!connected ? 'Revocato' : !registration.consented ? 'Manca il consenso all’invio dei dati. Revoca l’app e ricollegala.' : registration.lastRenewalAt === null ? 'In attesa del primo sblocco' : expired ? 'Mandato da rinnovare'
                         : `Ultimo rinnovo · ${new Date(registration.lastRenewalAt).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })}`}</p>
                 </div>
-                {registration.revokedAt === null && <button {...tooltipProps("Revoca l’accesso dell’app")} type="button" className="mf-button-text" disabled={busy}
+                {connected && registration.consented && expired && !isKit && <button {...tooltipProps("Estendi l’accesso dell’app per 24 ore")} type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy}
+                    aria-label={`Rinnova ora ${registration.name}`} onClick={() => void renewAgent(renewKey, registration.id)}>{label(renewKey, 'Rinnova ora', 'Rinnovo…')}</button>}
+                {connected && <button {...tooltipProps("Revoca l’accesso dell’app")} type="button" className="mf-button-text" disabled={busy}
                     aria-label={`Revoca ${registration.name}`} onClick={() => void run(`clients:${registration.id}`, () => revokeAgent(registration.id, registration.name))}>{label(`clients:${registration.id}`, 'Revoca', 'Revoca…')}</button>}
-                {registration.id === localKit?.agentRef ? null : newPermissions(registration)}
-            </li>)}</ul>
+                {isKit ? null : newPermissions(registration)}
+                </li>;
+            })}</ul>
         </section>}
         <section id="mandati" className={`${SETTINGS_CARD_CLASS} space-y-3`}><h3 className="[font:var(--type-record-island)]">Mandati</h3>
             {readAt > 0 && mandates.length === 0 && <p className="type-meta">Nessun mandato registrato.</p>}
             <ActionOutcome outcome={outcome} section="mandates" />
             <ul>{mandates.map(mandate => <li key={mandate.id} className="flex flex-wrap items-center justify-between gap-4 border-t border-[var(--lume-record-island-rule)] py-2">
-                <span>{desktopChannelFor(mandate.operations)?.label ?? mandate.provider} · {mandate.revokedAt !== null ? 'Revocato' : mandate.expiresAt <= readAt ? 'Scaduto' : 'Attivo · ' + formatMandateExpiry(mandate.expiresAt, readAt)}</span>
+                <span>{desktopChannelFor(mandate.operations)?.label ?? providerNames[mandate.provider]} · {mandate.revokedAt !== null ? 'Revocato' : mandate.expiresAt <= readAt ? 'Scaduto' : 'Attivo · ' + formatMandateExpiry(mandate.expiresAt, readAt)}</span>
                 {mandate.revokedAt === null && <button {...tooltipProps("Interrompi le autorizzazioni di questo mandato")} type="button" className="mf-button-text" disabled={busy} onClick={() => void revokeMandate(mandate)}>{label(`mandates:${mandate.id}`, 'Revoca', 'Revoca…')}</button>}
             </li>)}</ul>
         </section>

@@ -138,7 +138,7 @@ export default function SettingsProfilePage() {
             </section>
             <Disclosure title="Il tuo modo di lavorare" headingLevel={2} className={styles.section}
                 open={workProfileOpen} onOpenChange={setWorkProfileOpen}>
-                <WorkProfileSettings showHeading={false} />
+                <WorkProfileSettings />
             </Disclosure>
             <Disclosure title="Personalizzazione territoriale" headingLevel={2} className={styles.section}>
                 <TerritorialPackSettings />

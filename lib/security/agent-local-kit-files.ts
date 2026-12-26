@@ -127,18 +127,15 @@ export function validateKitCredentialsDirectory(kitPath: string, deposito: Recor
         } else {
             throw new LocalKitPathError('LOCAL_KIT_PATH_INVALID');
         }
-        if (!relative || relative === '.' || relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) {
+        if (!relative) {
             throw new LocalKitPathError('LOCAL_KIT_PATH_INVALID');
         }
     } else {
         relative = '.agente';
     }
 
-    const segments = relative.split(path.sep).filter(Boolean);
-    if (!segments.length) throw new LocalKitPathError('LOCAL_KIT_PATH_INVALID');
-
     let current = physicalKitDir;
-    for (const segment of segments) {
+    for (const segment of relative.split(path.sep)) {
         current = path.join(current, segment);
         if (fs.existsSync(current)) {
             const stat = fs.lstatSync(current);

@@ -1,6 +1,5 @@
 import { acceptsConfirmationPin } from '@/lib/security/pin-input';
 import 'server-only';
-import type { ServerSession } from './server-session';
 import { isCurrentAgentSettingsSession, requireAgentSettingsSession, type ReadWebSession } from './agent-settings-session';
 import { validMandateInput } from '../agent-mandate-contract';
 import { AgentMandateDenied } from '../agent-mandate-store';
@@ -20,7 +19,6 @@ type Sources = {
     session: ReadWebSession;
     verifyPin(username: string, pin: string): Promise<string | null>;
     store(): ReturnType<typeof createAgentLocalKitStore>;
-    renew?: (request: Request, session: ServerSession, generation: string) => boolean;
 };
 
 const reply = (value: unknown, status = 200) => Response.json(value, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -28,11 +26,8 @@ const denied = (status = 403, code = 'AGENT_LOCAL_KIT_DENIED') => reply({ code, 
 
 function resolveLoopbackOrigin(deposito: Record<string, unknown>, request: Request): string {
     if (isValidLoopbackOrigin(deposito.origine)) return deposito.origine;
-    try {
-        const requestOrigin = new URL(request.url).origin;
-        if (isValidLoopbackOrigin(requestOrigin)) return requestOrigin;
-    } catch {
-    }
+    const requestOrigin = new URL(request.url).origin;
+    if (isValidLoopbackOrigin(requestOrigin)) return requestOrigin;
     throw new LocalKitPathError('LOCAL_KIT_PATH_INVALID');
 }
 
@@ -56,19 +51,6 @@ export function createAgentLocalKitHttp(sources: Sources) {
                 return access ? reply(sources.store().status(access.session.userId)) : denied(401);
             } catch {
                 return denied(503);
-            }
-        },
-        PATCH: async (request: Request): Promise<Response> => {
-            try {
-                const access = await admitted(request, true);
-                if (!access || !sources.renew) return denied(403);
-                const store = sources.store();
-                const current = store.status(access.session.userId);
-                if (!current.connected) return denied(409, 'LOCAL_KIT_NOT_CONNECTED');
-                if (!sources.renew(request, access.session, access.generation)) return denied(403);
-                return reply(store.status(access.session.userId));
-            } catch (error) {
-                return denied(error instanceof AgentMandateDenied ? 403 : 503);
             }
         },
         PUT: async (request: Request): Promise<Response> => {
@@ -109,14 +91,13 @@ export function createAgentLocalKitHttp(sources: Sources) {
                 validateKitCredentialsDirectory(requestedKitPath, deposito);
                 const origin = resolveLoopbackOrigin(deposito, request);
 
-                const publicKey = await crypto.subtle.importKey(
+                await crypto.subtle.importKey(
                     'raw',
                     Uint8Array.from(atob(body.mandate.publicKey), byte => byte.charCodeAt(0)),
                     { name: 'ECDH', namedCurve: 'P-256' },
                     false,
                     [],
                 );
-                if (publicKey.type !== 'public') return denied(400, 'INVALID_INPUT');
 
                 const verified = await sources.verifyPin(access.session.username, body.pin);
                 if (verified !== access.session.userId || !await isCurrentAgentSettingsSession(request, access, sources.session)) return denied(403);

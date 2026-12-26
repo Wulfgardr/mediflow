@@ -42,6 +42,14 @@ Un piano senza `planVersion`, due dosi diverse o una terapia «Da verificare» g
 
 Il piano di revisione può non contenere voci da scrivere se la visita ne ha già una registrata e quelle rimaste sono scartate. Mandato, scadenza, stato del deposito e generazione si controllano prima, come per ogni piano.
 
+## Raccordo WUL-973: rinnovo di un solo agente
+
+Il medico può emettere un nuovo mandato per un solo agente registrato. È lo stesso passo del rinnovo allo sblocco e un agente scollegato lo riceve negato. È negato anche a un vecchio collegamento esterno senza consenso all’invio. Le prove preparano i depositi senza consenso all’invio togliendolo dopo il collegamento, che ora lo richiede. Scadenza, revoca e revisione esplicita non cambiano.
+
+## Raccordo WUL-973: il mandato revocato ferma le sue app
+
+Revocare un mandato scollega nella stessa transazione le app che ha approvato. Per ognuna è lo stesso passo dello scollegamento: nega deposito e rinnovo e lascia disponibile la revisione esplicita delle visite chiuse. Nel kit locale sono stati tolti controlli già compiuti da `register` e `revoke`.
+
 ## Raccordo WUL-852: nuova scheda senza codice
 
 Il contratto del piano ammette una nuova scheda con il codice vuoto e l’anno di nascita stimato. Mandato, scadenza, stato del deposito e generazione si controllano prima, come per ogni piano.

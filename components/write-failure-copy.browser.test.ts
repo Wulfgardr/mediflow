@@ -417,3 +417,45 @@ test('scheda: l’eliminazione dice dove si ripristina', { timeout: 30_000 }, as
     await page.getByRole('button', { name: 'Elimina', exact: true }).click();
     await expect(page.getByRole('dialog')).toContainText('si può ripristinare dall’app per iPhone e iPad');
 });
+
+test('scheda: un solo Report PDF per volta, di nuovo disponibile dopo un errore', { timeout: 30_000 }, async t => {
+    const page = await browser.newPage();
+    t.after(() => page.close());
+    await open(page, 'sheet', () => false, { status: 500, body: {} }, sheetPatient(), SHEET_ROWS);
+    await expect(page.getByText('Visita inventata').first()).toBeVisible();
+    let answer: { status: number; json: unknown } = { status: 500, json: { error: SERVER_DETAIL } };
+    let release = () => {};
+    let reading = new Promise<void>(resolve => { release = resolve; });
+    let reads = 0;
+    await page.route(`**/api/patients/${PATIENT_ID}`, async route => {
+        reads += 1;
+        await reading;
+        await route.fulfill(answer.status === 200 ? { json: sheetPatient() } : answer);
+    });
+    const downloads: string[] = [];
+    page.on('download', download => downloads.push(download.suggestedFilename()));
+    const trigger = page.getByRole('button', { name: 'Azioni', exact: true });
+    const report = page.getByRole('menuitem', { name: /^Report PDF/u });
+    const openMenu = async () => { if (!await report.isVisible()) await trigger.click(); };
+    await openMenu();
+    await report.dblclick();
+    await expect.poll(() => reads).toBe(1);
+    await openMenu();
+    await report.click({ force: true });
+    await page.waitForTimeout(300);
+    assert.equal(reads, 1);
+    await openMenu();
+    await expect(report).toBeDisabled();
+    await expect(report).toHaveText('Report PDF in preparazione…');
+    release();
+    await assertReadable(page, 'Report PDF non creato. Riprova.');
+    await expect(report).toBeEnabled();
+    answer = { status: 200, json: null };
+    reading = Promise.resolve();
+    const download = page.waitForEvent('download');
+    await report.click();
+    await download;
+    await page.waitForTimeout(300);
+    assert.equal(downloads.length, 1);
+    assert.equal(reads, 2);
+});

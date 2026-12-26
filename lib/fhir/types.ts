@@ -1,4 +1,5 @@
 import type { PatientIdentifierType, BirthDatePrecision } from './../patient-identity';
+import type { MeasuredRow } from '../observation-range';
 export interface FhirDiagnosisInput {
     attestation?: import('../clinical-attestation').Attestation;
     id?: string;
@@ -58,7 +59,7 @@ export interface FhirCheckupInput {
     status?: string;
 }
 
-export interface FhirObservationInput {
+export interface FhirObservationInput extends Omit<MeasuredRow, 'value'> {
     id: string;
     patientId: string;
     codeSystem: 'LOINC';

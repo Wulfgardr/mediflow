@@ -1,6 +1,7 @@
 'use client';
 
 import { clientAmbulatoryCookie, hasWorkspaceListValidator } from './workspace-list-client';
+import { withinReadLimit } from './api-table-response';
 import { db } from './db';
 import { subscribeDbChange } from './live-query';
 import { captureClientAccountAuthority } from './security/client-auth-api';
@@ -46,7 +47,7 @@ export async function readWorkspacePatientDirectory(signal: AbortSignal) {
   };
   assertCurrent();
   if (pending?.session !== session || pending.cookie !== cookie || !pending.currentAuthority()) {
-    const promise = db.patients.query({ metadataOnly: true }).toArray({ signal: session, rejectAuthUnavailable: true })
+    const promise = withinReadLimit(session, bounded => db.patients.query({ metadataOnly: true }).toArray({ signal: bounded, rejectAuthUnavailable: true }))
       .finally(() => { if (pending?.promise === promise) pending = undefined; });
     pending = { session, cookie, currentAuthority, promise };
   }

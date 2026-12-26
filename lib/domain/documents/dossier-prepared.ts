@@ -14,6 +14,7 @@ import {
     type DossierEvidence, type DossierFact, type DossierFactAssessment, type DossierFactKind, type DossierRecord, type DossierUnit,
 } from './dossier-import';
 import { isRecord } from '../../is-record';
+import { classifyObservationRange, hasTwoReadings, REPORTED_FLAG_SOURCE, reportedFlag } from '../../observation-range';
 import { dictatedTherapy } from './therapy-evidence';
 
 export const DOSSIER_PREPARED_SCHEMA = 'mediflow.dossier_prepared_extraction.v1' as const;
@@ -246,6 +247,7 @@ const BOUND = String.raw`-?\d+(?:[.,]\d+)?`;
 const REFERENCE_RANGE = new RegExp(
     String.raw`^[ \t|]*(?:(?:con\s+)?(?:intervallo|range|valori?)\s+di\s+riferimento\s*[:=]?\s*)?\(?(?<range>(?<low>${BOUND})\s*[-–−]\s*(?<high>${BOUND})|(?<operator>[<>]=?|[≤≥])\s*(?<bound>${BOUND}))(?![\d.,]\d|[\p{L}\p{N}])`, 'iu',
 );
+const FLAG_AFTER_RANGE = new RegExp(String.raw`^[^\p{L}\p{N}↑↓]*(${REPORTED_FLAG_SOURCE})(?![\p{L}\p{N}'’-])`, 'iu');
 const RANGE_LABEL = /^[ \t|]*(?:con\s+)?(?:intervallo|range|valori?)\s+di\s+riferimento\b/iu;
 const PRIORITY = /\bpriorit[àa]\s*[:.=]?\s*\(?([UBDP])\)?(?![\p{L}\p{N}])/giu;
 const ALTERNATIVE_PRIORITY = /^\s*(?:[/|,]|\b(?:o|oppure|e)\b)\s*\(?[UBDP]\b/iu;
@@ -271,6 +273,9 @@ function therapyDosageWritten(values: Readonly<Record<string, string>>, quoted: 
         && (!last.numeric || !/^[\p{L}\p{N}/%+−±-]/u.test(after));
 }
 
+const sameWrittenNumber = (value: string | undefined, source: string | undefined) =>
+    sameClinicalValue(value, source) && hasTwoReadings(value) === hasTwoReadings(source);
+
 export function dossierObservationFieldsWritten(values: Readonly<Record<string, string>>, body: string, start: number, end: number): boolean {
     const quoted = body.slice(start, end);
     const tokens = preparedTokens(quoted);
@@ -281,7 +286,7 @@ export function dossierObservationFieldsWritten(values: Readonly<Record<string, 
     if (!prefix) return false;
     const sign = prefix[1].replace(/[ \t]/gu, '').replace('−', '-');
     const sourceValue = `${sign}${quantity.text}`;
-    if (!sameClinicalValue(values.value, sourceValue)) return false;
+    if (!sameWrittenNumber(values.value, sourceValue)) return false;
     const tail = body.slice(start + quantity.end).split('\n', 1)[0];
     const printed = tail.replace(/^[ \t]*(?:\*{1,2}(?=\s))?[ \t|]*/u, '');
     const unit = values.unit?.trim();
@@ -292,9 +297,11 @@ export function dossierObservationFieldsWritten(values: Readonly<Record<string, 
     const { low, high, operator = '', bound, range: written } = range.groups;
     const sourceLow = low ?? (/^[>≥]/u.test(operator) ? bound : undefined);
     const sourceHigh = high ?? (/^[<≤]/u.test(operator) ? bound : undefined);
+    const flag = reportedFlag(`${written} ${FLAG_AFTER_RANGE.exec(afterUnit.slice(range[0].length))?.[1]}`);
     const rangeEnd = start + quantity.end + tail.length - afterUnit.length + range[0].length;
     return rangeEnd <= end
-        && sameClinicalValue(values.refLow, sourceLow) && sameClinicalValue(values.refHigh, sourceHigh)
+        && sameWrittenNumber(values.refLow, sourceLow) && sameWrittenNumber(values.refHigh, sourceHigh)
+        && (!flag || flag === classifyObservationRange({ value: values.value, refLow: sourceLow, refHigh: sourceHigh, refText: written }))
         && (!values.refText || sameClinicalText(values.refText, written));
 }
 

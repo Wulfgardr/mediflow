@@ -179,6 +179,8 @@ const NUMERIC_VALUE = /^-?[0-9]+(?:[.,][0-9]+)?$/u;
 const observationKey = (name: string, unit: string) => `${normalizedName(name)}\u0000${unit}`;
 const OBSERVATION_NAMES = loincObservationNames();
 const PENDING_NAMES = new Set(OBSERVATION_NAMES.filter((entry) => !entry.active).map((entry) => normalizedName(entry.name)));
+const VITAL_SIGN = /^(?:pressione|frequenza|saturazione o2|spo2|temperatura|peso corporeo)/u;
+const LAB_NAMES = new Set(OBSERVATION_NAMES.map((entry) => normalizedName(entry.name)).filter((name) => !VITAL_SIGN.test(name)));
 const OBSERVATION_CODES = OBSERVATION_NAMES.filter((entry) => entry.active).reduce((index, entry) => {
     const key = observationKey(entry.name, entry.unit);
     index.set(key, new Set([...(index.get(key) ?? []), entry.code]));
@@ -211,6 +213,7 @@ function declaredUnit(name: string, printedUnit: string): string | null {
 export const REPORT_UNITS: LabReportUnits = {
     spellings: [...new Set(REPORTED_UNITS.map((entry) => entry.reported).filter(Boolean))],
     acceptsMissingUnit: (analyte) => declaredUnit(normalizedName(analyte), '') !== null,
+    knowsAnalyte: (analyte) => LAB_NAMES.has(normalizedName(analyte)),
 };
 
 export function reportedObservationCode(analyte: string, printedUnit: string, value: string): { code: string; unitCode: string } | null {

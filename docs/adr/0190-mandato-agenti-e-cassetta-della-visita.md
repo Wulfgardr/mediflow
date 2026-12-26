@@ -18,10 +18,12 @@ visita confermata. L'orario non identifica il paziente.
 
 Il medico crea un mandato nella UI fidata dopo lo sblocco con la credenziale
 dell’account e la conferma con PIN. Sceglie durata, operazioni consentite e fornitore del
-modello. La durata massima è 24 ore. Il fornitore attuale è OpenAI tramite
-Codex. Il mandato deve dichiarare l'eventuale passaggio di trascrizione e
-documenti a quel fornitore e le ricevute devono registrarlo. Un abbonamento
-all'host non costituisce una credenziale API del provider.
+modello. La durata massima è 24 ore. Il fornitore è OpenAI,
+Anthropic o locale. Il mandato deve dichiarare l'eventuale passaggio di trascrizione e
+documenti a quel fornitore e le ricevute devono registrarlo. Per un fornitore
+esterno il consenso a quel passaggio parte spento ed è obbligatorio: senza, il
+server non approva il collegamento. Un abbonamento all'host non costituisce una
+credenziale API del provider.
 
 Il browser genera una coppia ECDH P-256. Conserva sul server la chiave pubblica
 e la privata avvolta dalla master key. Dopo un ricaricamento, la privata si
@@ -86,6 +88,26 @@ non emettono mandati. Dopo il recupero, il rinnovo riparte al primo sblocco
 normale riuscito. L’audit lega registrazione, medico, mandato e fornitore
 al rinnovo. Le regole di applicazione della cassetta descritte qui sotto
 valgono anche per questi mandati.
+
+Dalla sessione Web sbloccata il medico può anche rinnovare un solo agente con
+«Rinnova ora», senza PIN come allo sblocco. Il gesto emette un mandato di 24 ore
+con gli stessi permessi e non tocca gli altri agenti. Codex e Claude hanno
+registrazioni separate: la revoca di una nega a quell’agente deposito ed esito.
+Un vecchio collegamento a un fornitore esterno senza consenso non si rinnova con
+«Rinnova ora» e non riceve permessi: la pagina chiede di revocarlo e ricollegarlo.
+
+Con «Revoca» in «Mandati» il medico ferma anche le app approvate con quel mandato.
+La conferma le nomina («Ferma anche: …») e la richiesta porta i loro identificativi.
+Il server revoca mandato e app in una sola transazione. Se nel frattempo quel mandato
+ha approvato un’app che la conferma non nominava, risponde 409 e non cambia nulla.
+Ripetere la revoca non ha altri effetti. Le app approvate con altri mandati restano
+attive. Per il kit locale la pulizia dei file segue la revoca, come in «Scollega»,
+e si può riprovare.
+
+Il legame è `agent_registrations.template_ref`, scritto a ogni collegamento fin dalla
+prima versione: vale anche per le app già collegate e lo schema non cambia. «Blocca»
+revoca i mandati senza fermare le app, che ripartono allo sblocco. Un mandato già
+revocato non ha più «Revoca» in «Mandati»: le sue app si fermano da «App collegate».
 
 ### Permessi aggiunti dopo il collegamento
 

@@ -23,6 +23,9 @@ import { DiarioArea } from './areas/diario-area';
 import { RepertoriArea } from './areas/repertori-area';
 import { IncaricoArea } from './areas/incarico-area';
 import type { CommandCenterMode } from './kree8-command-center';
+import { PageHeader } from '@/components/ui/page-header';
+import { ViewState } from '@/components/ui/view-state';
+import surface from '@/components/record-surface.module.css';
 import {
   AREA_ID_VALUES,
   buildGlobalDiaryState,
@@ -37,11 +40,12 @@ import type {
 } from './cockpit-shared';
 import styles from './kree8-clinical-cockpit-shell.module.css';
 
-const SUBAREA_HINTS: Partial<Record<AreaId, string>> = {
-  scheda: 'Quadro clinico del paziente aperto',
-  revisione: 'Documenti del paziente da rivedere',
-  handoff: 'Servizi SISS e passaggi verso i portali regionali',
-};
+const PATIENT_AREAS: { id: AreaId; label: string; hint: string }[] = [
+  { id: 'scheda', label: 'Quadro', hint: 'Quadro clinico del paziente aperto' },
+  { id: 'revisione', label: 'Documenti', hint: 'Documenti del paziente da rivedere' },
+  { id: 'handoff', label: 'SISS', hint: 'Servizi SISS e passaggi verso i portali regionali' },
+];
+const findPatientArea = (area: AreaId) => PATIENT_AREAS.find(item => item.id === area);
 import { useTerritorialPacks } from '@/lib/territorial-pack-client';
 import { tooltipProps } from '@/lib/ui/tooltip';
 
@@ -50,7 +54,6 @@ function AreaLoading() {
 }
 
 const TurnoArea = dynamic(() => import('./areas/turno-area').then(module => module.TurnoArea), { loading: AreaLoading });
-const SchedaArea = dynamic(() => import('./areas/scheda-area').then(module => module.SchedaArea), { loading: AreaLoading });
 const LiveDocumentReviewArea = dynamic(() => import('./areas/live-document-review-area').then(module => module.LiveDocumentReviewArea), { loading: AreaLoading });
 const LiveHandoffArea = dynamic(() => import('./areas/live-handoff-area').then(module => module.LiveHandoffArea), { loading: AreaLoading });
 const LiveGovernanceArea = dynamic(() => import('./areas/live-governance-area').then(module => module.LiveGovernanceArea), { loading: AreaLoading });
@@ -83,7 +86,7 @@ function AreaContent({
   agendaState: Kree8AgendaClientState;
   diaryState: Kree8DiaryClientState;
   worklistTodos: WorklistTodos;
-  selectedPatient?: Kree8Patient | null;
+  selectedPatient: Kree8Patient | undefined;
   selectedPatientId?: string;
   patientSearchFocusSignal: number;
   onSelectPatient: (patientId: string) => void;
@@ -96,6 +99,19 @@ function AreaContent({
   territorialHandoff: boolean;
   commandTrigger?: ReactNode;
 }) {
+  const patientArea = findPatientArea(area);
+  if (patientArea && !selectedPatient) {
+    const loading = patientState.status === 'idle' || patientState.status === 'loading';
+    return (
+      <div className={surface.page} data-record-page data-area-loading={loading || undefined}>
+        <PageHeader title={patientArea.label} actions={commandTrigger} />
+        {loading ? <ViewState state="loading" title="Caricamento pazienti" />
+          : patientState.status === 'error'
+            ? <ViewState state="error" title="Lista pazienti non disponibile. Verifica sessione e servizi locali." action={{ label: 'Riprova', onClick: () => { onRetryPatients(); onOpenArea(area); } }} />
+            : <ViewState state="empty" title="Nessun paziente selezionato" action={{ label: 'Scegli paziente', onClick: () => onOpenArea('incarico') }} />}
+      </div>
+    );
+  }
   switch (area) {
     case 'turno':
       return (
@@ -126,9 +142,7 @@ function AreaContent({
         />
       );
     case 'scheda':
-      return (
-        <SchedaArea patient={selectedPatient} />
-      );
+      return null;
     case 'diario':
       return (
         <DiarioArea
@@ -140,10 +154,10 @@ function AreaContent({
         />
       );
     case 'revisione':
-      return (
+      return selectedPatient && (
         <LiveDocumentReviewArea
           patient={selectedPatient}
-          key={selectedPatient?.id}
+          key={selectedPatient.id}
           onOpenArea={onOpenArea}
           commandTrigger={commandTrigger}
         />
@@ -151,9 +165,7 @@ function AreaContent({
     case 'repertori':
       return <RepertoriArea commandTrigger={commandTrigger} />;
     case 'handoff':
-      return territorialHandoff
-        ? <LiveHandoffArea patient={selectedPatient} onOpenArea={onOpenArea} commandTrigger={commandTrigger} />
-        : <SchedaArea patient={selectedPatient} />;
+      return selectedPatient && territorialHandoff && <LiveHandoffArea patient={selectedPatient} onOpenArea={onOpenArea} commandTrigger={commandTrigger} />;
     case 'governance':
       return <LiveGovernanceArea patientState={patientState} commandTrigger={commandTrigger} />;
   }
@@ -162,7 +174,6 @@ function AreaContent({
 type Kree8ClinicalCockpitProps = {
   initialArea?: AreaId;
   initialPatientId?: string;
-  operatorName?: string;
 };
 
 export function Kree8ClinicalCockpit({
@@ -233,10 +244,10 @@ export function Kree8ClinicalCockpit({
       setLocalArea(nextArea);
     } else {
       setLocalArea(null);
-      updateLocation({ area: nextArea });
+      updateLocation({ area: nextArea, patientId: findPatientArea(nextArea) && selectedPatientId });
     }
     if (focusDestination && nextArea === area) setAreaFocusRequest(current => current + 1);
-  }, [area, updateLocation]);
+  }, [area, selectedPatientId, updateLocation]);
 
   const focusAreaContent = useCallback((content: HTMLDivElement | null) => {
     if (!content || (lastFocusedView.current.area === area && lastFocusedView.current.request === areaFocusRequest)) return;
@@ -342,31 +353,15 @@ export function Kree8ClinicalCockpit({
   const liveDiaryRows = diarySnapshot?.isCurrent() ? diarySnapshot.rows : undefined;
   const mappedPatients = useMemo(() => mapPatientsForKree8([...(livePatientRows ?? [])].sort((left, right) =>
     new Date(right.updatedAt ?? right.createdAt ?? 0).getTime() - new Date(left.updatedAt ?? left.createdAt ?? 0).getTime())), [livePatientRows]);
-  const patientState = useMemo((): Kree8PatientClientState => livePatientLoading ? { status: 'loading', patients: [] }
-    : livePatientError || (patientSnapshot && !livePatientRows) ? { status: 'error', patients: [] } : { status: 'ready', patients: mappedPatients },
-  [livePatientLoading, livePatientError, patientSnapshot, livePatientRows, mappedPatients]);
-  const [selectionSource, setSelectionSource] = useState(patientState.patients);
-  if (patientState.status === 'ready' && selectionSource !== patientState.patients) {
-    setSelectionSource(patientState.patients);
-    if (!selectedPatientId || !patientState.patients.some((patient) => patient.id === selectedPatientId)) {
-      setSelectedPatientId(initialPatientId ?? patientState.patients[0]?.id);
-    }
-  }
-
+  const patientState = useMemo((): Kree8PatientClientState => livePatientRows && !livePatientError ? { status: 'ready', patients: mappedPatients }
+    : { status: livePatientLoading ? 'loading' : 'error', patients: [] },
+  [livePatientLoading, livePatientError, livePatientRows, mappedPatients]);
   const selectedPatient = useMemo(
-    () => {
-      const selected = patientState.patients.find((patient) => patient.id === selectedPatientId);
-      if (selected) return selected;
-      if (initialPatientId && selectedPatientId === initialPatientId) return null;
-      return patientState.patients[0] ?? null;
-    },
-    [initialPatientId, patientState.patients, selectedPatientId],
+    () => patientState.patients.find(patient => patient.id === selectedPatientId),
+    [patientState.patients, selectedPatientId],
   );
 
-  const folderPatientId = selectedPatientId ?? selectedPatient?.id;
-  const liveSchedaHref = area !== 'scheda' ? null
-    : folderPatientId ? `/patients/${folderPatientId}/modules#quadro`
-      : selectedPatient?.modulesHref ?? null;
+  const liveSchedaHref = area === 'scheda' && selectedPatientId ? `/patients/${selectedPatientId}/modules#quadro` : null;
   useEffect(() => {
     if (!liveSchedaHref) return;
     router.push(liveSchedaHref);
@@ -375,7 +370,7 @@ export function Kree8ClinicalCockpit({
     const pending = livePatientLoading || loading;
     const failed = Boolean(livePatientError || error);
     const canRefresh = Boolean(livePatientRows && rows);
-    const hasSnapshot = canRefresh && (!(pending || failed) || Boolean(patientSnapshot?.retainOnRefresh && retain));
+    const hasSnapshot = canRefresh && (!failed || Boolean(patientSnapshot?.retainOnRefresh && retain));
     const status: Kree8AgendaClientState['status'] = pending ? 'loading' : failed ? 'error' : hasSnapshot ? 'ready' : 'loading';
     return { status, hasSnapshot, canRefresh, patientsUnavailable: Boolean(livePatientError) };
   }
@@ -437,17 +432,11 @@ export function Kree8ClinicalCockpit({
             data-testid="lume-frame-focus"
             data-lume-frame-element="focus"
           >
-            {(area === 'scheda' || area === 'revisione' || area === 'handoff') ? (
+            {selectedPatient && findPatientArea(area) ? (
               <nav className={styles.subareaTabs} aria-label="Sezioni del paziente">
-                {selectedPatient ? (
-                  <PrivacyBlur className={styles.subareaPatient}>{selectedPatient.name}</PrivacyBlur>
-                ) : null}
-                {([
-                  { id: 'scheda' as AreaId, label: 'Quadro' },
-                  { id: 'revisione' as AreaId, label: 'Documenti' },
-                  { id: 'handoff' as AreaId, label: 'SISS' },
-                ]).filter((tab) => tab.id !== 'handoff' || territorialHandoff).map((tab) => (
-                  <button {...tooltipProps(SUBAREA_HINTS[tab.id])}
+                <PrivacyBlur className={styles.subareaPatient}>{selectedPatient.name}</PrivacyBlur>
+                {PATIENT_AREAS.filter((tab) => tab.id !== 'handoff' || territorialHandoff).map((tab) => (
+                  <button {...tooltipProps(tab.hint)}
                     key={tab.id}
                     type="button"
                     onClick={() => openArea(tab.id)}

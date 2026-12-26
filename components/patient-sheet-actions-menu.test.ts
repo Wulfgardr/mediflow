@@ -14,7 +14,7 @@ function DocumentActions(){const confirm=useConfirm();return <PatientSheetMenu l
 </PatientSheetMenu>}
 window.calls=[];
 createRoot(document.getElementById('root')).render(<><PatientSheetActionsMenu editHref="/patients/synthetic/edit" canShareFhirFile={true}
- onExportFhir={()=>window.calls.push('export')} onShareFhir={()=>window.calls.push('share')} onReportPdf={()=>window.calls.push('pdf')}
+ onExportFhir={()=>window.calls.push('export')} onShareFhir={()=>window.calls.push('share')} onReportPdf={()=>window.calls.push('pdf')} reportPending={false}
  leadingActions={[{label:'Accesso assistente',onSelect:()=>{window.calls.push('assistant');const dialog=document.getElementById('dialog');dialog.hidden=false;dialog.focus();}},{label:'Gestisci checkup',onSelect:()=>window.calls.push('checkup')}]}/>
 <PatientSheetMenu label="Azioni documento sintetico" trigger={props=><button {...props}>Altro documento</button>}>
  <button role="menuitem" disabled>Estrazione in corso</button>

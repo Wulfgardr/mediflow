@@ -18,14 +18,14 @@ export type PatientHeaderDetails = {
     identifierAbsent?: boolean;
     allergies?: readonly string[];
     allergiesUnavailable?: boolean;
-    exemptions?: readonly string[];
+    exemptions?: readonly string[] | null;
     adi?: boolean;
 };
 
 export function PatientHeaderIdentity({name,details,titleRef}: {
     name: string; details: PatientHeaderDetails; titleRef?: RefObject<HTMLHeadingElement | null>;
 }) {
-    const hasDetails = details.sexLabel || details.ageLabel || details.birthDateLabel || details.identifierAbsent || details.exemptions?.length;
+    const hasDetails = details.sexLabel || details.ageLabel || details.birthDateLabel || details.identifierAbsent || details.exemptions === null || details.exemptions?.length;
     return <div className={styles.identity}>
         <div className={styles.nameRow}>
             <h1 ref={titleRef} tabIndex={-1} className="type-person"><PrivacyBlur>{name}</PrivacyBlur></h1>
@@ -36,6 +36,7 @@ export function PatientHeaderIdentity({name,details,titleRef}: {
             {details.sexLabel ? <PrivacyBlur>{details.sexLabel}</PrivacyBlur> : null}
             {details.birthDateLabel ? <PrivacyBlur>Nascita {details.birthDateLabel}</PrivacyBlur> : null}
             {!details.taxCode && details.identifierAbsent ? <span>{IDENTIFIER_LABELS.none}</span> : null}
+            {details.exemptions === null ? <span>Esenzioni non leggibili</span> : null}
             {details.exemptions?.length ? <span>Esenzioni <PrivacyBlur>{details.exemptions.join(', ')}</PrivacyBlur></span> : null}
         </p> : null}
         <div className={styles.alerts}><PatientHeaderAllergies details={details} />

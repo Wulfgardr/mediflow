@@ -6,10 +6,8 @@ import { tooltipProps } from '@/lib/ui/tooltip';
 import { cn } from '@/lib/utils';
 
 export function PrivacyModeToggle({
-    showLabel = false,
     className,
 }: {
-    showLabel?: boolean;
     className?: string;
 }) {
     const privacy = usePrivacyOptional();
@@ -37,7 +35,6 @@ export function PrivacyModeToggle({
             )}
         >
             {isPrivacyMode ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-            {showLabel ? <span>{isPrivacyMode ? 'Riservatezza attiva' : 'Riservatezza'}</span> : null}
         </button>
     );
 }

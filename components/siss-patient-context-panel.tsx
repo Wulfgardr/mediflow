@@ -1,4 +1,5 @@
 'use client';
+import type { ReactNode } from 'react';
 import type { PatientIdentifierType } from '@/lib/patient-identity';
 
 import { formatCountLabel } from '@/lib/format-count';
@@ -33,7 +34,6 @@ type Props = {
     patientId: string;
     patientTaxCode: string | null | undefined;
     identifierType?: PatientIdentifierType;
-    embedded?: boolean;
     fseReadiness: FseReadinessState;
     onRefreshFseReadiness: () => void;
 };
@@ -82,7 +82,16 @@ function CopyFieldButton({ field, onCopy }: { field: PrescriptiveCopyField; onCo
     );
 }
 
-export default function SissPatientContextPanel({ patientId, patientTaxCode, identifierType, embedded = false, fseReadiness, onRefreshFseReadiness }: Props) {
+function PatientFieldList<T>({ name, empty, query, items, children }: {
+    name: string; empty: string; query: { data: unknown; loading: boolean; error: unknown }; items: T[] | null; children: (item: T, index: number) => ReactNode;
+}) {
+    if (query.loading && !query.data) return <p className={MUTED}>Caricamento {name.toLowerCase()}…</p>;
+    if (query.error) return <p className="type-meta text-[color:var(--lume-signal-critical)]">{name} non disponibili in locale.</p>;
+    if (!items) return <p className="type-meta text-[color:var(--lume-signal-critical)]">{name} non leggibili.</p>;
+    return items.length === 0 ? <p className={MUTED}>{empty}</p> : <ul className="grid">{items.map(children)}</ul>;
+}
+
+export default function SissPatientContextPanel({ patientId, patientTaxCode, identifierType, fseReadiness, onRefreshFseReadiness }: Props) {
     const { activeAction, feedback, launch } = useSissHandoff({ patientId });
     const normalized = normalizeSissPatientTaxCode(patientTaxCode, identifierType);
     const hasTaxCode = normalized !== null;
@@ -113,8 +122,8 @@ export default function SissPatientContextPanel({ patientId, patientTaxCode, ide
     const prescriptiveExemptionCodes = normalizeExemptionCodes(contextPatientQuery.data?.exemptions);
 
     const exemptionDescriptions = useLiveQuery(
-        () => readExemptionDescriptions(prescriptiveExemptionCodes),
-        [prescriptiveExemptionCodes.join('|')], undefined, ['exemptions'],
+        () => readExemptionDescriptions(prescriptiveExemptionCodes ?? []),
+        [prescriptiveExemptionCodes?.join('|')], undefined, ['exemptions'],
     );
 
     const handleCopyField = async (field: PrescriptiveCopyField) => {
@@ -143,13 +152,7 @@ export default function SissPatientContextPanel({ patientId, patientTaxCode, ide
     );
 
     return (
-        <section className={embedded ? styles.panel : `${styles.panel} patient-detail-section border p-5 md:p-6`}>
-            {!embedded && (
-                <header>
-                    <h2 className="type-section-heading">SISS e FSE</h2>
-                </header>
-            )}
-
+        <section className={styles.panel}>
             <div role="region" aria-label="Passaggio al portale regionale">
                 <h3 className={styles.heading}>
                     Passaggio al portale regionale
@@ -328,61 +331,43 @@ export default function SissPatientContextPanel({ patientId, patientTaxCode, ide
 
                         <section className="grid content-start gap-1">
                             <h4 className="type-section-heading">Esenzioni</h4>
-
-                            {contextPatientQuery.loading && !contextPatientQuery.data ? (
-                                <p className={MUTED}>Caricamento esenzioni…</p>
-                            ) : contextPatientQuery.error ? (
-                                <p className="type-meta text-[color:var(--lume-signal-critical)]">Esenzioni non disponibili in locale.</p>
-                            ) : prescriptiveExemptionCodes.length === 0 ? (
-                                <p className={MUTED}>Nessuna esenzione registrata.</p>
-                            ) : (
-                                <ul className="grid">
-                                    {prescriptiveExemptionCodes.map((code) => {
-                                        const description = exemptionDescriptions?.get(code) ?? '';
-                                        return (
-                                            <li key={code} className={ROW}>
-                                                <div className="min-w-0">
-                                                    <p className="type-strong"><PrivacyBlur>{code}</PrivacyBlur></p>
-                                                    {description && <p className={MUTED}><PrivacyBlur>{description}</PrivacyBlur></p>}
-                                                </div>
-                                                <div className={ROW_ACTIONS}>
-                                                    {buildExemptionCopyFields(code).map((field) => (
-                                                        <CopyFieldButton key={field.key} field={field} onCopy={handleCopyField} />
-                                                    ))}
-                                                </div>
-                                            </li>
-                                        );
-                                    })}
-                                </ul>
-                            )}
+                            <PatientFieldList name="Esenzioni" empty="Nessuna esenzione registrata." query={contextPatientQuery} items={prescriptiveExemptionCodes}>
+                                {(code) => {
+                                    const description = exemptionDescriptions?.get(code) ?? '';
+                                    return (
+                                        <li key={code} className={ROW}>
+                                            <div className="min-w-0">
+                                                <p className="type-strong"><PrivacyBlur>{code}</PrivacyBlur></p>
+                                                {description && <p className={MUTED}><PrivacyBlur>{description}</PrivacyBlur></p>}
+                                            </div>
+                                            <div className={ROW_ACTIONS}>
+                                                {buildExemptionCopyFields(code).map((field) => (
+                                                    <CopyFieldButton key={field.key} field={field} onCopy={handleCopyField} />
+                                                ))}
+                                            </div>
+                                        </li>
+                                    );
+                                }}
+                            </PatientFieldList>
                         </section>
 
                         <section className="grid content-start gap-1">
                             <h4 className="type-section-heading">Diagnosi principali</h4>
-
-                            {contextPatientQuery.loading && !contextPatientQuery.data ? (
-                                <p className={MUTED}>Caricamento diagnosi…</p>
-                            ) : contextPatientQuery.error ? (
-                                <p className="type-meta text-[color:var(--lume-signal-critical)]">Diagnosi non disponibili in locale.</p>
-                            ) : principalDiagnoses.length === 0 ? (
-                                <p className={MUTED}>Nessuna diagnosi registrata.</p>
-                            ) : (
-                                <ul className="grid">
-                                    {principalDiagnoses.map((diagnosis, index) => (
-                                        <li key={`${diagnosis.code}-${index}`} className={ROW}>
-                                            <div className="min-w-0">
-                                                <p className="type-strong"><PrivacyBlur>{diagnosis.description || diagnosis.code}</PrivacyBlur></p>
-                                                <p className={MUTED}>
-                                                    <PrivacyBlur>{diagnosis.code}</PrivacyBlur>
-                                                    {' · '}
-                                                    {formatShortDate(diagnosis.date)}
-                                                </p>
-                                            </div>
-                                            <CopyFieldButton field={{ key: diagnosis.code, label: 'Diagnosi', value: [diagnosis.code, diagnosis.description].filter(Boolean).join(' ') }} onCopy={handleCopyField} />
-                                        </li>
-                                    ))}
-                                </ul>
-                            )}
+                            <PatientFieldList name="Diagnosi" empty="Nessuna diagnosi registrata." query={contextPatientQuery} items={principalDiagnoses}>
+                                {(diagnosis, index) => (
+                                    <li key={`${diagnosis.code}-${index}`} className={ROW}>
+                                        <div className="min-w-0">
+                                            <p className="type-strong"><PrivacyBlur>{diagnosis.description || diagnosis.code}</PrivacyBlur></p>
+                                            <p className={MUTED}>
+                                                <PrivacyBlur>{diagnosis.code}</PrivacyBlur>
+                                                {' · '}
+                                                {formatShortDate(diagnosis.date)}
+                                            </p>
+                                        </div>
+                                        <CopyFieldButton field={{ key: diagnosis.code, label: 'Diagnosi', value: [diagnosis.code, diagnosis.description].filter(Boolean).join(' ') }} onCopy={handleCopyField} />
+                                    </li>
+                                )}
+                            </PatientFieldList>
                         </section>
                     </div>
                 </div>

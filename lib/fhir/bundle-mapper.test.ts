@@ -64,6 +64,24 @@ test('legacy fixture exports selected identity, diagnoses, therapy details and o
     assert.equal(numeric?.note?.[0].text, input.observations[0].notes);
 });
 
+test('FHIR v0 exports a measure stored with a comma as a quantity', () => {
+    const input = readLegacyFixture();
+    const [observation] = input.observations;
+    assert.ok(observation);
+    const exported = (value: string, refLow?: string, refHigh?: string) => buildFhirBundleFromRecords({ ...input, observations: [{ ...observation, value, refLow, refHigh }] }).entry
+        ?.map((entry) => entry.resource).find((resource) => resource?.id === `obs-structured-${observation.id}`);
+    for (const [value, quantity] of [['1,875', 1.875], ['7,2', 7.2], ['7.2', 7.2]] as const) {
+        const resource = exported(value);
+        assert.ok(resource?.resourceType === 'Observation');
+        assert.deepEqual([resource.valueQuantity?.value, resource.valueString], [quantity, undefined], value);
+    }
+    for (const [value, ...bounds] of [['assente'], ['4.853'], ['250.000'], ['250,000', '150000', '400000']] as const) {
+        const text = exported(value, ...bounds);
+        assert.ok(text?.resourceType === 'Observation');
+        assert.deepEqual([text.valueQuantity, text.valueString], [undefined, value]);
+    }
+});
+
 test('FHIR v0 omits diary prose, exemptions and checkups and filters deleted diary entries', () => {
     const input = readLegacyFixture();
     input.entries.push({ ...input.entries[0], id: 'deleted-entry', deletedAt: input.generatedAt });

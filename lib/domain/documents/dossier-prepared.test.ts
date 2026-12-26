@@ -524,6 +524,24 @@ test('a reference range differing from the written one leaves the measurement to
         values: { display: 'Potassio', value: '6,5', unit: 'mmol/L', refLow: '6', refHigh: '8' } })?.check, 'value_missing');
 });
 
+test('a flag written after the range that the prepared numbers do not give is left to the physician', () => {
+    const check = (line: string, value: string, refText: string, quote = line) => verdict(line, { kind: 'observation', quote, values: { display: 'Ferritina', value, unit: 'ng/mL', refLow: '13', refHigh: '150', refText } })?.check;
+    for (const tail of ['13 - 150 H', 'valori di riferimento 13 - 150 h.', '(13 - 150) ↑', '13 - 150 (H)', '13 - 150 [H]', '13 - 150, Alto', '13 - 150 H; Sodio 140 mmol/L']) {
+        assert.deepEqual(['13 - 150', '', '13 - 150 H'].map(refText => check(`Ferritina 4,853 ng/mL ${tail}`, '4,853', refText)), ['value_missing', 'value_missing', 'value_missing'], tail);
+        assert.deepEqual(['13 - 150', ''].map(refText => check(`Ferritina 200 ng/mL ${tail}`, '200', refText)), ['verified', 'verified'], tail);
+    }
+    assert.equal(check('Ferritina 4,853 ng/mL 13 - 150 H', '4,853', '13 - 150', 'Ferritina 4,853 ng/mL 13 - 150'), 'value_missing');
+    assert.equal(check('Ferritina 4,853 ng/mL 13 - 150', '4,853', '13 - 150'), 'verified');
+});
+
+test('a prepared number cannot settle a source number with two readings', () => {
+    const line = 'Ferritina 4.853 ng/mL 13 - 1.200';
+    const check = (value: string, refHigh: string) => verdict(line, { kind: 'observation', quote: line, values: { display: 'Ferritina', value, unit: 'ng/mL', refLow: '13', refHigh } })?.check;
+    assert.equal(check('4.853', '1.200'), 'verified');
+    assert.equal(check('4,853', '1.200'), 'value_missing');
+    assert.equal(check('4.853', '1,2'), 'value_missing');
+});
+
 test('prepared prescriptions require an explicit priority and every complete item name', () => {
     const line = 'Si richiede visita sintetica con esame simulato 2, priorità B.';
     const values = { serviceName: 'visita sintetica', items: 'visita sintetica\nesame simulato 2', priority: 'B', category: 'other' };

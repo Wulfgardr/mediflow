@@ -34,6 +34,7 @@ test('agent obtains its scoped credential only after the doctor compares and app
     await expect(page.getByRole('heading', { name: 'Nuovo mandato', exact: true })).toBeVisible();
     await page.getByLabel('Proporre terapie', { exact: true }).uncheck();
     await page.getByLabel('PIN di conferma', { exact: true }).fill(pin);
+    await page.getByLabel('Autorizzo il passaggio di documenti e trascrizioni al fornitore scelto', { exact: true }).check();
     const creation = page.waitForResponse(response => response.url().endsWith('/api/agent-mandates') && response.request().method() === 'POST');
     await page.getByRole('button', { name: 'Crea mandato', exact: true }).click();
     const created = await creation; expect(created.status()).toBe(201);

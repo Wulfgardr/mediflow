@@ -2,19 +2,23 @@ import type Database from 'better-sqlite3';
 import { createHash, randomUUID } from 'node:crypto';
 import { pendingAgentVisitCount } from './agent-cassette-queue';
 import { readSqliteArchiveGeneration } from './archive-generation';
-import { addableOperations, approvedOperations, compatibleMandate, validAgentOperations, MANDATE_MAX_DURATION_MS, type AgentMandate, type AgentOperation } from './agent-mandate-contract';
+import { addableOperations, approvedOperations, clinicalContentAllowed, compatibleMandate, validAgentOperations, MANDATE_MAX_DURATION_MS, type AgentMandate, type AgentOperation } from './agent-mandate-contract';
 import { AgentMandateDenied, createAgentMandateStore } from './agent-mandate-store';
-import type { AgentPairingRequest, AgentPrincipal } from './agent-pairing-store';
+import type { AgentPrincipal } from './agent-pairing-store';
 
 export type AgentRegistration = {
     id: string;
     name: string;
+    templateRef: string;
     lastRenewalAt: number | null;
+    expiresAt: number | null;
     revokedAt: number | null;
+    consented: boolean;
     addable: AgentOperation[];
 };
 
 export class PendingAgentVisitsChanged extends Error {}
+export class ApprovedAgentsChanged extends Error {}
 
 export const AGENT_REGISTRATION_TOKEN = /^mfr_[A-Za-z0-9_-]{43}$/u;
 const digest = (domain: string, ...parts: string[]) => createHash('sha256').update(JSON.stringify([domain, ...parts]));
@@ -29,8 +33,8 @@ const grants = `FROM agent_unlock_grants AS grant
     JOIN agent_pairing_requests AS pairing ON pairing.id=registration.id`;
 const grantProjection = `grant.agent_ref AS agentRef, grant.mandate_ref AS mandateRef, pairing.name, pairing.operations`;
 type Grant = { agentRef: string; mandateRef: string; name: string; operations: string };
-const registered = `registration.id, registration.template_ref AS templateRef, registration.current_mandate_ref AS currentRef, registration.revoked_at AS revokedAt, pairing.operations`;
-type Registered = { id: string; templateRef: string; currentRef: string | null; revokedAt: number | null; operations: string };
+const registered = `registration.id, registration.template_ref AS templateRef, registration.current_mandate_ref AS currentRef, registration.revoked_at AS revokedAt, pairing.operations, template.provider, template.allows_clinical_egress AS allowsClinicalEgress`;
+type Registered = { id: string; templateRef: string; currentRef: string | null; revokedAt: number | null; operations: string; provider: AgentMandate['provider']; allowsClinicalEgress: number };
 
 export function createAgentRegistrationStore(database: Database.Database, now = Date.now) {
     const mandates = createAgentMandateStore(database, now);
@@ -74,6 +78,9 @@ export function createAgentRegistrationStore(database: Database.Database, now = 
         return { template, requested, operations: currentRef === null ? requested : operationsUnder(id, requested, mandates.read(currentRef)!) };
     }
 
+    const consented = ({ provider, allowsClinicalEgress }: Registered) => clinicalContentAllowed(provider, allowsClinicalEgress);
+    const manageable = (row: Registered | undefined) => row?.revokedAt === null && consented(row) && approved(row);
+
     function issue(id: string, { template, requested }: { template: AgentMandate; requested: AgentOperation[] }, operations: AgentOperation[], unlockRef: string): void {
         const { provider, allowsClinicalEgress, publicKey, wrappedPrivateKey, actorRef, archiveGeneration } = template;
         const mandate = mandates.create({ id: randomUUID(), durationMs: MANDATE_MAX_DURATION_MS, operations,
@@ -95,10 +102,10 @@ export function createAgentRegistrationStore(database: Database.Database, now = 
 
     return {
         operationsUnder,
-        register(request: AgentPairingRequest, template: AgentMandate): void {
+        register(agentRef: string, template: AgentMandate): void {
             if (!database.inTransaction || !actorUnlocked(template.actorRef)) throw new AgentMandateDenied();
-            written(database.prepare('INSERT INTO agent_registrations(id,template_ref) VALUES (?,?)').run(request.id, template.id));
-            audit('agent.client.registered', template, request.id, now());
+            written(database.prepare('INSERT INTO agent_registrations(id,template_ref) VALUES (?,?)').run(agentRef, template.id));
+            audit('agent.client.registered', template, agentRef, now());
         },
         registrationCredential(id: string, claim: string): { token: string } | null {
             if (!database.inTransaction) throw new AgentMandateDenied();
@@ -117,13 +124,14 @@ export function createAgentRegistrationStore(database: Database.Database, now = 
                 .get(actorRef, archiveGeneration));
         },
         list(actorRef: string): AgentRegistration[] {
-            const rows = database.prepare<[string, string], Registered & Omit<AgentRegistration, 'addable'>>(`SELECT ${registered}, pairing.name,
-                current.created_at AS lastRenewalAt ${registrations} LEFT JOIN agent_mandates AS current ON current.id=registration.current_mandate_ref
+            const rows = database.prepare<[string, string], Registered & Omit<AgentRegistration, 'addable' | 'consented'>>(`SELECT ${registered}, pairing.name,
+                current.created_at AS lastRenewalAt,
+                iif(current.revoked_at IS NULL, current.expires_at, NULL) AS expiresAt ${registrations} LEFT JOIN agent_mandates AS current ON current.id=registration.current_mandate_ref
                 WHERE template.actor_ref=? AND template.archive_generation=? ORDER BY pairing.name, registration.id`)
                 .all(actorRef, generation());
             return rows.map(row => {
-                const agent = row.revokedAt === null && approved(row);
-                return { id: row.id, name: row.name, lastRenewalAt: row.lastRenewalAt, revokedAt: row.revokedAt, addable: agent ? addableOperations(agent.operations) : [] };
+                const agent = manageable(row);
+                return { id: row.id, name: row.name, templateRef: row.templateRef, lastRenewalAt: row.lastRenewalAt, expiresAt: row.expiresAt, revokedAt: row.revokedAt, consented: consented(row), addable: agent ? addableOperations(agent.operations) : [] };
             });
         },
         revoke(id: string, actorRef: string, expectedGeneration: string, expectedPendingVisits?: number): void {
@@ -140,6 +148,14 @@ export function createAgentRegistrationStore(database: Database.Database, now = 
                 audit('agent.client.revoked', mandates.read(row.currentRef ?? row.templateRef)!, id, time);
             }).immediate();
         },
+        revokeMandate(mandateRef: string, actorRef: string, expectedGeneration: string, confirmed: readonly string[]): void {
+            database.transaction(() => {
+                mandates.revoke(mandateRef, actorRef, expectedGeneration);
+                const stopped = database.prepare<[string], string>('SELECT id FROM agent_registrations WHERE template_ref=? AND revoked_at IS NULL').pluck().all(mandateRef);
+                if (!stopped.every(id => confirmed.includes(id))) throw new ApprovedAgentsChanged();
+                for (const id of stopped) this.revoke(id, actorRef, expectedGeneration);
+            }).immediate();
+        },
         renew(actorRef: string, expectedGeneration: string, unlockRef: string): void {
             database.transaction(() => {
                 if (generation() !== expectedGeneration || !actorUnlocked(actorRef)) throw new AgentMandateDenied();
@@ -153,14 +169,13 @@ export function createAgentRegistrationStore(database: Database.Database, now = 
                 }
             }).immediate();
         },
-        extend(id: string, actorRef: string, expectedGeneration: string, unlockRef: string, added: AgentOperation[]): void {
+        extend(id: string, actorRef: string, expectedGeneration: string, unlockRef: string, added: AgentOperation[] = []): void {
             database.transaction(() => {
-                const row = owned(id, actorRef, expectedGeneration);
-                const agent = row?.revokedAt === null && approved(row);
+                const agent = manageable(owned(id, actorRef, expectedGeneration));
                 if (!agent || generation() !== expectedGeneration || !actorUnlocked(actorRef)) throw new AgentMandateDenied();
                 const offered = addableOperations(agent.requested), operations = approvedOperations(agent.operations, added);
                 if (!added.every(operation => offered.includes(operation))) throw new AgentMandateDenied();
-                if (operations.length > agent.operations.length) issue(id, agent, operations, unlockRef);
+                if (!added.length || operations.length > agent.operations.length) issue(id, agent, operations, unlockRef);
             }).immediate();
         },
         retrieve(token: string) {

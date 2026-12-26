@@ -27,7 +27,7 @@ import {
   normalizeClinicalSearch,
   patientSearchText,
 } from '../cockpit-shared';
-import type { AreaId, InboxScope, Kree8PatientStatus } from '../cockpit-shared';
+import type { AreaId, Kree8PatientStatus } from '../cockpit-shared';
 import type { InboxList, Kree8Patient } from '@/lib/patient-workspace';
 import type { WorklistTodos } from '@/lib/worklist-todo';
 import { formatWorkspaceDate } from '@/lib/patient-workspace';
@@ -91,11 +91,10 @@ function IncaricoArea({
   const createRef = useRef<HTMLAnchorElement>(null);
   const withoutIdRef = useRef<HTMLAnchorElement>(null);
   const directoryReturn = useDirectoryReturn();
-  const [scope] = useState<InboxScope>(directoryReturn?.current?.scope ?? 'ambulatorio');
   const [list, setList] = useState<InboxList>(directoryReturn?.current?.list ?? 'attivi');
   const [query, setQuery] = useState(directoryReturn?.current?.query ?? '');
   const rememberRow = (patientId: string) => {
-    if (directoryReturn) directoryReturn.current = { patientId, query, scope, list, restore: true };
+    if (directoryReturn) directoryReturn.current = { patientId, query, list, restore: true };
   };
   const openRecord = (patient: Kree8Patient) => { rememberRow(patient.id); beginPatientOpening(patient.id); router.push(patient.modulesHref); };
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -111,10 +110,10 @@ function IncaricoArea({
     searchInputRef.current?.select();
   }, [searchFocusSignal]);
 
-  const searchIndex = useMemo(() => patients.filter(p => scope === 'tutti' || p.scope === scope).map(p => ({
+  const searchIndex = useMemo(() => patients.map(p => ({
     p, text: patientSearchText(p), name: normalizeClinicalSearch(p.name),
     codes: [p.code, p.raw.taxCode ?? ''].map(normalizeClinicalSearch),
-  })), [patients, scope]);
+  })), [patients]);
   const names = useMemo(() => {
     const counts = new Map<string, number>();
     for (const { p } of searchIndex) counts.set(p.name, (counts.get(p.name) ?? 0) + 1);
@@ -317,7 +316,7 @@ function IncaricoArea({
           <div className={classNames(surface.island, patientStyles.listIsland)}>
             <div className={patientStyles.columnHeadings} aria-hidden="true"><span data-worklist-column>Paziente</span><span data-worklist-column>Età</span><span data-worklist-column>Problema principale</span><span data-worklist-column>Aggiornato</span><span data-worklist-column>Da fare</span></div>
             {patientStatus === 'ready' && todos.status !== 'ready' ? (
-              <div className={patientStyles.todoReadState} role={todos.status === 'loading' ? 'status' : 'alert'}>
+              <div className={todos.status === 'loading' ? 'sr-only' : patientStyles.todoReadState} role={todos.status === 'loading' ? 'status' : 'alert'}>
                 <span>{todos.status === 'loading' ? 'Lettura dei controlli in corso…' : todos.status === 'error' ? '◆ Impossibile leggere i controlli.' : '▲ La lettura dei controlli non è disponibile.'}</span>
                 {todos.status === 'error' && onRetryTodos ? <button type="button" className={patientStyles.directoryAction} onClick={onRetryTodos}>Riprova controlli</button> : null}
               </div>

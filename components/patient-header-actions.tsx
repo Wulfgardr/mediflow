@@ -1,6 +1,6 @@
 'use client';
 
-import {useEffect,useRef,useState,type ReactNode,type CSSProperties} from 'react';
+import {useEffect,useRef,useState,type ComponentProps,type ReactNode,type CSSProperties} from 'react';
 import {PatientSheetActionsMenu} from './patient-sheet-actions-menu';
 import dynamic from 'next/dynamic';
 import {Button} from './ui/button';
@@ -12,18 +12,12 @@ const IntelligentHostCheckupAction=dynamic(()=>import('./intelligent-host-checku
 
 type PersistentPanel='assistant'|'checkup';
 
-type Props = {
+type Props = Omit<ComponentProps<typeof PatientSheetActionsMenu>, 'triggerRef' | 'onOpen' | 'leadingActions'> & {
     patientId: string;
     ambulatoryId: string | null;
     patientLabel: string;
     checkups: readonly {id:string;title:string;status?:string;version?:number}[];
-    editHref: string;
-    canShareFhirFile: boolean;
-    onExportFhir: () => void;
-    onShareFhir: () => void;
-    onReportPdf: () => void;
     desktopChat?: ReactNode;
-    onSendToCodex?: () => void;
 };
 
 export function PatientHeaderActions({patientId,ambulatoryId,patientLabel,checkups,desktopChat,...actions}:Props) {
@@ -83,7 +77,7 @@ export function PatientHeaderActions({patientId,ambulatoryId,patientLabel,checku
         </div>}
         <div style={position} role="dialog" aria-label="Gestisci checkup" tabIndex={-1} hidden={panel!=='checkup'} className={`mf-popover ${styles.panel} print:hidden`}>
             <h2 className={styles.panelTitle}>Gestisci checkup</h2>
-            {mountedPanels.includes('checkup') ? <IntelligentHostCheckupAction patientId={patientId} ambulatoryId={ambulatoryId} checkups={checkups} embedded/> : null}
+            {mountedPanels.includes('checkup') ? <IntelligentHostCheckupAction patientId={patientId} ambulatoryId={ambulatoryId} checkups={checkups}/> : null}
             <Button {...tooltipProps('Chiude il pannello', 'Esc')} variant="text" onClick={close}>Chiudi</Button>
         </div>
     </div>;

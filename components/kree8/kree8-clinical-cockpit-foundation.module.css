@@ -5,6 +5,16 @@
   flex-direction: column;
   gap: 28px;
 }
+
+.refreshNote {
+  position: absolute;
+  justify-self: end;
+  margin: 0;
+  padding: 9px 6px 0;
+  color: var(--lume-ink-muted);
+  font: var(--type-record-data);
+}
+
 /* ───────────── area headers ───────────── */
 
 .areaHeader {

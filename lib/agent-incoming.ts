@@ -2,7 +2,7 @@
 
 import { clientArchiveGeneration } from './security/client-auth-api';
 import { db, type Patient } from './db';
-import { captureApiReadSession, isApiTableAuthUnavailableStatus, notifyApiAuthUnavailable } from './api-table-response';
+import { captureApiReadSession, isApiTableAuthUnavailableStatus, notifyApiAuthUnavailable, ReadUnansweredError, withinReadLimit } from './api-table-response';
 import { PATIENT_NAMESAKE_REVIEW, patientDisplayName } from './patient-identity';
 import { readWorkspacePatientDirectory } from './workspace-patient-directory';
 import { notifyDbChange } from './live-query';
@@ -16,6 +16,7 @@ import { publishAgentIncomingCount } from './agent-incoming-count';
 
 type BatchResult = { applied: number; remaining: number; reasons: Array<{ message: string; count: number }> };
 type BatchApplication = { processed: number; total: number; result?: never } | { result: BatchResult };
+type PhysicianProfile = { doctorTaxCode?: string };
 type VisitDraft = { revision: number; decisions: DraftAgentVisitDecisions };
 type ApplicationError = { message: string; itemId?: string; fromBatch?: boolean; registered?: boolean };
 
@@ -58,26 +59,24 @@ const inbox = '/api/agent-mandates/incoming';
 
 const validatedVisits = new Map<string, { tag: string | null; row: IncomingAgentCassette }>();
 
-async function readIncoming<T>(response: Response): Promise<T> {
-    if (!response.ok) throw new Error('Cassetta non disponibile. Riprova.');
-    return response.json();
-}
-async function readInSession(url: string, signal: AbortSignal, headers: HeadersInit = {}): Promise<Response> {
+const unavailable = 'Cassetta non disponibile. Riprova.';
+const failure = (error: unknown, fallback: string) => error instanceof Error && !(error instanceof ReadUnansweredError) ? error.message : fallback;
+const readInSession = <T>(url: string, signal: AbortSignal, headers: HeadersInit = {}) => withinReadLimit(signal, async (bounded): Promise<{ response: Response; body: T | undefined }> => {
     const { sessionSignal, assertCurrent } = captureApiReadSession(() => db.getSessionReadSignal(), signal);
     assertCurrent();
-    const response = await fetch(url, { cache: 'no-store', signal, headers });
+    const response = await fetch(url, { cache: 'no-store', signal: bounded, headers });
     assertCurrent();
     if (isApiTableAuthUnavailableStatus(response.status)) notifyApiAuthUnavailable(response.status, sessionSignal);
-    return response;
-}
-const fetchIncoming = async <T>(query: string, signal: AbortSignal): Promise<T> =>
-    readIncoming(await readInSession(inbox + query, signal).catch(() => Response.error()));
+    return { response, body: response.ok ? await response.json() : undefined };
+});
+const fetchIncoming = async <T>(query: string, signal: AbortSignal): Promise<T> => (await readInSession<T>(inbox + query, signal)
+    .catch(error => { throw error instanceof ReadUnansweredError ? error : new Error(unavailable); })).body ?? Promise.reject(new Error(unavailable));
 
 async function postIncoming(path: string, input: object, signal: AbortSignal, patientId?: string): Promise<Response> {
     const response = await fetch(inbox + path, { method: 'POST', headers: { 'Content-Type': 'application/json',
         ...(patientId !== undefined && { [READ_PROOF_HEADER]: readProofsFor(encodeURIComponent(patientId)) }) },
         body: JSON.stringify(input), signal }).then(async received => { await received.clone().arrayBuffer(); return received; }).catch(() => Response.error());
-    if (isApiTableAuthUnavailableStatus(response.status)) await fetchIncoming('', signal);
+    if (isApiTableAuthUnavailableStatus(response.status)) await fetchIncoming('', signal).catch(() => undefined);
     return response;
 }
 
@@ -116,11 +115,9 @@ async function reopenForApplication(review: AgentVisitReview, signal: AbortSigna
     const { id, revision } = review.visit.cassette;
     const row = await fetchIncoming<IncomingAgentCassette>('?visit=' + encodeURIComponent(id), signal);
     if (row.appliedItemIds.some(itemId => !review.appliedItemIds.includes(itemId))) throw new Error(registered + ', tutta o in parte. Rileggi la cassetta.');
-    if (!currentCassette(row, id, revision) || row.reviewBlock || !sameItemDecisions(review, row)) throw new Error(notApplied);
-    if (review.choice !== recipients.get(revisionKey(row))) throw new Error(notApplied);
-    if (row.appliedItemIds.length && (row.recipientIds?.length !== 1 || row.recipientIds[0] !== review.patient?.id)) throw new Error(notApplied);
+    if (!currentCassette(row, id, revision) || row.reviewBlock || !sameItemDecisions(review, row) || review.choice !== recipients.get(revisionKey(row))
+        || row.appliedItemIds.length && (row.recipientIds?.length !== 1 || row.recipientIds[0] !== review.patient?.id)) throw new Error(notApplied);
     const items = await reopenReviewedAgentItems(review, row);
-    signal.throwIfAborted();
     if (!items) throw new Error(notApplied);
     return { ...review, correctedItemIds: row.correctedItemIds ?? [], visit: { ...review.visit, items } };
 }
@@ -128,7 +125,6 @@ async function apply(review: AgentVisitReview, signal: AbortSignal, identity?: A
     choices?: AgentPhysicianChoices, allowGroups = false) {
     const input = await prepareAgentApplication(review, signal, identity, drafts, choices, allowGroups);
     if (!input) throw new Error(notApplied);
-    signal.throwIfAborted();
     const send = () => postIncoming('', input, signal, input.patientId), first = await send();
     signal.throwIfAborted();
     const lost = first.type === 'error', response = lost ? await send() : first;
@@ -151,8 +147,8 @@ async function apply(review: AgentVisitReview, signal: AbortSignal, identity?: A
 }
 export async function attemptNativeConfirmation(signal: AbortSignal, readPdf?: Parameters<typeof inspectAgentVisit>[4]) {
     const endpoint = '/api/agent-mandates/confirmation';
-    const offer = await fetch(endpoint, { cache: 'no-store', signal });
-    const ticket: VisitConfirmationTicket | null = offer.ok ? await offer.json() : null;
+    const ticket: VisitConfirmationTicket | null = await withinReadLimit(signal, bounded =>
+        fetch(endpoint, { cache: 'no-store', signal: bounded }).then(offer => offer.ok ? offer.json() : null));
     if (!ticket) return;
     const { reference, visitId, revision } = ticket, existing = queued(visitId);
     if (!existing?.patient?.version || existing.visit.cassette.revision !== revision) return;
@@ -165,10 +161,9 @@ export async function attemptNativeConfirmation(signal: AbortSignal, readPdf?: P
     try {
         const { agreementPublicKey } = await prepare.json();
         const [row, patients, profile] = await Promise.all([fetchIncoming<IncomingAgentCassette>('?visit=' + visitId, signal),
-            db.patients.toArray({ signal, rejectAuthUnavailable: true }), readInSession('/api/auth/profile', signal)]);
-        if (!profile.ok || !currentCassette(row, visitId, revision) || row.appliedItemIds.length || row.discardedItemIds?.length) return;
-        const { doctorTaxCode } = await profile.json();
-        const review = await inspectAgentVisit(row, patients, doctorTaxCode ?? null, signal, readPdf);
+            withinReadLimit(signal, bounded => db.patients.toArray({ signal: bounded, rejectAuthUnavailable: true })), readInSession<PhysicianProfile>('/api/auth/profile', signal)]);
+        if (!profile.body || !currentCassette(row, visitId, revision) || !sameItemDecisions(existing, row)) return;
+        const review = await inspectAgentVisit(row, patients, profile.body.doctorTaxCode ?? null, signal, readPdf);
         const plan = await prepareAgentApplication(review, signal);
         if (!plan || plan.patientId !== existing.patient.id || plan.expectedVersion !== existing.patient.version) return;
         const presentation = await sealVisitConfirmationPresentation(reference, agreementPublicKey, await agentVisitPresentation(review, plan));
@@ -183,8 +178,9 @@ export async function attemptNativeConfirmation(signal: AbortSignal, readPdf?: P
 const missingVisits = (listed: AgentCassetteIndexEntry[]) => [...new Set([...Object.keys(snapshot.drafts), ...snapshot.applicationErrors.keys()])]
     .filter(id => !listed.some(cassette => cassette.id === id));
 async function readRegisteredVisits(ids: string[], patients: ListedPatient[], signal: AbortSignal): Promise<Array<[string, ApplicationError]>> {
-    const rows = await Promise.allSettled(ids.map(id => fetchIncoming<IncomingAgentCassette>('?visit=' + encodeURIComponent(id), signal)));
-    return rows.filter(row => row.status === 'fulfilled').map(row => row.value).filter(row => row.appliedItemIds.length)
+    const rows = await Promise.all(ids.map(id => fetchIncoming<IncomingAgentCassette>('?visit=' + encodeURIComponent(id), signal)
+        .catch(error => { if (error instanceof ReadUnansweredError) throw error; })));
+    return rows.filter(row => row !== undefined).filter(row => row.appliedItemIds.length)
         .map(({ id, recipientIds }) => [id, { message: registered + patients.filter(patient => recipientIds?.includes(patient.id))
             .map(patient => ' nella scheda di ' + patientDisplayName(patient)).join('') + '.', registered: true }]);
 }
@@ -199,18 +195,15 @@ function publishIncomingVisits(visits: AgentVisitReview[], unreadableVisits: Age
 
 async function readAgentIncoming(signal: AbortSignal, readPdf?: Parameters<typeof inspectAgentVisit>[4]): Promise<void> {
     if (signal.aborted) return;
-    publish({ ...snapshot, refreshing: true, error: null });
+    publish({ ...snapshot, refreshing: true });
     try {
-        signal.throwIfAborted();
         let page = await fetchIncoming<AgentCassetteIndexPage>('', signal);
-        signal.throwIfAborted();
         if (!page.visits.length && !missingVisits([]).length) return publishIncomingVisits([], [], []);
-        const [patients, profileResponse, contextResponse] = await Promise.all([readWorkspacePatientDirectory(signal),
-            readInSession('/api/auth/profile', signal), readInSession('/api/context', signal)]);
-        if (!profileResponse.ok) throw new Error('Profilo medico non disponibile.');
-        const profile: { doctorTaxCode?: string } = await profileResponse.json();
-        const ambulatoryId: string | undefined = contextResponse.ok ? (await contextResponse.json()).ambulatoryId
-            ?? (await db.ambulatories.toArray({ signal, rejectAuthUnavailable: true })).find(value => value.isDefault)?.id : undefined;
+        const [patients, { body: profile }, { body: context }] = await Promise.all([withinReadLimit(signal, readWorkspacePatientDirectory),
+            readInSession<PhysicianProfile>('/api/auth/profile', signal), readInSession<{ ambulatoryId?: string }>('/api/context', signal)]);
+        if (!profile) throw new Error('Profilo medico non disponibile.');
+        const ambulatoryId = context ? context.ambulatoryId
+            ?? (await withinReadLimit(signal, bounded => db.ambulatories.toArray({ signal: bounded, rejectAuthUnavailable: true }))).find(value => value.isDefault)?.id : undefined;
         const visits: AgentVisitReview[] = [], unreadableVisits: AgentCassetteIndexEntry[] = [];
         const chart = (review: AgentVisitReview) => JSON.stringify([patients.filter(patient => review.appliedItemIds.length
             ? patient.id === review.patient?.id : patient.taxCode.trim().toUpperCase() === review.visit.anchor.fiscalCode)
@@ -218,19 +211,19 @@ async function readAgentIncoming(signal: AbortSignal, readPdf?: Parameters<typeo
             profile.doctorTaxCode, ambulatoryId, clientArchiveGeneration()]);
         for (;;) {
             for (const summary of page.visits) {
-                signal.throwIfAborted();
                 let review: AgentVisitReview, cassette: string;
                 try {
                     const validated = validatedVisits.get(summary.id);
-                    const response = await readInSession(inbox + '?visit=' + summary.id, signal, { 'If-None-Match': validated?.tag ?? '' });
-                    const row: IncomingAgentCassette = response.status === 304 ? validated!.row : await readIncoming(response);
+                    const { response, body } = await readInSession<IncomingAgentCassette>(inbox + '?visit=' + summary.id, signal, { 'If-None-Match': validated?.tag ?? '' });
+                    const row = response.status === 304 ? validated?.row : body;
+                    if (!row) throw new Error(unavailable);
                     validatedVisits.set(summary.id, { tag: response.headers.get('ETag'), row });
                     cassette = JSON.stringify({ ...row, anchorCiphertext: undefined, itemsCiphertext: undefined });
                     const known = queued(row.id);
                     if (known && inspected.get(known) === cassette + chart(known)) { visits.push(known); continue; }
                     review = await inspectAgentVisit(row, patients, profile.doctorTaxCode ?? null, signal, readPdf, ambulatoryId, recipients.get(revisionKey(row)));
                 } catch (error) {
-                    if (signal.aborted) throw error;
+                    if (signal.aborted || error instanceof ReadUnansweredError) throw error;
                     unreadableVisits.push(summary);
                     continue;
                 }
@@ -251,7 +244,7 @@ async function readAgentIncoming(signal: AbortSignal, readPdf?: Parameters<typeo
         signal.throwIfAborted();
         publishIncomingVisits(visits, unreadableVisits, patients, registeredVisits);
     } catch (error) {
-        if (!signal.aborted) publish({ ...snapshot, refreshing: false, error: error instanceof Error ? error.message : 'Cassetta non disponibile. Riprova.' });
+        if (!signal.aborted) publish({ ...snapshot, refreshing: false, error: failure(error, 'La coda non è aggiornata: MediFlow non ha risposto. Premi «Aggiorna».') });
     }
 }
 
@@ -280,16 +273,16 @@ export const agentIncomingPollDelay = (pathname: string) => pathname.startsWith(
 
 export function startAgentIncoming(): () => void {
     const controller = new AbortController(), signal = AbortSignal.any([controller.signal, db.getSessionReadSignal()]);
-    let timer: ReturnType<typeof setTimeout> | undefined, running = false;
+    let timer: ReturnType<typeof setTimeout> | undefined, confirming: Promise<void> | null = null;
     const run = async () => {
         clearTimeout(timer);
-        if (running || document.visibilityState !== 'visible') return;
-        running = true;
-        try {
-            await refreshAgentIncoming(signal);
-            await attemptNativeConfirmation(signal).catch(() => undefined);
-        } finally { running = false; }
-        if (!signal.aborted) timer = setTimeout(() => { void run(); }, agentIncomingPollDelay(location.pathname));
+        if (document.visibilityState !== 'visible') return;
+        await refreshAgentIncoming(signal);
+        confirming ??= attemptNativeConfirmation(signal)
+            .catch(() => undefined)
+            .finally(() => { confirming = null; });
+        clearTimeout(timer);
+        if (!signal.aborted) timer = setTimeout(resume, agentIncomingPollDelay(location.pathname));
     };
     const resume = () => { void run(); };
     document.addEventListener('visibilitychange', resume);
@@ -326,7 +319,6 @@ async function applyReviews(ids: string[], { confirmation, batch = false, choice
             batch: batch ? { processed: 0, total: ids.length } : snapshot.batch });
         const versions = new Map<string, { reviewed: number; committed: number }>();
         for (const [index, id] of ids.entries()) {
-            if (signal.aborted) return;
             const before = reviewed.get(id);
             const review = queued(id);
             try {
@@ -350,9 +342,10 @@ async function applyReviews(ids: string[], { confirmation, batch = false, choice
                 publish({ ...snapshot, visits: receipt.partial ? snapshot.visits : snapshot.visits.filter(value => value !== review), drafts: withoutDraft(id) });
             } catch (error) {
                 if (signal.aborted) return;
-                const message = error instanceof Error ? error.message : notApplied;
-                if (batch) failures.set(id, message);
+                const message = failure(error, notApplied);
+                failures.set(id, message);
                 publishApplicationError(id, batch ? { message, fromBatch: true } : { message });
+                if (error instanceof ReadUnansweredError) break;
             } finally {
                 if (batch && !signal.aborted) publish({ ...snapshot, batch: { processed: index + 1, total: ids.length } });
             }
@@ -427,8 +420,7 @@ export async function decideAgentVisitItem(reviewed: AgentVisitReview, itemId: s
             if (!response.ok) throw refused(response, notDecided);
             const receipt: AgentItemDecisionReceipt = await response.json();
             signal.throwIfAborted();
-            if (!matches(receipt, { status: 'decided', visitId, itemId, decision })
-                || typeof receipt.eventId !== 'string' || !receipt.eventId) throw new Error('Ricevuta non verificabile. Rileggi la visita.');
+            if (!matches(receipt, { status: 'decided', visitId, itemId, decision }) || !receipt.eventId) throw new Error('Ricevuta non verificabile. Rileggi la visita.');
             if (decision !== 'discard') notifyDbChange();
             const patient = reopened.patient && receipt.patientVersion ? { ...reopened.patient, version: receipt.patientVersion } : reopened.patient;
             const marked = (ids: string[], add: boolean) => add ? [...new Set([...ids, itemId])] : ids;
@@ -438,7 +430,7 @@ export async function decideAgentVisitItem(reviewed: AgentVisitReview, itemId: s
                 .filter(value => value !== updated || value.visit.items.some(item => !agentItemDecided(value, item.id))) });
             committed = receipt;
         } catch (error) {
-            if (!signal.aborted) publishApplicationError(visitId, { itemId, message: error instanceof Error ? error.message : notDecided });
+            if (!signal.aborted) publishApplicationError(visitId, { itemId, message: failure(error, notDecided) });
         }
         if (committed && !signal.aborted) onCommitted?.(committed);
     });

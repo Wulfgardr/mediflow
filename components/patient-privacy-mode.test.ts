@@ -208,7 +208,7 @@ const samplePatient: Patient = {
     updatedAt: recent,
 };
 
-async function renderSynoptic(overview: boolean) {
+async function renderSynoptic(overview: boolean, observations = sampleObservations) {
     const [{ PrivacyProvider }, { PatientSynopticSheet }] = await Promise.all([
         import('@/components/privacy-provider'),
         import('@/components/patient-synoptic-sheet'),
@@ -219,7 +219,7 @@ async function renderSynoptic(overview: boolean) {
         readAt,
         entries: [sampleVisit],
         therapies: sampleTherapies,
-        observations: sampleObservations,
+        observations,
         checkups: sampleCheckups,
         attachments: [],
         servicePrescriptions: [],
@@ -229,7 +229,7 @@ async function renderSynoptic(overview: boolean) {
     return renderToStaticMarkup(createElement(PrivacyProvider, null, createElement(PatientSynopticSheet, {
         problems: { data: sampleProblems, loading: false, error: null },
         therapies: { data: sampleTherapies, loading: false, error: null },
-        measures: { data: sampleObservations, loading: false, error: null },
+        measures: { data: observations, loading: false, error: null },
         checkups: { data: sampleCheckups, loading: false, error: null },
         diary: overview ? createElement('div', null, 'diario') : undefined,
         summary,
@@ -333,6 +333,19 @@ test('Riepilogo: in modalità riservata copre parametri recenti, codici problemi
             assert.equal(clearAttrs.includes(token), false, `in modalità riservata (overview=${overview}) trapela negli attributi: ${token}`);
         }
         assert.doesNotMatch(clearHtml, /<polyline\b/u, `in modalità riservata (overview=${overview}) lo sparkline SVG resta scoperto`);
+    }
+});
+
+test('Riepilogo: un numero da verificare è coperto come gli altri valori', async context => {
+    context.after(() => { privacyState.isPrivacyMode = false; });
+    const uncertain = [sampleObservations[0]!, { ...sampleObservations[1]!, value: '4.853', refLow: '13', refHigh: '150' }];
+    for (const overview of [true, false]) {
+        privacyState.isPrivacyMode = false;
+        assert.match(visibleText(await renderSynoptic(overview, uncertain)), /4\.853 mmHg · Numero da verificare/u);
+        privacyState.isPrivacyMode = true;
+        const html = await renderSynoptic(overview, uncertain);
+        assert.deepEqual(unmaskedTableCells(html), []);
+        assert.doesNotMatch(stripMaskedSubtrees(html), /4\.853/u);
     }
 });
 
@@ -695,6 +708,8 @@ test('intestazione scheda: copre ADI attiva e sostanza allergia, lascia visibile
     assert.equal(onText.includes('ADI attiva'), false, 'ADI attiva deve essere coperta in modalità riservata');
     assert.equal(onText.includes('Penicillina sintetica'), false);
     assert.equal(onText.includes('Allergia:'), true, 'la pillola Allergia: resta visibile');
+    const unread = renderToStaticMarkup(createElement(PrivacyProvider, null, createElement(PatientHeaderIdentity, { name: 'Caso Uno', details: { exemptions: null } })));
+    assert.match(unread, /Esenzioni non leggibili/u);
 });
 
 test('proposta di controllo, conservazione, nuova scheda duplicata e modifica dati archiviati coprono i dati in modalità riservata', async context => {
@@ -702,9 +717,9 @@ test('proposta di controllo, conservazione, nuova scheda duplicata e modifica da
 
     const checkupHarness = mountContract('components/intelligent-host-checkup-action.tsx', 'IntelligentHostCheckupAction', {
         states: {
-            0: { reset() {} }, 1: true, 5: 'hcsr_' + 'a'.repeat(64),
-            7: { proposalRef: 'hcsp_' + 'b'.repeat(64), targetStatus: 'completed', expectedRevision: 1, expiresAt: 1790000000000, resourceTitle: 'Controllo proposta sintetico', resourceRevision: 1 },
-            8: { checkupId: 'c1', title: 'Controllo collegato sintetico', revision: 1 },
+            0: { reset() {} }, 4: 'hcsr_' + 'a'.repeat(64),
+            6: { proposalRef: 'hcsp_' + 'b'.repeat(64), targetStatus: 'completed', expectedRevision: 1, expiresAt: 1790000000000, resourceTitle: 'Controllo proposta sintetico', resourceRevision: 1 },
+            7: { checkupId: 'c1', title: 'Controllo collegato sintetico', revision: 1 },
         },
         props: { patientId, ambulatoryId: 'amb-1', checkups: [{ id: 'c1', title: 'Controllo collegato sintetico', status: 'pending', version: 1 }] },
         imports: {
@@ -771,7 +786,7 @@ test('proposta di controllo, conservazione, nuova scheda duplicata e modifica da
     const newExports: { default?: () => unknown } = {};
     const newMod = { exports: newExports };
     const newImports: Record<string, unknown> = {
-        'react': { createElement: (type: TestNode['type'], props: Record<string, unknown> | null, ...children: unknown[]) => element(type, { ...(props ?? {}), children }), Suspense: ({ children }: { children?: unknown }) => children, useCallback: (fn: unknown) => fn, useReducer: (_r: unknown, init: unknown) => [init, () => {}], useRef: (v: unknown) => ({ current: v }), useSyncExternalStore: (_s: unknown, g: () => unknown) => g() },
+        'react': { createElement: (type: TestNode['type'], props: Record<string, unknown> | null, ...children: unknown[]) => element(type, { ...(props ?? {}), children }), Suspense: ({ children }: { children?: unknown }) => children, useCallback: (fn: unknown) => fn, useReducer: (_r: unknown, init: unknown) => [init, () => {}], useRef: (v: unknown) => ({ current: v }), useState: (v: unknown) => [typeof v === 'function' ? v() : v, () => {}], useSyncExternalStore: (_s: unknown, g: () => unknown) => g() },
         'react/jsx-runtime': { jsx: element, jsxs: element, Fragment: Symbol.for('f') },
         'next/link': { __esModule: true, default: (p: Record<string, unknown>) => element('a', p) },
         'next/navigation': { useRouter: () => ({ push() {} }), useSearchParams: () => new URLSearchParams() },

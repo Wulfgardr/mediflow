@@ -38,6 +38,7 @@ export function useEntryDraftMarker(patient: string) {
     return useSyncExternalStore(subscribeToDrafts, read, absent);
 }
 
+const DRAFT_NOT_SAVED = 'Bozza non conservata. Non ricaricare la pagina finché la voce non è registrata: potresti perderla o registrarla due volte.';
 const absentText = () => null;
 const words = new Intl.Segmenter('it', { granularity: 'word' });
 
@@ -87,15 +88,15 @@ export function useEntryLocalDraft(patient: string, value: EntryLocalDraft, rest
             window.dispatchEvent(new Event(draftChanged));
             if (current === revision.current) { setSavedValue(value); setError(''); }
         })
-            .catch(() => { if (current === revision.current) setError('Bozza automatica non conservata. Mantieni aperta questa schermata e registra il resoconto.'); });
+            .catch(() => { if (current === revision.current) setError(DRAFT_NOT_SAVED); });
     }, [owner, value, state]);
     const preserveAttempt = async (entryAttempt: string) => {
-        if (!owner || state === 'failed' || state === 'loading') return;
         try {
+            if (!owner || state !== 'ready' && state !== 'recovered') throw new Error('Bozza non disponibile.');
             await owner.save({ ...value, entryAttempt });
             window.dispatchEvent(new Event(draftChanged));
         } catch {
-            setError('Bozza automatica non conservata. Mantieni aperta questa schermata e verifica il diario.');
+            setError(DRAFT_NOT_SAVED);
         }
     };
     const clear = async () => {

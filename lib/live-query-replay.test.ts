@@ -72,9 +72,13 @@ test('measureSeries indexes a snapshot once and separates patients, codes and un
             return Reflect.get(target, key, receiver);
         },
     });
-    assert.deepEqual(measureSeries(snapshot, '10').map(p => p.value), [3, 4, 5, 6, 7, 8, 9, 10]);
+    assert.deepEqual(measureSeries(snapshot, '10').map(p => p.value), [4, 5, 6, 7, 8, 9, 10, null]);
     assert.deepEqual(measureSeries(snapshot, '13'), [{ time: 13, value: 1.5 }]);
     assert.deepEqual(measureSeries(snapshot, 'missing'), []);
+    assert.deepEqual(measureSeries([point(1, { value: 'unknown' }), point(2, { value: '4.853', refLow: '13', refHigh: '150' })], '2'), []);
     assert.equal(visits, 1);
+    assert.deepEqual(measureSeries([point(1), ...Array.from({ length: 8 }, (_, index) => point(index + 2, { value: 'unknown' }))], '9'), []);
     assert.equal(measureSeries([...items, point(17)], '10').at(-1)?.value, 17);
+    const stored = ['1,250', '4.853', '2,341', '9,340'].map((value, index) => point(index + 1, { value, refLow: '0.270', refHigh: '4.200' }));
+    assert.deepEqual(measureSeries(stored, '3').map(p => p.value), [1.25, null, 2.341, 9.34]);
 });

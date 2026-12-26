@@ -78,7 +78,7 @@ const sourceSha256 = (source: string) => crypto.createHash('sha256').update(sour
 // only scanner diagnostics are pinned so any change returns to the fail-closed inventory.
 const REVIEWED_TEST_SUPPORT_DIAGNOSTICS = new Map([
     ['components/settings/settings-presentation.test-support.ts', {
-        sha256: 'ae211eb0e66e9c241e86d25a164780f862d1f1e4920718ea1d98e241a0fbf871',
+        sha256: 'e6fd5f69b1d529d3ca573f5ea1e8fce8ff7a7ca6296444e1e414ca66da405517',
         diagnostics: ['session-loader', 'historical-owner-reachable', 'historical-owner-reachable'],
     }],
 ] as const);

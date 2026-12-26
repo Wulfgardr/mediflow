@@ -163,6 +163,9 @@ test('credenziali written through a symlinked parent of the kit resolve inside t
     const credentials = resolveKitCredentialsDirectory(physicalKit, { credenziali: credsThroughAlias });
     assert.equal(credentials, path.join(physicalKit, '.agente'));
     assert.throws(() => resolveKitCredentialsDirectory(physicalKit, { credenziali: path.join(alias, 'altrove') }));
+    for (const same of [physicalKit, path.join(alias, 'mf-ambulatorio-kit')]) {
+        assert.throws(() => resolveKitCredentialsDirectory(physicalKit, { credenziali: same }), LocalKitPathError);
+    }
 });
 
 function syntheticCredentials(): [AgentCredential, AgentRegistrationCredential] {

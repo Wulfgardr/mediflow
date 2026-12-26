@@ -18,3 +18,11 @@ La corrispondenza eseguibile riguarda il comando terapia Web e il canale transaz
 ## Raccordo WUL-590: permessi aggiunti dal medico
 
 `extend` emette un mandato per l’agente scelto dal medico dentro la sessione Web corrente. Il blocco manuale lo revoca come ogni altro mandato dell’attore. La conferma del blocco e il controllo nella transazione restano quelli del modello.
+
+## Raccordo WUL-973: rinnovo di un solo agente
+
+`extend` senza permessi nuovi emette il mandato dell’agente scelto, con gli stessi controlli su sessione, archivio e revoca. Rifiuta anche un collegamento esterno senza consenso all’invio. Il blocco manuale lo revoca come gli altri. Il modello non cambia.
+
+## Raccordo WUL-973: il mandato revocato ferma le sue app
+
+`revokeMandate` revoca un mandato e le app che ha approvato nella stessa transazione. `revokeAll`, usato dal blocco manuale, continua a revocare solo i mandati. Conferma del blocco e controllo nella transazione non cambiano.

@@ -18,8 +18,8 @@ type Scope = { archive: string; user: string; patient: string };
 type Cipher = { sealLocalDraft(value: unknown): Promise<string>; openLocalDraft(value: string): Promise<unknown> };
 
 export function entryDraftToPersist(draft: EntryLocalDraft | null): EntryLocalDraft | null {
-    if (!draft || draft.editState === 'pristine') return null;
-    if (draft.dateSource === 'default' && isClinicalRichTextBlank(draft.content) && !draft.items?.length
+    if (!draft || (draft.editState === 'pristine' && !draft.entryAttempt)) return null;
+    if (!draft.entryAttempt && draft.dateSource === 'default' && isClinicalRichTextBlank(draft.content) && !draft.items?.length
         && !draft.dictatedDraft.trim() && draft.type === 'visit' && draft.setting === 'ambulatory') return null;
     return { ...draft, entryDate: draft.dateSource === 'default' ? '' : draft.entryDate };
 }

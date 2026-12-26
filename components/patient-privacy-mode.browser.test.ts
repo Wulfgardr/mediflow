@@ -52,6 +52,7 @@ const id='paziente-sintetico', at=new Date('2026-11-01T09:00:00Z'), later=new Da
 const base={patientId:id,version:1,createdAt:at,source:'manual'};
 const measure={...base,createdAt:later,codeSystem:'LOINC',code:'ZQ-1',display:'zqmisura',unitSystem:'UCUM',unitCode:'zqunita',refLow:'611',refHigh:'641',notes:'zqnota misura'};
 const measures=[{...measure,id:'o1',value:620,observedAt:at},{...measure,id:'o2',value:777,observedAt:later}];
+const uncertain=[{...measures[0],value:98,refLow:'13',refHigh:'150'},{...measures[1],value:'4.853',refLow:'13',refHigh:'150'}];
 const therapy={...base,id:'t1',drugName:'zqfarmaco',activePrinciple:'zqprincipio',dosage:'zqdose',motivation:'zqmotivo',diagnosisCode:'ZQ00',diagnosisName:'zqdiagnosi',status:'active',startDate:at};
 const diagnosis={id:'d1',code:'ZQ00',description:'zqdiagnosi',system:'ICD-11',date:at};
 const patient={id,firstName:'zqnome',lastName:'zqcognome',taxCode:'CF_TEST_00000081',diagnoses:[diagnosis],allergies:[],exemptions:[],createdAt:at,updatedAt:later,isArchived:false,version:1};
@@ -60,6 +61,7 @@ const visit={...base,id:'e1',type:'visit',title:'zqvisita',content:'zqtesto',dat
 const wait={id:'w1',prescriptionId:'rx',name:'zqesame',requestedAt:'2026-11-01'};
 const scenes={
  parametri:()=><ObservationManager patientId={id} records={measures} observationsLoading={false} observationsError={null} refresh={noop} prefill={window.scenePrefill}/>,
+ parametriIncerti:()=><ObservationManager patientId={id} records={uncertain} observationsLoading={false} observationsError={null} refresh={noop} prefill={window.scenePrefill}/>,
  terapie:()=><TherapyManager patientId={id} patient={patient} register={{data:{records:[therapy],readAt:later},loading:false,error:null,refresh:noop}}/>,
  prestazioni:()=><ServicePrescriptionManager patientId={id} register={{...register([{...base,id:'s1',prescribedAt:at,status:'cancelled',category:'lab',serviceName:'zqprestazione',documentRefs:JSON.stringify(['zqreferto.pdf'])}]),items:[]}}/>,
  protesica:()=><ProstheticPrescriptionManager patientId={id} register={register([{...base,id:'p1',prescribedAt:at,status:'prescribed',category:'standard',description:'zqausilio'}])}/>,
@@ -68,6 +70,7 @@ const scenes={
  documenti:()=><DocumentUpload patientId={id}/>,
  pacchetti:()=><ServicePackageProposals patientId={id} territorialCapability={{schemaVersion:'mediflow.territorial-packs.v1',revision:1,preset:'core+it+lom',status:'ready'}} diagnoses={[{code:'5A11',description:'Diabete mellito tipo 2',system:'ICD-11',date:at}]} exemptionCodes={['013']} prescriptions={[]} items={[]} observations={[]} asOf="2026-11-28"/>,
  riepilogo:()=><PatientSheetActivity patientId={id} reference={projectVisitReference(id,[visit],later)} now={later} entries={[visit]} therapies={[]} measures={measures} summary={projectPatientSummary({patient,reference:projectVisitReference(id,[visit],later),readAt:later,entries:[visit],therapies:[],observations:measures,checkups:[],attachments:[],servicePrescriptions:[],servicePrescriptionItems:[],prostheticPrescriptions:[]})} unavailable={false} loading={false} openDiary={noop} openSource={noop}/>,
+ riepilogoIncerto:()=><PatientSheetActivity patientId={id} reference={projectVisitReference(id,[visit],later)} now={later} entries={[visit]} therapies={[]} measures={uncertain} summary={projectPatientSummary({patient,reference:projectVisitReference(id,[visit],later),readAt:later,entries:[visit],therapies:[],observations:uncertain,checkups:[],attachments:[],servicePrescriptions:[],servicePrescriptionItems:[],prostheticPrescriptions:[]})} unavailable={false} loading={false} openDiary={noop} openSource={noop}/>,
  diario:()=><Timeline entries={[visit,{...visit,id:'e2',title:'zqcancellata',deletedAt:later,deletionReason:'zqmotivazione'}]} patientDiary/>,
  siss:()=><SissPatientContextPanel patientId={id} patientTaxCode="CF_TEST_00000081" fseReadiness={{loading:false,error:null,validation:null}} onRefreshFseReadiness={noop}/>,
  sissDiario:()=><SissHandoffDiary patientId={id}/>,
@@ -157,6 +160,14 @@ const SCENES: Scene[] = [
     { name: 'misura collegata a una prestazione', scena: 'parametri', shown: /Collegata a:[\s\S]*zqcollegata/u, prefill: { servicePrescriptionItemId: 'i1', servicePrescriptionItem: { serviceName: 'zqcollegata', prescriptionDate: '2026-11-01T09:00:00Z' } } },
     { name: 'parametri per data', scena: 'parametri', shown: /777[\s\S]*611/u, secret: /zq|777|611/iu, act: page => page.getByRole('button', { name: 'Per data' }).click() },
     { name: 'storico dei parametri', scena: 'parametri', shown: /zqnota misura/u, secret: /zq|777|620|611/iu },
+    { name: 'numero da verificare, per parametro', scena: 'parametriIncerti', shown: /4\.853[\s\S]*Numero da verificare/u, secret: /zq|4\.853|Numero da verificare/iu },
+    { name: 'numero da verificare, per data', scena: 'parametriIncerti', shown: /4\.853[\s\S]*Numero da verificare/u, secret: /zq|4\.853|Numero da verificare|13-150/iu, act: page => page.getByRole('button', { name: 'Per data' }).click() },
+    { name: 'numero da verificare, solo fuori intervallo', scena: 'parametriIncerti', shown: /4\.853[\s\S]*Numero da verificare/u, secret: /zq|4\.853|Numero da verificare/iu, act: page => page.getByRole('button', { name: 'Solo fuori intervallo' }).click() },
+    { name: 'misura con due letture rifiutata dal modulo', scena: 'parametriIncerti', shown: /«4\.853» ha due letture\. Scrivi 4853 oppure 4,853\./u, secret: /«4\.853|4853/u, editable: true, prefill: { codeSystem: 'LOINC', code: '8480-6' }, act: async page => {
+        await page.getByPlaceholder('Es. 120').fill('4.853');
+        await page.getByRole('button', { name: 'Registra parametro' }).click();
+    } },
+    { name: 'Riepilogo, numero da verificare', scena: 'riepilogoIncerto', shown: /4\.853[\s\S]*da 13 fino a 150/u, secret: /zq|4\.853|da 13|150/iu, act: page => page.locator('details > summary').first().click() },
     { name: 'Riepilogo, intervallo di riferimento', scena: 'riepilogo', shown: /fino a 641/u, secret: /zq|611|641|777/iu, act: page => page.locator('details > summary').first().click() },
     { name: 'diario, fonte della voce', scena: 'diario', shown: /Fonte:[\s\S]*zqfonte/u },
     { name: 'diario, voce eliminata', scena: 'diario', shown: /zqmotivazione/u, act: page => page.getByRole('button', { name: /eliminate/iu }).first().click() },
@@ -203,7 +214,7 @@ async function open(scene: Scene, privacy: boolean) {
         }
         return route.fulfill({ json: API[pathname] ?? [] });
     });
-    await page.goto(`${ORIGIN}/?scena=${scene.scena}`);
+    await page.goto(`${ORIGIN}/?scena=${scene.scena}${scene.scena.startsWith('parametri') ? '#parametri' : ''}`);
     await scene.act?.(page);
     return page;
 }

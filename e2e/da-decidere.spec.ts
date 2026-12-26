@@ -777,7 +777,7 @@ test('WUL-852: la visita aperta mostra cinque righe dalla scheda, una scheda all
     await toggle(ready).click();
     await expect(visit(ready).getByRole('alert')).toContainText('Scheda non letta.');
     await expect(visit(ready).getByRole('button', { name: 'Applica la visita', exact: true })).toBeEnabled();
-    await page.unrouteAll();
+    await page.unrouteAll({ behavior: 'wait' });
     const failSections = async () => { for (const name of ['therapies', 'entries', 'observations', 'attachments', 'prosthetic-prescriptions']) await failing('/api/' + name); };
     const retry = visit(ready).getByRole('button', { name: 'Riprova', exact: true });
     await failSections();
@@ -789,7 +789,7 @@ test('WUL-852: la visita aperta mostra cinque righe dalla scheda, una scheda all
     for (const name of ['Da chiarire', 'Da sapere subito', 'Cambiato dall’ultima visita', 'Ultimi risultati']) await expect(line(ready, name)).not.toContainText(/nessun/iu);
     await captureVisitDecision(page, info, 'wul-852-sezioni-non-lette');
     await expect(visit(ready).getByRole('alert')).toContainText('Scheda letta solo in parte.');
-    await page.unrouteAll();
+    await page.unrouteAll({ behavior: 'wait' });
     await retry.click();
     await expect(line(ready, 'Da sapere subito')).toContainText('Farmaco');
     await expect(visit(ready)).not.toContainText(/non lett/iu);
@@ -804,7 +804,7 @@ test('WUL-852: la visita aperta mostra cinque righe dalla scheda, una scheda all
     for (const row of [line(ready, 'Cambiato dall’ultima visita'), results, waiting]) await expect(row).toContainText('Prestazioni non lette');
     await expect(results).not.toContainText(/nessun/iu);
     await expect(waiting).not.toContainText('senza referto');
-    await page.unrouteAll();
+    await page.unrouteAll({ behavior: 'wait' });
     await retry.click();
     await expect(results).toContainText('TC sintetica');
     await expect(retry).toHaveCount(0);
@@ -815,7 +815,7 @@ test('WUL-852: la visita aperta mostra cinque righe dalla scheda, una scheda all
     await visit(ready).getByRole('button', { name: 'Applica la visita', exact: true }).click();
     await expect(visit(ready)).toHaveCount(0);
 
-    await page.unrouteAll();
+    await page.unrouteAll({ behavior: 'wait' });
     await toggle(blocked).click();
     await known.getByRole('link', { name: /Allergie non registrate/u }).click();
     await expect(page).toHaveURL(new RegExp(`/patients/${patient.id}/modules#clinica$`, 'u'));
@@ -852,11 +852,16 @@ test('WUL-976: Tieni, la visita singola e tutte le visite pronte mostrano attesa
     let release!: () => void, posted!: () => void;
     const held = new Promise<void>(resolve => { release = resolve; });
     const submitting = new Promise<void>(resolve => { posted = resolve; });
+    let silent = true;
+    await page.evaluate(() => {
+        const timeout = AbortSignal.timeout.bind(AbortSignal);
+        AbortSignal.timeout = milliseconds => timeout(milliseconds === 60000 ? 1500 : milliseconds);
+    });
     await page.route('**/api/agent-mandates/incoming', async route => {
         if (route.request().method() === 'POST') {
             posted();
             await held;
-        }
+        } else if (silent) return;
         await route.continue();
     });
     await section.getByRole('button', { name: 'Applica le voci rimaste', exact: true }).click();
@@ -869,6 +874,13 @@ test('WUL-976: Tieni, la visita singola e tutte le visite pronte mostrano attesa
     const applied = page.getByRole('status').filter({ hasText: 'Visita applicata e tolta dalla coda.' });
     await expect(applied).not.toContainText('Sintetica');
     await expect(applied).toBeFocused();
+    const outdated = page.getByRole('alert').filter({ hasText: 'La coda non è aggiornata: MediFlow non ha risposto.' });
+    await expect(outdated).toBeVisible();
+    await expect(applied).toBeVisible();
+    await captureVisitDecision(page, info, 'wul-852-applicata-coda-non-aggiornata');
+    silent = false;
+    await page.getByRole('button', { name: 'Aggiorna', exact: true }).click();
+    await expect(outdated).toHaveCount(0);
 
     await page.getByRole('button', { name: 'Applica le 2 visite pronte', exact: true }).click();
     const summary = page.getByRole('status').filter({ hasText: '2 applicate, 2 restano' });

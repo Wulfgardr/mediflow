@@ -27,7 +27,7 @@ test('il medico rinnova, scollega e riprende la pulizia del kit nelle impostazio
     const expiredContext = seedExpiredContext(kitDir);
     writeFileSync(path.join(kitDir, 'deposito.json'), JSON.stringify({ origine: isolatedRuntime.url }), { mode: 0o600 });
     const responseFor = (method: string) => page.waitForResponse(response => (
-        response.url() === isolatedRuntime.url + (method === 'DELETE' ? '/api/agent-mandates/registrations' : kitEndpoint) && response.request().method() === method
+        response.url() === isolatedRuntime.url + (method === 'DELETE' || method === 'PATCH' ? '/api/agent-mandates/registrations' : kitEndpoint) && response.request().method() === method
     ));
     await createSyntheticAgentMandate(page);
     await expect(page.getByRole('button', { name: 'Collega', exact: true })).toBeVisible();

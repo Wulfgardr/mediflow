@@ -161,7 +161,7 @@ function focusNextDecision(section: Element | null | undefined) {
 
 export const useVisitLabels = () => useState<Record<string, string>>({});
 
-export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy, refreshing, applicationErrors, drafts, identities, labelState }: Snapshot & { labelState?: ReturnType<typeof useVisitLabels> }) {
+export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy, refreshing, error, applicationErrors, drafts, identities, labelState }: Snapshot & { labelState?: ReturnType<typeof useVisitLabels> }) {
     const confirm = useConfirm();
     const { showToast } = useToast();
     const [applying, setApplying] = useState<string | null>(null);
@@ -248,7 +248,7 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
             ? <p key={id} role="status" className={css.notice}><InkState state="dry">{message}</InkState></p>
             : <p key={id} role="alert" className={css.alert}>{message}</p>)}
         {pdfError && <p role="alert" className={css.alert}>{pdfError}</p>}
-        {![displayed.length, unreadableVisits.length, busy, refreshing].some(Boolean) && (
+        {![displayed.length, unreadableVisits.length, busy, refreshing, error].some(Boolean) && (
             <section className={surface.tray} data-record-tray="in-arrivo" aria-labelledby="da-decidere-vuoto">
                 <div className={`${surface.island} ${css.empty}`}>
                     <div className={surface.islandHeader}>

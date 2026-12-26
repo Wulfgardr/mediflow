@@ -165,3 +165,67 @@ test('prestazione annullata: totale, stato e dettaglio nominano ciò che contano
     await sections.getByRole('button', { name: 'Altro', exact: true }).click();
     await expect(menu.getByRole('menuitem', { name: 'Parametri 0', exact: true })).toBeVisible();
 });
+
+async function expectSectionItems(page: Page, names: string[]) {
+    await page.getByRole('navigation', { name: 'Sezioni della vista', exact: true }).getByRole('button', { name: /^Altro/u }).click();
+    const menu = page.getByRole('menu', { name: 'Altre sezioni della cartella', exact: true });
+    for (const name of names) await expect(menu.getByRole('menuitem', { name, exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+}
+
+test('attenzione: le prestazioni in lettura o non lette non diventano zero attese', async ({ page }) => {
+    test.setTimeout(90_000);
+    const id = await patient(page);
+    let release!: () => void, failing = true;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    await page.route(/\/api\/service-prescriptions(?:\?.*)?$/u, async route => {
+        await pending;
+        return failing ? route.fulfill({ status: 500, json: { error: 'SYNTHETIC_READ_FAILURE' } }) : route.continue();
+    });
+    try {
+        for (const width of [1440, 1024]) {
+            await page.setViewportSize({ width, height: 800 });
+            await openUnlockedDocument(page, `/patients/${id}/modules`);
+            await openPatientSection(page, 'attenzione');
+            const pane = page.locator('#attenzione');
+            const absent = pane.getByText('Nessuna decisione o attesa aperta al momento.', { exact: true });
+            if (width === 1440) {
+                await expect(pane.getByText('Lettura in corso…', { exact: true })).toBeVisible();
+                await expect(absent).toHaveCount(0);
+                await expect(pane).not.toContainText('0 elementi');
+                release();
+            }
+            await expect(pane.getByText('Elenco incompleto: prestazioni non lette.')).toBeVisible();
+            await expect(absent).toHaveCount(0);
+            await expect(pane).not.toContainText('0 elementi');
+            await expectSectionItems(page, ['Attenzione']);
+            await expect(pane.getByRole('button', { name: 'Riprova', exact: true })).toHaveCount(1);
+            await assertNoHorizontalOverflow(page, [{ label: 'attenzione', selector: '#attenzione' }]);
+        }
+        failing = false;
+        const pane = page.locator('#attenzione');
+        await pane.getByRole('button', { name: 'Riprova', exact: true }).click();
+        await expect(pane.getByText('Nessuna decisione o attesa aperta al momento.', { exact: true })).toBeVisible();
+        await expect(pane).toContainText('0 elementi');
+    } finally { release(); }
+});
+
+test('SISS e navigazione: esenzioni e diagnosi non decifrate non risultano assenti', async ({ page }) => {
+    test.setTimeout(90_000);
+    const id = await patient(page);
+    await page.route(new RegExp(`/api/patients/${id}(?:\\?.*)?$`, 'u'), async route => {
+        if (route.request().method() !== 'GET') return route.continue();
+        const response = await route.fetch();
+        return route.fulfill({ response, json: { ...await response.json(), diagnoses: 'ENC:AAAA:AAAA', exemptions: 'ENC:AAAA:AAAA' } });
+    });
+    for (const width of [1440, 1024]) {
+        await page.setViewportSize({ width, height: 800 });
+        await openUnlockedDocument(page, `/patients/${id}/modules`);
+        await openPatientSection(page, 'siss');
+        const pane = page.locator('#siss');
+        await expect(pane.getByText('Esenzioni non leggibili.', { exact: true })).toBeVisible();
+        await expect(pane.getByText('Diagnosi non leggibili.', { exact: true })).toBeVisible();
+        await expect(pane.getByText(/Nessuna (esenzione|diagnosi) registrata/u)).toHaveCount(0);
+        await expectSectionItems(page, ['Amministrazione', 'Clinica']);
+    }
+});

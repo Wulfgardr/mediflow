@@ -1,16 +1,16 @@
 'use client';
 
 import { DisclosureControl } from '@/components/disclosure';
+import { MeasureTrend, measureSeries } from '@/components/measure-trend';
 import PrivacyBlur from '@/components/privacy-blur';
 import { usePrivacyOptional } from '@/components/privacy-provider';
 import styles from './clinical-register.module.css';
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Observation } from '@/lib/db';
 import { Button } from '@/components/ui/button';
 import { ChoiceField } from '@/components/choice-field';
 import { ViewState } from '@/components/ui/view-state';
 import { PatientSheetMenu } from '@/components/patient-sheet-menu';
-import surface from '@/components/record-surface.module.css';
 import { CollapsibleSection } from '@/components/kree8/collapsible-section';
 import { formatCountLabel } from '@/lib/format-count';
 import { v4 as uuidv4 } from 'uuid';
@@ -18,7 +18,7 @@ import { Activity, Minus, MoreHorizontal, Plus, TrendingDown, TrendingUp } from 
 import { ApiConflictError, db } from '@/lib/db';
 import { notifyDbChange } from '@/lib/live-query';
 import { formatMeasureValue, formatUnitForDisplay, searchStaticTerminology } from '@/lib/terminology';
-import { classifyObservationRange, formatReferenceRange } from '@/lib/observation-range';
+import { classifyObservationRange, formatReferenceRange, measuredChange, SIGNAL_LABELS, storedNumber, typedNumberProblem } from '@/lib/observation-range';
 import { observationSeriesKey, projectQuadroMeasures } from '@/lib/patient-quadro';
 import {
     applyObservationPrefill,
@@ -38,61 +38,15 @@ function toLocalDateTimeInput(date: Date): string {
 const DEFAULT_OBSERVATION_CODE = '8480-6';
 const DEFAULT_OBSERVATION_UNIT = 'mm[Hg]';
 
-/*
- * Observation.value e tipizzato number | string (lib/db.ts): import/API
- * possono scrivere stringhe (es. "120/80", "positivo"). Coerciamo una sola volta
- * al numero per i calcoli (delta, sparkline). Se non e un numero finito, niente
- * trend. La classificazione fuori-range usa il range per-record (refLow/refHigh)
- * via lib/observation-range (sorgente unica di verita), mai range inventati.
- */
-function toNumeric(value: number | string): number | null {
-    const n = typeof value === 'number' ? value : Number(value);
-    return Number.isFinite(n) ? n : null;
-}
+const storedBound = (typed: string) => storedNumber(typed)?.toString() ?? (typed.trim() || undefined);
 
-
-function Sparkline({ values }: { values: number[] }) {
-    if (values.length < 2) return null;
-    const width = 56;
-    const height = 18;
-    const pad = 2;
-    const min = Math.min(...values);
-    const max = Math.max(...values);
-    const span = max - min || 1;
-    const points = values
-        .map((value, index) => {
-            const x = pad + (index / (values.length - 1)) * (width - pad * 2);
-            const y = height - pad - ((value - min) / span) * (height - pad * 2);
-            return `${x.toFixed(1)},${y.toFixed(1)}`;
-        })
-        .join(' ');
-    return (
-        <svg
-            width={width}
-            height={height}
-            viewBox={`0 0 ${width} ${height}`}
-            aria-hidden="true"
-            className="text-[color:var(--lume-ink-muted)]"
-        >
-            <polyline
-                points={points}
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinejoin="round"
-                strokeLinecap="round"
-                vectorEffect="non-scaling-stroke"
-            />
-        </svg>
-    );
-}
+const signalStyle: Record<string, string | undefined> = { alto: styles.critical, basso: styles.critical, 'da verificare': styles.statusWarning };
 
 export type { ObservationPrefill } from '@/lib/observation-prefill';
 
 export default function ObservationManager({
     records, observationsLoading, observationsError, refresh,
     patientId,
-    embedded = false,
     prefill,
     surfaceClassName = '',
 }: {
@@ -101,7 +55,6 @@ export default function ObservationManager({
     observationsError: unknown;
     refresh: () => void;
     patientId: string;
-    embedded?: boolean;
     prefill?: ObservationPrefill;
     surfaceClassName?: string;
 }) {
@@ -119,7 +72,7 @@ export default function ObservationManager({
     const [servicePrescriptionItemId, setServicePrescriptionItemId] = useState<string | undefined>();
     const [servicePrescriptionItem, setServicePrescriptionItem] = useState<ServicePrescriptionItemLink | undefined>();
     const [isSaving, setIsSaving] = useState(false);
-    const [valueError, setValueError] = useState<string | null>(null);
+    const [numberError, setNumberError] = useState<{ field: string; message: ReactNode } | null>(null);
     const initialObservedAt = useRef(observedAt);
     const formRef = useRef<HTMLFormElement>(null);
     const creationRef = useRef<HTMLButtonElement>(null);
@@ -168,15 +121,8 @@ export default function ObservationManager({
         setFormFocusRequest(request => request + 1);
     }, [loincOptions, prefill]);
 
-    const toggleGroup = (seriesKey: string) =>
-        setOpenGroups((prev) => {
-            const next = new Set(prev);
-            if (next.has(seriesKey)) next.delete(seriesKey);
-            else next.add(seriesKey);
-            return next;
-        });
-    const toggleFull = (seriesKey: string) =>
-        setFullGroups((prev) => {
+    const toggleGroup = (update: typeof setOpenGroups, seriesKey: string) =>
+        update((prev) => {
             const next = new Set(prev);
             if (next.has(seriesKey)) next.delete(seriesKey);
             else next.add(seriesKey);
@@ -200,34 +146,18 @@ export default function ObservationManager({
 
     const groups = useMemo(() => {
         if (!observations) return undefined;
-        const bySeries = new Map<string, Observation[]>();
+        const bySeries = new Map<string, Pick<Observation, 'code' | 'display' | 'unitCode' | 'codeSystem'> & { key: string; regionId: string; latest: Observation; items: Observation[] }>();
         for (const observation of observations) {
             const key = observationSeriesKey(observation);
-            const bucket = bySeries.get(key);
-            if (bucket) {
-                bucket.push(observation);
+            const group = bySeries.get(key);
+            if (group) {
+                group.items.push(observation);
             } else {
-                bySeries.set(key, [observation]);
+                const { code, display, unitCode, codeSystem } = observation;
+                bySeries.set(key, { key, regionId: `param-region-${encodeURIComponent(key)}`, code, display, unitCode, codeSystem, latest: observation, items: [observation] });
             }
         }
-        const result = Array.from(bySeries, ([key, items]) => {
-            const sorted = [...items].sort(
-                (a, b) => new Date(b.observedAt).getTime() - new Date(a.observedAt).getTime(),
-            );
-            return {
-                key,
-                regionId: `param-region-${encodeURIComponent(key)}`,
-                code: sorted[0].code,
-                display: sorted[0].display,
-                unitCode: sorted[0].unitCode,
-                codeSystem: sorted[0].codeSystem,
-                items: sorted,
-            };
-        });
-        result.sort(
-            (a, b) => new Date(b.items[0].observedAt).getTime() - new Date(a.items[0].observedAt).getTime(),
-        );
-        return result;
+        return Array.from(bySeries.values());
     }, [observations]);
 
     useEffect(() => {
@@ -257,12 +187,7 @@ export default function ObservationManager({
                 byKey.set(key, { key, date, items: [observation] });
             }
         }
-        return Array.from(byKey.values())
-            .map((day) => ({
-                ...day,
-                items: [...day.items].sort((a, b) => new Date(b.observedAt).getTime() - new Date(a.observedAt).getTime()),
-            }))
-            .sort((a, b) => b.date.getTime() - a.date.getTime());
+        return Array.from(byKey.values());
     }, [observations]);
 
     const outOfRangeRows = useMemo(() => onlyOutOfRange && observations
@@ -280,17 +205,17 @@ export default function ObservationManager({
         event.preventDefault();
         if (isSaving) return;
 
-        /* Accetta la virgola decimale italiana ("36,5") oltre al punto. */
-        const numericValue = Number(value.replace(',', '.').trim());
-        const observedDate = new Date(observedAt);
-        if (!Number.isFinite(numericValue)) {
-            setValueError('Inserisci un valore numerico, ad esempio 36,5');
-            return;
+        for (const [field, typed] of [['value', value], ['refLow', refLow], ['refHigh', refHigh]] as const) {
+            const problem = typedNumberProblem(typed, field === 'value' ? { refLow, refHigh } : undefined);
+            if (problem) return setNumberError({ field, message: <><PrivacyBlur>{problem.typed}</PrivacyBlur> ha due letture. Scrivi <PrivacyBlur>{problem.choices}</PrivacyBlur>.</> });
         }
+        const storedValue = storedNumber(value);
+        const observedDate = new Date(observedAt);
+        if (storedValue === null) return setNumberError({ field: 'value', message: 'Inserisci un valore numerico, ad esempio 36,5' });
         if (Number.isNaN(observedDate.getTime()) || !selectedLoinc) {
             return;
         }
-        setValueError(null);
+        setNumberError(null);
 
         try {
             setIsSaving(true);
@@ -302,10 +227,10 @@ export default function ObservationManager({
                 display: selectedLoinc.displayIt ?? selectedLoinc.display,
                 unitSystem: 'UCUM',
                 unitCode,
-                value: numericValue,
+                value: storedValue,
                 notes: notes.trim() || undefined,
-                refLow: refLow.trim() ? refLow.replace(',', '.').trim() : undefined,
-                refHigh: refHigh.trim() ? refHigh.replace(',', '.').trim() : undefined,
+                refLow: storedBound(refLow),
+                refHigh: storedBound(refHigh),
                 observedAt: observedDate,
                 source: 'manual',
                 createdAt: new Date(),
@@ -356,6 +281,15 @@ export default function ObservationManager({
         }
     };
 
+    const numberField = (field: string, label: string, placeholder: string, typed: string, change: (next: string) => void) => {
+        const error = numberError?.field === field ? numberError.message : undefined;
+        return <label className="space-y-1">
+            <span className="mf-field-label">{label}</span>
+            <input value={typed} onChange={event => { change(event.target.value); setNumberError(null); }}
+                className="mf-input" inputMode="decimal" placeholder={placeholder} aria-invalid={error ? true : undefined} />
+            {error && <span className="block text-xs text-[color:color-mix(in_srgb,var(--lume-signal-critical)_60%,var(--lume-ink))]">{error}</span>}
+        </label>;
+    };
     const closeForm = () => {
         setFormOpen(false);
         creationRef.current?.focus();
@@ -370,14 +304,11 @@ export default function ObservationManager({
         <Icon size={14} aria-label={isPrivacyMode ? undefined : label} aria-hidden={isPrivacyMode || undefined} />
     );
     const unavailable = observationsError instanceof Error && observationsError.message === 'Authenticated list unavailable.';
-    const readable = !failed && !observationsLoading && observations !== undefined;
+    const waiting = observationsLoading && !observations?.some(item => item.patientId === patientId);
+    const readable = !failed && !waiting && observations !== undefined;
     const count = readable ? formatCountLabel(observations.length, 'misura', 'misure') : undefined;
     const content = (
         <div className={styles.register} data-clinical-register="observations">
-            {!embedded && <header className={`${styles.therapyHeading} ${surface.islandHeader}`}>
-                <span className={surface.islandIcon} aria-hidden="true"><Activity size={16} /></span>
-                <h2>Parametri <span>{count}</span></h2>{newButton}
-            </header>}
             <div id={formId} hidden={!formOpen}>
             <form ref={formRef} onSubmit={saveObservation} className={styles.form + " grid grid-cols-1 gap-3 md:grid-cols-2"}>
                 {servicePrescriptionItemId && servicePrescriptionItem ? (
@@ -417,23 +348,7 @@ export default function ObservationManager({
                     />
                 </label>
 
-                <label className="space-y-1">
-                    <span className="mf-field-label">Valore</span>
-                    <input
-                        value={value}
-                        onChange={(e) => {
-                            setValue(e.target.value);
-                            if (valueError) setValueError(null);
-                        }}
-                        placeholder="Es. 120"
-                        inputMode="decimal"
-                        aria-invalid={valueError ? true : undefined}
-                        className="mf-input"
-                    />
-                    {valueError ? (
-                        <span className="block text-xs text-[color:color-mix(in_srgb,var(--lume-signal-critical)_60%,var(--lume-ink))]">{valueError}</span>
-                    ) : null}
-                </label>
+                {numberField('value', 'Valore', 'Es. 120', value, setValue)}
 
                 <ChoiceField label="Unità" value={unitCode} onChange={event => setUnitCode(event.target.value)}
                     description={<span className="lume-code">UCUM {unitCode}</span>}>
@@ -441,27 +356,8 @@ export default function ObservationManager({
                     {ucumOptions.map(item => <option key={item.code} value={item.code}>{item.displayIt ?? item.display}</option>)}
                 </ChoiceField>
 
-                <label className="space-y-1">
-                    <span className="mf-field-label">Rif. min (opzionale)</span>
-                    <input
-                        value={refLow}
-                        onChange={(e) => setRefLow(e.target.value)}
-                        className="mf-input"
-                        inputMode="decimal"
-                        placeholder="Es. 70"
-                    />
-                </label>
-
-                <label className="space-y-1">
-                    <span className="mf-field-label">Rif. max (opzionale)</span>
-                    <input
-                        value={refHigh}
-                        onChange={(e) => setRefHigh(e.target.value)}
-                        className="mf-input"
-                        inputMode="decimal"
-                        placeholder="Es. 110"
-                    />
-                </label>
+                {numberField('refLow', 'Rif. min (opzionale)', 'Es. 70', refLow, setRefLow)}
+                {numberField('refHigh', 'Rif. max (opzionale)', 'Es. 110', refHigh, setRefHigh)}
 
                 <label className="md:col-span-2 space-y-1">
                     <span className="mf-field-label">Note (opzionale)</span>
@@ -493,11 +389,13 @@ export default function ObservationManager({
                     <button {...tooltipProps('Ordina le misure per data')} type="button" aria-pressed={!onlyOutOfRange && viewMode === 'data'} onClick={() => selectView('data')}>Per data</button>
                     <button {...tooltipProps('Mostra solo le misure fuori dall’intervallo di riferimento')} type="button" aria-pressed={onlyOutOfRange} onClick={() => setOnlyOutOfRange(active => !active)}>Solo fuori intervallo</button>
                 </div>
+                <p role="status" className={styles.muted}>{observationsLoading && 'Lettura delle misure in corso…'}</p>
             </div>}
+            <div aria-busy={observationsLoading}>
             {failed ? <ViewState state={unavailable ? 'unavailable' : 'error'}
                 title={unavailable ? 'La lettura delle misure non è disponibile.' : 'Impossibile leggere le misure.'}
                 action={unavailable ? undefined : { label: 'Riprova la lettura', onClick: refresh }} />
-            : observationsLoading ? <ViewState state="loading" title="Lettura delle misure in corso…" />
+            : waiting ? <ViewState state="loading" title="Lettura delle misure in corso…" />
             : groups === undefined ? <ViewState state="unavailable" title="La lettura delle misure non è disponibile." />
             : groups.length === 0 ? <ViewState state="empty" title="Nessuna misura registrata." />
             : onlyOutOfRange ? (
@@ -506,7 +404,7 @@ export default function ObservationManager({
                         <thead><tr><th scope="col">Misura</th><th scope="col">Valore</th><th scope="col">Data</th><th scope="col">Variazione</th></tr></thead>
                         <tbody>{outOfRangeRows.map(row => <tr key={row.id}>
                             <td><PrivacyBlur>{row.display}</PrivacyBlur></td>
-                            <td className={styles.critical}><PrivacyBlur>{row.valueLabel}<small>{row.outOfRange === 'alto' ? '▲ Alto' : '▼ Basso'}</small></PrivacyBlur></td>
+                            <td className={signalStyle[String(row.outOfRange)]}><PrivacyBlur>{row.valueLabel}{row.outOfRange && <small>{SIGNAL_LABELS[row.outOfRange]}</small>}</PrivacyBlur></td>
                             <td className={styles.muted}><time>{new Date(row.date).toLocaleDateString('it-IT')}</time></td>
                             <td>{row.delta ? <PrivacyBlur>{row.delta}</PrivacyBlur> : '–'}</td>
                         </tr>)}</tbody>
@@ -515,27 +413,26 @@ export default function ObservationManager({
             : viewMode === 'data' ? (byDay ?? []).map(day => <section key={day.key}>
                 <header className={styles.sectionHead}><h3>Misure del {day.date.toLocaleDateString('it-IT', { day: '2-digit', month: 'long', year: 'numeric' })}</h3><span>{day.items.length} misure</span></header>
                 <table className={`${styles.table} ${styles.observationDayTable}`}><thead><tr><th>Misura</th><th className={styles.value}>Valore</th><th>Riferimento</th></tr></thead><tbody>
-                    {day.items.map(item => { const flag = classifyObservationRange(item.value, item.refLow, item.refHigh); return <tr key={item.id}>
+                    {day.items.map(item => { const flag = classifyObservationRange(item); return <tr key={item.id}>
                         <td><PrivacyBlur>{italianLoincLabel(item.code, item.display)}</PrivacyBlur></td>
-                        <td className={`${styles.value} ${flag ? styles.critical : ''}`}><PrivacyBlur>{formatMeasureValue(item.value, item.unitCode)}{flag && <small>{flag === 'alto' ? '▲ Alto' : '▼ Basso'}</small>}</PrivacyBlur></td>
+                        <td className={`${styles.value} ${signalStyle[String(flag)] ?? ''}`}><PrivacyBlur>{formatMeasureValue(item.value, item.unitCode)}{flag && <small>{SIGNAL_LABELS[flag]}</small>}</PrivacyBlur></td>
                         <td className={styles.muted}><PrivacyBlur>{formatReferenceRange(item.refLow, item.refHigh, item.refText) || '–'}</PrivacyBlur></td>
                     </tr>; })}
                 </tbody></table>
             </section>) : <div className={styles.split}>
                 <div><table className={`${styles.table} ${styles.observationTable}`}><thead><tr><th>Misura</th><th className={styles.value}>Valore</th><th>Data</th><th className={styles.secondaryColumn}>Variazione</th></tr></thead><tbody>
                     {groups.map(group => {
-                        const latest = group.items[0];
+                        const { latest } = group;
                         const previous = group.items.find(item => new Date(item.observedAt).getTime() < new Date(latest.observedAt).getTime());
-                        const latestNum = toNumeric(latest.value); const previousNum = previous ? toNumeric(previous.value) : null;
-                        const delta = latestNum !== null && previousNum !== null ? latestNum - previousNum : null;
-                        const flag = classifyObservationRange(latest.value, latest.refLow, latest.refHigh);
+                        const delta = measuredChange(latest, previous);
+                        const flag = classifyObservationRange(latest);
                         return <tr key={group.key} className={openGroups.has(group.key) ? styles.selected : undefined}>
-                            <td><DisclosureControl onToggle={() => toggleGroup(group.key)} expanded={openGroups.has(group.key)} controls={group.regionId}>
+                            <td><DisclosureControl onToggle={() => toggleGroup(setOpenGroups, group.key)} expanded={openGroups.has(group.key)} controls={group.regionId}>
                                 <PrivacyBlur>{italianLoincLabel(group.code, group.display)}</PrivacyBlur>
                             </DisclosureControl></td>
-                            <td className={`${styles.value} ${flag ? styles.critical : ''}`}><PrivacyBlur>{formatMeasureValue(latest.value, null)} <span className={styles.muted}>{formatUnitForDisplay(group.unitCode)}</span>{flag && <small>{flag === 'alto' ? '▲ Alto' : '▼ Basso'}</small>}</PrivacyBlur></td>
+                            <td className={`${styles.value} ${signalStyle[String(flag)] ?? ''}`}><PrivacyBlur>{formatMeasureValue(latest.value, null)} <span className={styles.muted}>{formatUnitForDisplay(group.unitCode)}</span>{flag && <small>{SIGNAL_LABELS[flag]}</small>}</PrivacyBlur></td>
                             <td className={styles.muted}><time>{new Date(latest.observedAt).toLocaleDateString('it-IT')}</time></td>
-                            <td className={styles.secondaryColumn}>{delta === null ? '–' : <PrivacyBlur className="inline-flex items-center gap-1">{delta > 0 ? trendIcon(TrendingUp, 'in aumento') : delta < 0 ? trendIcon(TrendingDown, 'in calo') : trendIcon(Minus, 'stabile')}{delta > 0 ? '+' : ''}{delta.toLocaleString('it-IT')}</PrivacyBlur>}</td>
+                            <td className={styles.secondaryColumn}>{delta === null ? '–' : <PrivacyBlur className="inline-flex items-center gap-1">{delta > 0 ? trendIcon(TrendingUp, 'in aumento') : delta < 0 ? trendIcon(TrendingDown, 'in calo') : trendIcon(Minus, 'stabile')}{delta.toLocaleString('it-IT', { signDisplay: 'exceptZero' })}</PrivacyBlur>}</td>
                         </tr>;
                     })}
                 </tbody></table></div>
@@ -544,34 +441,36 @@ export default function ObservationManager({
                     {groups.map(group => {
                         const isOpen = openGroups.has(group.key); const isFull = fullGroups.has(group.key);
                         const label = italianLoincLabel(group.code, group.display);
-                        const chartValues = group.items.slice(0,12).reverse().map(item => toNumeric(item.value)).filter((n): n is number => n !== null);
+                        const series = measureSeries(group.items, group.latest.id);
+                        const signal = signalStyle[String(classifyObservationRange(group.latest))];
                         const visibleItems = isFull ? group.items : group.items.slice(0,5);
                         return <section key={group.key} id={group.regionId} hidden={!isOpen}>
                             {isOpen && <>
                                 <header className={styles.sectionHead}><h3><PrivacyBlur>{label}</PrivacyBlur></h3><span><PrivacyBlur>{formatUnitForDisplay(group.unitCode)}</PrivacyBlur></span></header>
                                 <p className={`${styles.muted} lume-code`}><PrivacyBlur>{group.codeSystem} {group.code}</PrivacyBlur></p>
-                                <div className={styles.trend}><PrivacyBlur className="block"><Sparkline values={chartValues} /></PrivacyBlur></div>
+                                {series.length > 1 && <div className={styles.trend}><PrivacyBlur className="block"><MeasureTrend series={series} critical={signal === styles.critical} width={320} height={96} /></PrivacyBlur></div>}
                                 <table className={`${styles.table} ${styles.observationHistory}`}><thead><tr><th>Data</th><th>Valore</th><th aria-label="Azioni" /></tr></thead><tbody>{visibleItems.map(item => {
-                                    const flag = classifyObservationRange(item.value, item.refLow, item.refHigh); const range = formatReferenceRange(item.refLow, item.refHigh, item.refText);
+                                    const flag = classifyObservationRange(item); const range = formatReferenceRange(item.refLow, item.refHigh, item.refText);
                                     const menuLabel = `Azioni misura${isPrivacyMode ? '' : ` ${label}`} del ${new Date(item.observedAt).toLocaleDateString('it-IT')}`;
                                     return <tr key={item.id}><td className={styles.muted}><time dateTime={new Date(item.observedAt).toISOString()}>{new Date(item.observedAt).toLocaleDateString('it-IT')}</time></td>
-                                        <td><PrivacyBlur><strong className={flag ? styles.critical : undefined}>{formatMeasureValue(item.value, null)}</strong> <span className={styles.muted}>{formatUnitForDisplay(item.unitCode)}</span>{flag && <span className={styles.critical}> {flag === 'alto' ? '▲ Alto' : '▼ Basso'}</span>}{range && <small>rif {range}</small>}{item.notes && <small>{item.notes}</small>}</PrivacyBlur></td>
+                                        <td><PrivacyBlur><strong className={signalStyle[String(flag)]}>{formatMeasureValue(item.value, null)}</strong> <span className={styles.muted}>{formatUnitForDisplay(item.unitCode)}</span>{flag && <span className={signalStyle[String(flag)]}> {SIGNAL_LABELS[flag]}</span>}{range && <small>rif {range}</small>}{item.notes && <small>{item.notes}</small>}</PrivacyBlur></td>
                                         <td><PatientSheetMenu label={menuLabel}
                                             trigger={props => <Button {...tooltipProps('Azioni sulla misura')} {...props} variant="icon" aria-label={menuLabel}><MoreHorizontal size={16} aria-hidden /></Button>}>
                                             <button {...tooltipProps('Sposta nel cestino questa misura')} type="button" role="menuitem" onClick={() => deleteObservation(item.id)}>Elimina misura</button>
                                         </PatientSheetMenu></td>
                                     </tr>;
                                 })}</tbody></table>
-                                <div className={`${styles.controls} mt-3`}><button {...tooltipProps('Apre il modulo con questo parametro già scelto')} type="button" onClick={() => prefillGroup(group.code, group.unitCode)}>Registra nuova misura</button>{group.items.length > 5 && <button {...tooltipProps('Alterna tra le ultime cinque misure e tutte quelle del parametro')} type="button" onClick={() => toggleFull(group.key)}>{isFull ? 'Ultime 5' : `Tutte (${group.items.length})`}</button>}</div>
+                                <div className={`${styles.controls} mt-3`}><button {...tooltipProps('Apre il modulo con questo parametro già scelto')} type="button" onClick={() => prefillGroup(group.code, group.unitCode)}>Registra nuova misura</button>{group.items.length > 5 && <button {...tooltipProps('Alterna tra le ultime cinque misure e tutte quelle del parametro')} type="button" onClick={() => toggleGroup(setFullGroups, group.key)}>{isFull ? 'Ultime 5' : `Tutte (${group.items.length})`}</button>}</div>
                             </>}
                         </section>;
                     })}
                 </aside>
             </div>}
+            </div>
         </div>
     );
-    return embedded ? <CollapsibleSection id="parametri" title="Parametri" icon={Activity} count={count} defaultOpen={formOpen}
+    return <CollapsibleSection id="parametri" title="Parametri" icon={Activity} count={count} defaultOpen={formOpen}
         headerAction={newButton} surfaceClassName={surfaceClassName} keepMounted>
         {content}
-    </CollapsibleSection> : content;
+    </CollapsibleSection>;
 }

@@ -11,7 +11,7 @@ export function DocumentReferenceChip({ references }: DocumentReferenceChipProps
 
     return (
         <div className="relative mt-3 min-w-0 pl-5">
-            <LumeFilo variant="connettore" fill={100} className="absolute left-0 top-0 h-4 w-5" />
+            <LumeFilo className="absolute left-0 top-0 h-4 w-5" />
             <div className="flex flex-wrap gap-2">
                 {references.map((reference) => (
                     <span

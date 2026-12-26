@@ -69,8 +69,8 @@ function DiarioArea({
       <section className={surface.tray} data-record-tray="diario" aria-labelledby="diario-timeline-title" aria-busy={isLoading}>
         <h2 id="diario-timeline-title" className={surface.zoneTitle}>Voci recenti</h2>
 
-        {isLoading && <ViewState state="loading" title="Caricamento diario clinico."
-          {...(hasSnapshot && { detail: 'Aggiornamento del diario in corso. Sono mostrate le ultime voci lette.' })} />}
+        {isLoading && (hasSnapshot ? <p role="status" className={styles.refreshNote}>Aggiornamento del diario in corso. Sono mostrate le ultime voci lette.</p>
+          : <ViewState state="loading" title="Caricamento diario clinico." />)}
         {diaryState.status === 'error' && <ViewState state="error" title="Diario clinico non disponibile."
           detail={[hasSnapshot ? 'Impossibile aggiornare il diario. Sono mostrate le ultime voci lette.' : '',
             diaryState.patientsUnavailable ? 'Impossibile aggiornare i dati dei pazienti per il diario.' : ''].filter(Boolean).join(' ') || undefined}

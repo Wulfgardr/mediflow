@@ -1,5 +1,5 @@
 import type { Observation } from './db';
-import { classifyObservationRange, toNumericValue } from './observation-range';
+import { classifyObservationRange, measuredChange } from './observation-range';
 import { formatMeasureValue, formatUnitForDisplay, resolveStaticTerminology } from './terminology';
 
 export function observationSeriesKey(item: Pick<Observation, 'codeSystem' | 'code' | 'unitSystem' | 'unitCode'>) {
@@ -28,17 +28,16 @@ export function projectQuadroMeasures(observations: Observation[], { onlyOutOfRa
     return [...parameters.values()].toSorted((left, right) =>
         new Date(right.latest.observedAt).getTime() - new Date(left.latest.observedAt).getTime())
         .flatMap(({ latest: item, previous }) => {
-            const outOfRange = classifyObservationRange(item.value, item.refLow, item.refHigh);
+            const outOfRange = classifyObservationRange(item);
             if (onlyOutOfRange && !outOfRange) return [];
-            const value = toNumericValue(item.value);
-            const previousValue = previous ? toNumericValue(previous.value) : null;
-            const difference = value !== null && previousValue !== null ? Math.round((value - previousValue) * 100) / 100 : null;
+            const change = measuredChange(item, previous);
+            const difference = Math.round(Number(change) * 100) / 100;
             return [{
                 id: item.id,
                 display: resolveStaticTerminology('LOINC', item.code)?.displayIt ?? item.display,
                 valueLabel: formatMeasureValue(item.value, item.unitCode),
                 date: item.observedAt,
-                delta: difference !== null && previous ? `${difference > 0 ? '+' : ''}${String(difference).replace('.', ',')} ${formatUnitForDisplay(item.unitCode)} dal ${new Date(previous.observedAt).toLocaleDateString('it-IT')}`.trim() : undefined,
+                delta: change !== null && previous ? `${difference > 0 ? '+' : ''}${String(difference).replace('.', ',')} ${formatUnitForDisplay(item.unitCode)} dal ${new Date(previous.observedAt).toLocaleDateString('it-IT')}`.trim() : undefined,
                 outOfRange,
             }];
         });

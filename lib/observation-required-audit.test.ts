@@ -13,6 +13,8 @@ import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import Database from 'better-sqlite3';
 import { eq } from 'drizzle-orm';
+import { projectQuadroMeasures } from './patient-quadro';
+import type { Observation } from './db';
 
 const load = createRequire(import.meta.url);
 const dataDir = mkdtempSync(join(tmpdir(), 'mediflow-c05-observation-synthetic-'));
@@ -516,4 +518,14 @@ test('Web mutations reject over 4 MiB after auth without row or audit effects', 
         assert.equal(response.status, 413);
         assert.deepEqual(readBack(ids.patientId, ids.observationId), before);
     }
+});
+
+test('three decimals written with a comma cross the archive without losing the flag', async () => {
+    const ids = seed('comma', false);
+    const response = await invoke('web', 'POST', ids, { ...validBody('web', 'POST', ids), value: '2,345', refLow: '5', refHigh: '40', refText: null });
+    assert.equal(response.status, 201);
+    const listed = await webCreate.GET(new Request(`http://127.0.0.1/api/observations?patientId=${ids.patientId}`));
+    const rows: Observation[] = await listed.json();
+    assert.deepEqual(rows.map(row => row.value), ['2,345']);
+    assert.deepEqual(projectQuadroMeasures(rows, { onlyOutOfRange: true }).map(row => [row.valueLabel, row.outOfRange]), [['2,345 mg/dL', 'basso']]);
 });

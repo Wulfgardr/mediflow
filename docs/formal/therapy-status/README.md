@@ -1412,3 +1412,9 @@ I due raccordi precedenti valgono insieme: `lib/db.ts` porta la lettura leggera 
 `listPatientLookup` e la lettura leggera non raggiunge il comando di stato.
 Transizioni, CAS, audit e ricevute non cambiano; `coverage.json` riunisce i due
 digest.
+
+## Raccordo WUL-852: limite alle letture di «Da decidere»
+
+`lib/api-table-response.ts` aggiunge `withinReadLimit`, usata dalla coda delle
+visite e dalla rubrica. Le funzioni che servono al comando di stato non
+cambiano; è aggiornato il solo digest del file.
