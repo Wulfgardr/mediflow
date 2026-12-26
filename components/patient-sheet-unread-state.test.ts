@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import test from 'node:test';
 import vm from 'node:vm';
+import * as react from 'react';
 import { createElement, Fragment, type FunctionComponent, type ReactNode } from 'react';
+import * as jsxRuntime from 'react/jsx-runtime';
 import { renderToStaticMarkup } from 'react-dom/server';
 import ts from 'typescript';
 import * as encryptedList from '../lib/encrypted-list';
@@ -15,7 +16,7 @@ import * as sissProjection from '../lib/siss-prescriptive-context-projection';
 type Read = { data?: unknown; error?: unknown; loading?: boolean };
 type Element = { type: unknown; props: { children?: ReactNode; onClick?: () => void } };
 
-const nodeRequire = createRequire(import.meta.url);
+const reactModules: Record<string, unknown> = { react, 'react/jsx-runtime': jsxRuntime };
 const nothing = () => null;
 const stub = (exports: Record<string, unknown> = {}) => new Proxy(exports, {
     get: (target, key) => Reflect.get(target, key) ?? (key === '__esModule' ? true : nothing),
@@ -29,7 +30,7 @@ function load(path: string, modules: Record<string, unknown>) {
     }).outputText;
     const exports: { default?: () => ReactNode } = {};
     vm.runInNewContext(output, { exports, console, Date, Map, Set, Array, require: (name: string) => name.startsWith('react')
-        ? nodeRequire(name) : name.endsWith('.css') ? styles : modules[name] ?? stub() });
+        ? reactModules[name] : name.endsWith('.css') ? styles : modules[name] ?? stub() });
     return exports.default!;
 }
 
