@@ -2,8 +2,14 @@
   "files": {
     "docs/formal/agent-item-decision/ItemDecision.tla": "67281e0c6ac3b1e0863679e366dfd35e338001b29254383105608d6599b10911",
     "docs/formal/agent-item-decision/MC.cfg": "247edfb4d317cffc7963fc4fddac2728599ce4c65c3c3b7f988f5fa73b30bedb",
-    "lib/agent-visit-application.ts": "1d277a4b5e845d61f82e1f45d95302be6cb3c209066e8f1d72698bd8959602aa",
-    "lib/agent-visit-item-decision.test.ts": "0cc4b38395fc4c034fc7fa8081eb05d52af9b7d0270f56ea71043f8ddecc8e74"
+    "docs/formal/agent-item-decision/partial/MC.cfg": "07ee03e7cbb6187375f864d2d0573e239d87acf0a861aa90241318a5ad02de9f",
+    "docs/formal/agent-item-decision/partial/PartialRecipient.tla": "91e49572d4af97894427f46bee7f920889781735d2d39ac55df677222e855ec8",
+    "lib/agent-incoming.ts": "a53cd60a06505bab7e23424eb637eab812b2beb064911d93c66ee49c4eaab475",
+    "lib/agent-visit-application-contract.ts": "77dbf5f09e8eb1b8e05ec54e7ddafc5c961e9a31460ab849145cf1ee787a85f5",
+    "lib/agent-visit-application.ts": "a9f66694433e31ded89f200de6cec7039dd870e2e7bc08348d3765b37ee69609",
+    "lib/agent-visit-item-decision.test.ts": "0cc4b38395fc4c034fc7fa8081eb05d52af9b7d0270f56ea71043f8ddecc8e74",
+    "lib/agent-visit-review.ts": "433da68cf1f7b92e96af404b6729b743ff8e295b8a45bce518818fe730f3d02b",
+    "lib/visit-recipient-identity.test.ts": "703b8baace0fbb708dfb57d459d1a9b2161546bea4bb1f65055604a928dd5dbe"
   },
-  "filesSha256": "93a994d3d3beaf711874b1a7509879eefd0325da595d0ad5300b7ce61246453a"
+  "filesSha256": "df5583a493446337bc2889e0447b7d359c42b67cef426f8b44da48f3f0695b61"
 }

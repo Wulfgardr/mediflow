@@ -35,6 +35,7 @@ openDbServer();
 const fixture = await import('./clinical-writer-composition.ts');
 fixture.seedComposition();
 const { patients } = await import('../schema.ts');
+const { activePatients } = await import('../patient-lifecycle.ts');
 const { db } = await import('../db.ts');
 const { encryptData, generateMasterKey } = await import('../security/security.ts');
 const { createAgentMandateStore } = await import('../agent-mandate-store.ts');
@@ -52,7 +53,7 @@ const actor = fixture.session.userId, generation = archiveGenerationForSession(f
 const clinic = 'synthetic-clinic', masterKey = await generateMasterKey();
 db.setKey(masterKey);
 database.prepare('INSERT INTO ambulatories (id, name) VALUES (?, ?)').run(clinic, 'Ambulatorio sintetico');
-export const charts = () => JSON.parse(JSON.stringify(dbServer.select().from(patients).all()));
+export const charts = () => JSON.parse(JSON.stringify(dbServer.select().from(patients).where(activePatients()).all()));
 mock.method(db.patients, 'toArray', async () => charts());
 mock.method(db.patients, 'query', () => ({ toArray: async () => charts() }));
 mock.method(db.patients, 'get', async (id: string) => charts().find((row: { id: string }) => row.id === id));

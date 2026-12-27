@@ -4,12 +4,12 @@ import { statusLabels, attestationLabel, therapyLabel } from '@/lib/clinical-att
 import { DiagnosisCodeChoice } from '@/components/diagnosis-code-choice';
 import { VisitCoverage } from '@/components/visit-coverage';
 import { patientDisplayName } from '@/lib/patient-identity';
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { CircleDashed, FileText, Inbox, NotebookPen } from 'lucide-react';
-import { AGENT_UNANSWERED, refreshAgentIncoming, applyReviewedAgentVisitAndCreatePatient, applyReviewedAgentVisits, canDiscardIncomingAgentVisit, chooseAgentRecipient, decideAgentVisitItem, discardIncomingAgentVisit, keepNewPatientIdentity, readIncomingAgentPdf, stageNewAgentVisitItem, type agentIncomingSnapshot } from '@/lib/agent-incoming';
-import { agentFields, visitTherapy, agentVisitSources, AGENT_CORRECTABLE_FIELDS, AGENT_THERAPY_STATUSES, AGENT_THERAPY_STATUS_NEEDED, MODEL_HYPOTHESIS_NEEDS_DECISION, agentCorrectionDropsDrugCodes, depositedWithoutCode, desktopProposalOrigin, agentItemAwaitsDecision, agentItemCanWrite, agentItemListUnreadable, agentItemDiscardAdmitted, agentItemCorrectable, clearVisitItems, agentVisitAwaitsReview, newAgentPatientBlock, newAgentPatientStarted, type AgentPatientIdentity, type AgentPhysicianChoices, type AgentVisitReview, type DraftAgentItemDecision } from '@/lib/agent-visit-review';
-import { agentProfileFields, isProfileKind, agentStructuredKind, type AgentCassetteIndexEntry, type AgentItemDecision } from '@/lib/agent-visit-application-contract';
+import { AGENT_UNANSWERED, refreshAgentIncoming, applyReviewedAgentVisitAndCreatePatient, applyReviewedAgentVisits, canDiscardIncomingAgentVisit, chooseAgentRecipient, currentDecisions, decideAgentVisitItem, discardIncomingAgentVisit, keepNewPatientIdentity, readIncomingAgentPdf, stageNewAgentVisitItem, type agentIncomingSnapshot } from '@/lib/agent-incoming';
+import { agentFields, visitTherapy, agentVisitSources, AGENT_CORRECTABLE_FIELDS, AGENT_THERAPY_STATUSES, AGENT_THERAPY_STATUS_NEEDED, MODEL_HYPOTHESIS_NEEDS_DECISION, agentCorrectionDropsDrugCodes, depositedWithoutCode, desktopProposalOrigin, agentItemAwaitsDecision, agentItemCanWrite, agentUnreadableList, agentItemDiscardAdmitted, agentItemCorrectable, clearVisitItems, agentVisitAwaitsReview, newAgentPatientBlock, newAgentPatientStarted, type AgentPatientIdentity, type AgentPhysicianChoices, type AgentVisitReview, type DraftAgentItemDecision } from '@/lib/agent-visit-review';
+import { agentStructuredKind, type AgentCassetteIndexEntry, type AgentItemDecision } from '@/lib/agent-visit-application-contract';
 import { AGENT_DOSAGE_NOT_STATED, agentReviewDay, agentReviewDisplayValue, agentReviewDocumentLabel, agentReviewFieldLabels as fieldLabels,
     agentReviewItemLabels, agentReviewShownFields } from '@/lib/agent-visit-review-labels';
 import surface from '@/components/record-surface.module.css';
@@ -25,8 +25,8 @@ import { useToast } from '@/components/ui/toast-provider';
 import css from './da-decidere.module.css';
 import { decisionBusy } from './decision-busy';
 import { FromChart } from './from-chart';
-import { ChartChoice, ChartDetails, namesakeBlock, NewChartDetails, NewPatient } from './new-patient';
-import { UNREADABLE_LIST } from '@/lib/encrypted-list';
+import { ChartChoice, ChartDetails, IslandHeader, namesakeBlock, NewChartDetails, NewPatient } from './new-patient';
+import { formatCountLabel } from '@/lib/format-count';
 import { tooltipProps } from '@/lib/ui/tooltip';
 
 type VisitItem = AgentVisitReview['visit']['items'][number];
@@ -44,6 +44,10 @@ function DecisionStatus({ feedback }: { feedback: DecisionFeedback }) {
     </span>;
 }
 
+export function Alert({ id, children }: { id?: string; children: ReactNode }) {
+    return children ? <p id={id} role="alert" className={css.alert}>{children}</p> : null;
+}
+
 const SOAP_LABELS: Record<string, string> = { S: 'Soggettivo', O: 'Obiettivo', A: 'Valutazione', P: 'Piano' };
 const DATE_FIELDS = new Set(['startDate', 'endDate', 'observedAt', 'date']);
 
@@ -55,9 +59,9 @@ function parseSoapSections(text: string) {
 
 const itemValues = (item: VisitItem) => agentFields(item.value.values);
 const headlineField: Record<string, string> = { therapy: 'drugName', allergy: 'substance', service: 'serviceName', diagnosis: 'description', exemption: 'code', observation: 'display', checkup: 'title' };
-function proposalHeadline(item: VisitItem, pdfLabels: ReadonlyMap<string, string> = new Map(), values = itemValues(item)): string {
+function proposalHeadline(item: VisitItem, documentLabel: (name: string) => string, values = itemValues(item)): string {
     const { kind } = item, main = values[headlineField[kind]!];
-    if (kind === 'pdf' && typeof item.value.name === 'string') return pdfLabels.get(item.value.name) ?? agentReviewDocumentLabel(item.value.name, null);
+    if (kind === 'pdf' && typeof item.value.name === 'string') return documentLabel(item.value.name);
     if (!main) return agentReviewItemLabels[kind];
     const details: Record<string, (string | undefined)[]> = {
         therapy: [main, values.dosage === AGENT_DOSAGE_NOT_STATED ? '' : values.dosage], diagnosis: [values.code, main], exemption: ['Esenzione ' + main],
@@ -112,8 +116,8 @@ function CorrectionForm({ item, values, busy, onChange, onCancel, onSave }: {
     </form>;
 }
 
-function StatusChoice({ item, chosen, busy, onChoose }: { item: VisitItem; chosen: string | undefined; busy: boolean; onChoose: (status: string) => void }) {
-    return <fieldset className={css.statusChoice} aria-label={'Stato di ' + proposalHeadline(item)}>
+function StatusChoice({ item, label, chosen, busy, onChoose }: { item: VisitItem; label: string; chosen: string | undefined; busy: boolean; onChoose: (status: string) => void }) {
+    return <fieldset className={css.statusChoice} aria-label={'Stato di ' + label}>
         <legend>{fieldLabels.status}</legend>
         {AGENT_THERAPY_STATUSES.map(status => <label key={status}>
             <input type="radio" name={'stato-' + item.id} value={status} checked={chosen === status} disabled={busy} onChange={() => onChoose(status)} />
@@ -134,7 +138,7 @@ export function ItemGestures({ choices, review, item, label, busy, missing, chos
         <Button {...tooltipProps('Riporta la proposta allo stato da decidere')} variant="text" disabled={busy} onClick={onUndo}>Annulla scelta</Button>
     </div>;
     const confirm = review.attributable?.get(item.id), cannotWrite = [busy, !agentItemCanWrite(review), review.excluded?.has(item.id)].some(Boolean);
-    const unreadable = isProfileKind(item.kind) && agentItemListUnreadable(review, item) && UNREADABLE_LIST[agentProfileFields[item.kind]];
+    const unreadable = agentUnreadableList(review, item);
     const canDiscard = canDiscardIncomingAgentVisit(review.visit.cassette) && agentItemDiscardAdmitted(review);
     const source = review.attestations?.get(item.id);
     const needsPdf = !review.newPatient && source?.status === 'documented' && (!chosen || chosen === source.status) && !review.appliedItemIds.includes(source.evidence?.attachmentId ?? '');
@@ -215,7 +219,7 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
         if (!decided || !saving.current()) setFeedback(current => current === saving ? null : current);
         else requestAnimationFrame(() => focusNextDecision(section));
     };
-    const applyVisit = async (review: AgentVisitReview, identity: AgentPatientIdentity | null | undefined, choices: AgentPhysicianChoices) => {
+    const applyVisit = async (review: AgentVisitReview, identity: AgentPatientIdentity | undefined, choices: AgentPhysicianChoices) => {
         const { id: visitId, revision } = review.visit.cassette;
         setNotice(null);
         setLatest(null);
@@ -246,28 +250,24 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
         </p>}
         {Array.from(applicationErrors, ([id, { message, registered }]) => listedIds.has(id) ? null : registered
             ? <p key={id} role="status" className={css.notice}><InkState state="dry">{message}</InkState></p>
-            : <p key={id} role="alert" className={css.alert}>{message}</p>)}
-        {pdfError && <p role="alert" className={css.alert}>{pdfError}</p>}
+            : <Alert key={id}>{message}</Alert>)}
+        <Alert>{pdfError}</Alert>
         {![displayed.length, unreadableVisits.length, busy, refreshing, error].some(Boolean) && (
             <section className={surface.tray} data-record-tray="in-arrivo" aria-labelledby="da-decidere-vuoto">
                 <div className={`${surface.island} ${css.empty}`}>
-                    <div className={surface.islandHeader}>
-                        <span className={surface.islandIcon} aria-hidden="true"><Inbox size={15} /></span>
-                        <h2 id="da-decidere-vuoto">Nessuna visita in attesa</h2>
-                    </div>
+                    <IslandHeader icon={Inbox}><h2 id="da-decidere-vuoto">Nessuna visita in attesa</h2></IslandHeader>
                     <p>Le visite depositate da Codex compaiono qui per la conferma prima di entrare in cartella.</p>
                 </div>
             </section>
         )}
-        {unreadableVisits.map(cassette => {
-            const applicationError = applicationErrors.get(cassette.id);
-            return <section key={cassette.id} className={surface.tray} aria-label={'Visita ' + cassette.id}>
+        {unreadableVisits.map(cassette => (
+            <section key={cassette.id} className={surface.tray} aria-label={'Visita ' + cassette.id}>
                 <h2 className={surface.zoneTitle}>Visita depositata {formatDepositTime(cassette.depositedAt)}</h2>
-                {applicationError && <p role="alert" className={css.alert}>{applicationError.message}</p>}
-                <p role="alert" className={css.alert}>Non è stato possibile leggere la visita. Premi Aggiorna per riprovare.</p>
+                <Alert>{applicationErrors.get(cassette.id)?.message}</Alert>
+                <Alert>Non è stato possibile leggere la visita. Premi Aggiorna per riprovare.</Alert>
                 <Button {...tooltipProps('Toglie la visita dalla coda senza scrivere nulla in cartella')} variant="text" disabled={busy || !canDiscardIncomingAgentVisit(cassette)} onClick={() => { void discardVisit(cassette); }}>Scarta la visita</Button>
-            </section>;
-        })}
+            </section>
+        ))}
         {displayed.map(review => {
             const { visit, patient, newPatient, recipient } = review, unnamed = depositedWithoutCode(review), chart = patient ?? review.registered, { id, revision } = visit.cassette, target = feedback?.review.visit.cassette;
             const active = target?.id === id && target.revision === revision ? feedback : null;
@@ -279,17 +279,16 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
             const pdfByName = new Map(pdfItems.filter(item => typeof item.value.name === 'string').map(item => [String(item.value.name), item.id]));
             const pdfLabels = documentLabels(visit.items);
             const pdfLabel = (name: string) => pdfLabels.get(name) ?? agentReviewDocumentLabel(name, null);
-            const headline = (item: VisitItem) => proposalHeadline(item, pdfLabels);
+            const headline = (item: VisitItem) => proposalHeadline(item, pdfLabel);
             const notes = pending.filter(item => item.kind === 'note'), transcriptions = pending.filter(item => item.kind === 'transcription');
             const proposals = pending.filter(item => agentStructuredKind(item.kind));
-            const applicationError = applicationErrors.get(id), draft = drafts[id];
+            const applicationError = applicationErrors.get(id), decisions = currentDecisions(drafts, visit.cassette);
             const batchError = applicationError?.fromBatch ? applicationError.message : null;
-            const itemError = applicationError?.itemId ? applicationError : null;
-            const visitError = itemError || batchError ? null : applicationError?.message, retry = visitError === AGENT_UNANSWERED;
-            const decisions = draft?.revision === revision ? draft.decisions : {};
-            const identityKey = id + ':' + revision, identity = newPatient && (identities[identityKey] ?? newPatient.proposed);
-            const identityBlock = newPatient && identity ? newAgentPatientBlock(newPatient, identity) ?? namesakeBlock(patients, identity) : undefined;
+            const visitError = applicationError?.itemId || batchError ? null : applicationError?.message, retry = visitError === AGENT_UNANSWERED;
+            const identityKey = id + ':' + revision, creation = newPatient && { review: newPatient, identity: identities[identityKey] ?? newPatient.proposed }, identity = creation?.identity;
+            const identityBlock = creation ? newAgentPatientBlock(creation.review, creation.identity) ?? namesakeBlock(patients, creation.identity) : undefined;
             const statusKey = (itemId: string) => identityKey + ':' + itemId;
+            const lacksStatus = (itemId: string) => review.itemNeeds.has(itemId) && !chosenStatus[statusKey(itemId)];
             const physicianChoices = Object.fromEntries(visit.items.map(({ id }) => [id, { status: chosenStatus[statusKey(id)] ?? '', attestation: labels[statusKey(id)] ?? '' }]));
             const { selected, deferredItemIds, block } = clearVisitItems(review, decisions, physicianChoices);
             const itemBlock = clearVisitItems(selected, decisions, physicianChoices).block
@@ -301,7 +300,7 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
             const alerts = (id: string, messages: string[]) => messages.length > 0 && <div id={id} className={`${surface.island} ${css.blockers}`}>
                 {messages.map((message, index) => <p role="alert" key={index}>{message}</p>)}
             </div>;
-            const isApplicable = !identityBlock && agentVisitAwaitsReview(selected, identity ?? undefined, decisions, physicianChoices);
+            const isApplicable = !identityBlock && agentVisitAwaitsReview(selected, identity, decisions, physicianChoices);
             const deposited = agentFields(visit.anchor), restored = !canDiscardIncomingAgentVisit(visit.cassette);
             const fiscalCode = restored || review.appliedItemIds.length ? chart?.taxCode : deposited.fiscalCode;
             const visitDay = unnamed && agentFields(visit.items[0]?.value).date, creating = identity && (!recipient || newAgentPatientStarted(identity)) ? identity : undefined;
@@ -309,13 +308,13 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
                 : isApplicable && !deferredItemIds.length ? { label: decided.length ? 'Decisa in parte' : identity ? 'Da confermare' : 'Pronta da applicare', pill: surface.pillSuccess }
                 : { label: 'Da verificare', pill: surface.pillWarning };
             const contents = [notes.length && 'Nota', transcriptions.length && 'Trascrizione', pdfItems.length && `${pdfItems.length} PDF`,
-                proposals.length && (proposals.length === 1 ? '1 proposta' : `${proposals.length} proposte`)].filter(Boolean).join(' · ');
+                proposals.length && formatCountLabel(proposals.length, 'proposta', 'proposte')].filter(Boolean).join(' · ');
             const itemMessages = (item: VisitItem) => review.itemBlockers.get(item.id)?.map(message => <p key={message} className={css.itemBlocker}>{message}</p>);
             const gestures = (item: VisitItem, therapy?: ReturnType<typeof visitTherapy>) => {
-                const key = statusKey(item.id), status = chosenStatus[key], code = codeChoices[key];
+                const key = statusKey(item.id), code = codeChoices[key];
                 return <>
-                    {itemError?.itemId === item.id ? <p role="alert" className={css.itemAlert}>{itemError.message}</p> : null}
-                    {active?.itemId === item.id ? <DecisionStatus feedback={active} /> : correcting?.key === key ? null : <ItemGestures chosen={labels[key]} therapy={therapy} review={review} item={item} label={headline(item)} busy={busy} missing={review.itemNeeds.has(item.id) && !status || review.attestations?.get(item.id)?.status === 'to_verify' && !labels[key]} draft={decisions[item.id]}
+                    {applicationError?.itemId === item.id ? <p role="alert" className={css.itemAlert}>{applicationError.message}</p> : null}
+                    {active?.itemId === item.id ? <DecisionStatus feedback={active} /> : correcting?.key === key ? null : <ItemGestures chosen={labels[key]} therapy={therapy} review={review} item={item} label={headline(item)} busy={busy} missing={lacksStatus(item.id) || review.attestations?.get(item.id)?.status === 'to_verify' && !labels[key]} draft={decisions[item.id]}
                         onCorrect={() => setCorrecting({ key, values: itemValues(item) })}
                         onUndo={() => stageNewAgentVisitItem(id, revision, item.id, null)}
                         choices={{ ...physicianChoices[item.id], ...(code && { code: code.code, system: code.system }) }}
@@ -338,22 +337,18 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
                         <Link {...tooltipProps('Apre la scheda del paziente collegato')} href={`/patients/${review.patient.id}/modules`} className={surface.islandAction}>Apri scheda</Link>
                     ) : null}
                 </div>
-                {batchError && <p id={batchErrorId} role="alert" className={css.alert}>{batchError}</p>}
+                <Alert id={batchErrorId}>{batchError}</Alert>
                 {alerts(visitBlockersId, review.blockers)}
                 {recipient && <ChartChoice id={`visita-${id}-scelta`} recipient={recipient} patients={patients} identity={identities[identityKey]} canCreate={Boolean(newPatient)} disabled={busy} documentLabel={pdfLabel}
                     onIdentity={value => keepNewPatientIdentity(identityKey, value)} onChoose={choice => { void chooseAgentRecipient(identityKey, choice, patients); }} />}
                 {review.patient && <FromChart patientId={review.patient.id} visitId={visit.cassette.id} open={chartVisit === visit.cassette.id}
                     onOpenChange={open => setOpenVisit(open ? visit.cassette.id : null)} />}
-                {review.newPatient && identity && <NewPatient key={review.newPatient.ambulatoryId} id={`visita-${visit.cassette.id}-scheda`} review={review.newPatient} patients={recipient?.own === '' ? [] : patients} identity={identity} blocked={review.blockers.length > 0} disabled={busy}
+                {creation && <NewPatient key={creation.review.ambulatoryId} id={`visita-${visit.cassette.id}-scheda`} review={creation.review} patients={recipient?.own === '' ? [] : patients} identity={creation.identity} blocked={review.blockers.length > 0} disabled={busy}
                     documentLabel={pdfLabel} onChange={value => keepNewPatientIdentity(identityKey, value)} />}
 
                 {pdfItems.length > 0 && (
                     <section className={surface.island} aria-label="PDF della visita">
-                        <div className={surface.islandHeader}>
-                            <span className={surface.islandIcon} aria-hidden="true"><FileText size={15} /></span>
-                            <h3>PDF</h3>
-                            <span className={css.pdfCount}>{pdfItems.length}</span>
-                        </div>
+                        <IslandHeader icon={FileText}><h3>PDF</h3><span className={css.pdfCount}>{pdfItems.length}</span></IslandHeader>
                         {pdfItems.map(item => <div key={item.id} className={css.pdfDecision}>
                             {typeof item.value.name === 'string' ? <button {...tooltipProps('Mostra il PDF allegato alla visita')} type="button" className="mf-button-secondary" disabled={openingPdf}
                                 onClick={() => { void showPdf(visit.cassette.id, visit.cassette.revision, item.id); }}>
@@ -369,10 +364,7 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
                 {notes.map(item => {
                     const noteText = agentFields(item.value).text ?? '', soap = parseSoapSections(noteText);
                     return <article key={item.id} className={surface.island}>
-                        <div className={surface.islandHeader}>
-                            <span className={surface.islandIcon} aria-hidden="true"><NotebookPen size={15} /></span>
-                            <h3>{agentReviewItemLabels[item.kind]}</h3>
-                        </div>
+                        <IslandHeader icon={NotebookPen}><h3>{agentReviewItemLabels[item.kind]}</h3></IslandHeader>
                         {soap ? <dl className={css.soap}>
                             {soap.map((body, index) => <div key={index}><dt>{SOAP_LABELS[body[0]!]}</dt><dd>{body}</dd></div>)}
                         </dl> : <p className={css.prose}>{noteText}</p>}
@@ -400,17 +392,15 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
                                 const candidates = review.candidates?.get(item.id);
                                 const choice = codeChoices[statusKey(item.id)];
                                 const correction = decision?.correction;
-                                if (correction) {
-                                    if (correction.unitCode !== undefined && correction.unitCode !== shownValues.unitCode) shownValues.unit = correction.unitCode;
-                                    Object.assign(shownValues, correction);
-                                }
+                                if (correction?.unitCode !== undefined && correction.unitCode !== shownValues.unitCode) shownValues.unit = correction.unitCode;
+                                Object.assign(shownValues, correction);
                                 const proposed = review.attestations?.get(item.id);
                                 const chosen = labels[statusKey(item.id)];
-                                const asksStatus = !decision && review.itemNeeds.has(item.id);
+                                const asksStatus = review.itemNeeds.has(item.id);
                                 const state = decision ? null
                                     : therapy?.equivalent || review.inRecordItemIds.includes(item.id) ? { label: 'Già in scheda', pill: surface.pillNeutral }
                                     : [blocked, therapy?.reason, therapy?.target].some(Boolean) ? { label: 'Da verificare', pill: surface.pillWarning }
-                                    : asksStatus && !chosenStatus[statusKey(item.id)] ? { label: 'Manca lo stato', pill: surface.pillWarning } : null;
+                                    : lacksStatus(item.id) ? { label: 'Manca lo stato', pill: surface.pillWarning } : null;
                                 return <article key={item.id} className={`${surface.islandProposal} ${css.proposal}`}>
                                     <div className={`${surface.islandHeader} ${css.proposalHeader}`}>
                                         <span className={surface.islandIcon} aria-hidden="true"><CircleDashed size={15} /></span>
@@ -419,7 +409,7 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
                                     </div>
                                     <div className={css.proposalBody}>
                                         <div className={css.proposalFacts}>
-                                            <p className={css.headline}>{proposalHeadline(item, pdfLabels, shownValues)}</p>
+                                            <p className={css.headline}>{proposalHeadline(item, pdfLabel, shownValues)}</p>
                                             {item.kind === 'therapy' && therapyLabel(shownValues) && <small>{therapyLabel(shownValues)}</small>}
                                             {proposed && !decision && <fieldset className={css.statusChoice}>
                                                 <legend>Provenienza</legend>
@@ -461,20 +451,22 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
                                             {typeof item.value.quote === 'string' && <blockquote className={css.quote}>{item.value.quote}</blockquote>}
                                         </aside>
                                     </div>
-                                    {!decision && !edit && candidates && blocked && <>
-                                        <DiagnosisCodeChoice id={item.id} locked={busy} options={candidates}
-                                            selected={choice?.selection ?? choice?.code} documentCode={shownValues.code} documentSystem={shownValues.system}
-                                            chooseCode={(code, system, selection) => setCodeChoices(current => ({ ...current, [statusKey(item.id)]: { code, system, selection } }))} />
-                                        {!review.attributable?.has(item.id) && <Button {...tooltipProps('Conferma la diagnosi con la scelta indicata')} variant="secondary" disabled={busy || !choice || !agentItemCanWrite(review)}
-                                            onClick={() => { if (choice) void decide(review, item.id, 'correct', { attestation: chosen ?? '', code: choice.code, system: choice.system }); }}>Conferma diagnosi</Button>}
+                                    {!decision && <>
+                                        {!edit && candidates && blocked && <>
+                                            <DiagnosisCodeChoice id={item.id} locked={busy} options={candidates}
+                                                selected={choice?.selection ?? choice?.code} documentCode={shownValues.code} documentSystem={shownValues.system}
+                                                chooseCode={(code, system, selection) => setCodeChoices(current => ({ ...current, [statusKey(item.id)]: { code, system, selection } }))} />
+                                            {!review.attributable?.has(item.id) && <Button {...tooltipProps('Conferma la diagnosi con la scelta indicata')} variant="secondary" disabled={busy || !choice || !agentItemCanWrite(review)}
+                                                onClick={() => { if (choice) void decide(review, item.id, 'correct', { attestation: chosen ?? '', code: choice.code, system: choice.system }); }}>Conferma diagnosi</Button>}
+                                        </>}
+                                        {itemMessages(item)}
+                                        {asksStatus && !edit ? <>
+                                            <p className={css.itemBlocker}>{review.statusMessages?.get(item.id) ?? AGENT_THERAPY_STATUS_NEEDED}</p>
+                                            {agentItemAwaitsDecision(review, item.id) ? <StatusChoice item={item} label={headline(item)} chosen={chosenStatus[statusKey(item.id)]} busy={busy}
+                                                onChoose={status => setChosenStatus(current => ({ ...current, [statusKey(item.id)]: status }))} /> : null}
+                                        </> : null}
+                                        {therapy?.reason && <p className={css.itemBlocker}>{therapy.reason}</p>}
                                     </>}
-                                    {!decision && itemMessages(item)}
-                                    {asksStatus && !edit ? <>
-                                        <p className={css.itemBlocker}>{review.statusMessages?.get(item.id) ?? AGENT_THERAPY_STATUS_NEEDED}</p>
-                                        {agentItemAwaitsDecision(review, item.id) ? <StatusChoice item={item} chosen={chosenStatus[statusKey(item.id)]} busy={busy}
-                                            onChoose={status => setChosenStatus(current => ({ ...current, [statusKey(item.id)]: status }))} /> : null}
-                                    </> : null}
-                                    {!decision && therapy?.reason && <p className={css.itemBlocker}>{therapy.reason}</p>}
                                     {gestures(item, therapy)}
                                 </article>;
                             })}

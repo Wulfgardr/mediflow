@@ -129,36 +129,16 @@ function verifyCassetteModels(jar, outputDir, dataDir) {
 }
 
 function verifyFirstVisitRecipient(jar, outputDir, dataDir) {
-    const modelDir = path.join(ROOT, 'docs/formal/first-visit-recipient');
-    verifyCoverageHashes(ROOT, 'docs/formal/first-visit-recipient/coverage.json');
-    const config = fs.readFileSync(path.join(modelDir, 'MC.cfg'), 'utf8');
-    const model = { modelDir, tlaFile: 'FirstVisitRecipient.tla' };
-    runTlc(jar, outputDir, 'first-recipient-current', { ...model, configText: config });
-    for (const [flag, rule] of [['CheckRecipient', 'FirstRecipient'], ['CheckGeneration', 'OriginalArchive']]) {
-        runTlc(jar, outputDir, 'first-recipient-mutant-' + flag, {
-            ...model, configText: config.replace(flag + ' = TRUE', flag + ' = FALSE'), expectViolation: rule,
-        });
-    }
-    for (const witness of ['NoValidCommitWitness', 'NoVersionConflictWitness', 'NoReplacementConflictWitness']) {
-        runTlc(jar, outputDir, 'first-recipient-reach-' + witness, {
-            ...model, configText: config.replace(/^INVARIANTS .*$/m, 'INVARIANT ' + witness), expectViolation: witness,
-        });
-    }
-    const file = 'lib/agent-incoming.test.ts';
-    const title = 'first visit recipient follows the reviewed chart across selection and archive changes';
-    const runner = 'scripts/run-strip-types.mjs';
-    const args = ['--test', '--test-reporter=tap', '--test-name-pattern', title];
-    const env = { MEDIFLOW_DATA_DIR: dataDir };
-    runCommand(outputDir, 'first-recipient-code-current', process.execPath, [runner, ...args, file],
-        (status, log) => status === 0 && log.includes(' - ' + title) && /^# pass 1$/m.test(log) && /^# fail 0$/m.test(log), env);
-    withCodeCopy(outputDir, 'first-recipient', scratch => {
-        const source = path.join(scratch, 'lib/agent-incoming.ts');
-        const original = fs.readFileSync(source, 'utf8');
-        const comparison = 'plan.patientId !== existing.patient.id || ';
-        if (original.split(comparison).length !== 2) throw new Error('Review the first recipient comparison before updating its mutant');
-        fs.writeFileSync(source, original.replace(comparison, ''));
-        runCommand(outputDir, 'first-recipient-code-mutant', process.execPath, [path.join(scratch, runner), ...args, path.join(scratch, file)],
-            (status, log) => status === 1 && log.includes('ERR_ASSERTION') && log.includes('a different first recipient must never be presented'), env);
+    checkModel(jar, outputDir, 'first-visit-recipient', 'FirstVisitRecipient', [
+        ['CheckRecipient = TRUE', 'CheckRecipient = FALSE', 'FirstRecipient'],
+        ['CheckGeneration = TRUE', 'CheckGeneration = FALSE', 'OriginalArchive'],
+    ], ['NoValidCommitWitness', 'NoVersionConflictWitness', 'NoReplacementConflictWitness']);
+    checkRuntimePair(outputDir, dataDir, {
+        name: 'first-recipient', file: 'lib/agent-incoming.test.ts',
+        title: 'first visit recipient follows the reviewed chart across selection and archive changes',
+        source: 'lib/agent-incoming.ts',
+        anchor: 'plan.patientId !== existing.patient.id || ', replacement: '',
+        assertion: 'a different first recipient must never be presented',
     });
 }
 
@@ -250,7 +230,7 @@ function checkRuntimePair(outputDir, dataDir, { name, file, title, source, ancho
     const args = ['--test', '--test-reporter=tap', '--test-name-pattern', title];
     const env = { MEDIFLOW_DATA_DIR: dataDir };
     runCommand(outputDir, name + '-code-current', process.execPath, [runner, ...args, file],
-        (status, log) => status === 0 && log.includes(title) && /^# pass 1$/m.test(log) && /^# fail 0$/m.test(log), env);
+        (status, log) => status === 0 && log.includes(' - ' + title) && /^# pass 1$/m.test(log) && /^# fail 0$/m.test(log), env);
     withCodeCopy(outputDir, name, scratch => {
         const target = path.join(scratch, source);
         const original = fs.readFileSync(target, 'utf8');
@@ -383,10 +363,24 @@ function verifyItemDecision(jar, outputDir, dataDir) {
     checkRuntimePair(outputDir, dataDir, {
         name, file: 'lib/agent-visit-item-decision.test.ts', title: 'the proposals of one visit never reach a second chart',
         source: 'lib/agent-visit-application.ts',
-        anchor: "        } else {\n            requireRegisteredRecipient(cassette.id, input.patientId);",
+        anchor: "        } else {\n            requireRegisteredRecipient(input);",
         replacement: '        } else {',
         assertion: 'a kept proposal must never reach a second chart',
     });
+    checkModel(jar, outputDir, name + '/partial', 'PartialRecipient', [
+        ['CheckVersion = TRUE', 'CheckVersion = FALSE', 'CurrentPlan'],
+        ['CheckReview = TRUE', 'CheckReview = FALSE', 'ReviewedIdentity'],
+        ['CheckMissing = TRUE', 'CheckMissing = FALSE', 'ReviewedGap'],
+    ], ['NoRenewedReviewWitness', 'NoUnrelatedEditWitness'], { coveragePath: name + '/coverage.json' });
+    for (const part of ['voce', 'resto']) {
+        checkRuntimePair(outputDir, dataDir, {
+            name: name + '-partial-' + part, file: 'lib/visit-recipient-identity.test.ts',
+            title: 'visita parziale, ' + part + ': rileggere solo la versione non autorizza la scrittura dopo un cambio di persona',
+            source: 'lib/agent-visit-application.ts',
+            anchor: 'recipientCheck !== recipientCheckedAt || ', replacement: '',
+            assertion: 'la versione riletta da sola non basta',
+        });
+    }
 }
 
 function passedSuiteWith(title) {

@@ -20,7 +20,7 @@ type PhysicianProfile = { doctorTaxCode?: string };
 type VisitDraft = { revision: number; decisions: DraftAgentVisitDecisions };
 type ApplicationError = { message: string; itemId?: string; fromBatch?: boolean; registered?: boolean };
 
-export type ListedPatient = Pick<Patient, 'id' | 'firstName' | 'lastName' | 'taxCode' | 'birthDate' | 'birthYear' | 'isArchived' | 'version'>;
+export type ListedPatient = Pick<Patient, 'id' | 'firstName' | 'lastName' | 'taxCode' | 'birthDate' | 'birthYear' | 'birthDatePrecision' | 'identifierType' | 'isArchived' | 'version'>;
 
 type Incoming = {
     visits: AgentVisitReview[]; unreadableVisits: AgentCassetteIndexEntry[]; patients: ListedPatient[];
@@ -40,8 +40,10 @@ export function subscribeAgentIncoming(listener: () => void) { listeners.add(lis
 function publish(value: Incoming) { snapshot = value; publishAgentIncomingCount(value.visits.length + value.unreadableVisits.length); for (const listener of listeners) listener(); }
 
 const recipients = new Map<string, { choice: AgentRecipientChoice; identity: string }>();
-const chosenIdentity = (patients: readonly ListedPatient[], id: string) => id && JSON.stringify(patients.filter(patient => patient.id === id)
-    .map(({ firstName, lastName, taxCode, birthDate, birthYear, isArchived }) => [firstName, lastName, taxCode, birthDate, birthYear, isArchived]));
+const chosenIdentity = (patients: readonly ListedPatient[], id: string) => JSON.stringify(patients.filter(patient => patient.id === id)
+    .map(({ firstName, lastName, taxCode, identifierType, birthDate, birthYear, birthDatePrecision, isArchived }) => [firstName, lastName, taxCode, identifierType, birthDate, birthYear, birthDatePrecision, isArchived]));
+const rememberRecipient = (visitRevision: string, choice: AgentRecipientChoice, patients: readonly ListedPatient[]) =>
+    recipients.set(visitRevision, { choice, identity: chosenIdentity(patients, choice.chartId) });
 const revisionKey = ({ id, revision }: Pick<AgentCassetteIndexEntry, 'id' | 'revision'>) => id + ':' + revision;
 function emptyAgentIncoming() { validatedVisits.clear(); recipients.clear(); publish(empty); }
 
@@ -50,6 +52,8 @@ function applicationErrorsWithout(ids: readonly string[]) {
     ids.forEach(id => errors.delete(id));
     return errors;
 }
+export const currentDecisions = (drafts: Incoming['drafts'], { id, revision }: Pick<AgentCassetteIndexEntry, 'id' | 'revision'>): DraftAgentVisitDecisions =>
+    drafts[id]?.revision === revision ? drafts[id].decisions : {};
 const withoutDraft = (id: string) => Object.fromEntries(Object.entries(snapshot.drafts).filter(([key]) => key !== id));
 const queued = (id: string) => snapshot.visits.find(({ visit }) => visit.cassette.id === id);
 function publishApplicationError(visitId: string, error: ApplicationError) {
@@ -224,9 +228,9 @@ async function readAgentIncoming(signal: AbortSignal, readPdf?: Parameters<typeo
                     const known = queued(row.id);
                     if (known && inspected.get(known) === cassette + chart(known)) { visits.push(known); continue; }
                     const key = revisionKey(row), selected = recipients.get(key);
-                    if (selected && !row.appliedItemIds.length && selected.identity !== chosenIdentity(patients, selected.choice.chartId)) {
-                        recipients.set(key, { choice: { chartId: '', owners: selected.choice.owners }, identity: '' });
-                        publishApplicationError(row.id, { message: 'I dati della scheda sono cambiati. Controllali e scegli di nuovo la persona.' });
+                    if (selected && selected.identity !== chosenIdentity(patients, selected.choice.chartId)) {
+                        rememberRecipient(key, { chartId: '', owners: selected.choice.owners }, patients);
+                        if (!row.appliedItemIds.length) publishApplicationError(row.id, { message: 'I dati della scheda sono cambiati. Controllali e scegli di nuovo la persona.' });
                     }
                     review = await inspectAgentVisit(row, patients, profile.doctorTaxCode ?? null, signal, readPdf, ambulatoryId, recipients.get(key)?.choice);
                 } catch (error) {
@@ -332,10 +336,9 @@ async function applyReviews(ids: string[], { confirmation, batch = false, choice
                 if (before && !review && snapshot.unreadableVisits.some(visit => visit.id === id)) throw new Error(notApplied);
                 if (!review) continue;
                 if (!before || !sameReviewedVisit(before, review)) throw new Error(notApplied);
-                const { patient, visit: { cassette: { revision } } } = review;
+                const { patient, visit: { cassette } } = review, { revision } = cassette;
                 if (confirmation && (!confirmation.identity || confirmation.visitId !== id || confirmation.revision !== revision)) throw new Error(notApplied);
-                const identity = confirmation?.identity, draft = snapshot.drafts[id];
-                const decisions = draft?.revision === revision ? draft.decisions : undefined;
+                const identity = confirmation?.identity, decisions = currentDecisions(snapshot.drafts, cassette);
                 const choices = labels ? Object.fromEntries(review.visit.items.map(item =>
                     [item.id, { attestation: labels[id + ':' + revision + ':' + item.id] ?? '' }])) : individual;
                 const group = batch ? review : clearVisitItems(review, decisions, choices).selected;
@@ -369,8 +372,7 @@ export function stageNewAgentVisitItem(visitId: string, revision: number, itemId
     const review = queued(visitId);
     if (snapshot.busy || !review || !agentVisitTakesDrafts(review) || review.visit.cassette.revision !== revision || !agentItemAwaitsDecision(review, itemId)
         || (decision && decision.decision !== 'discard' && !agentItemCanWrite(review))) return false;
-    const existing = snapshot.drafts[visitId];
-    const decisions = { ...(existing?.revision === revision ? existing.decisions : {}) };
+    const decisions = { ...currentDecisions(snapshot.drafts, review.visit.cassette) };
     if (decision) decisions[itemId] = decision;
     else delete decisions[itemId];
     const drafts = withoutDraft(visitId);
@@ -384,12 +386,21 @@ export function keepNewPatientIdentity(visitRevision: string, identity: AgentPat
 }
 
 export async function chooseAgentRecipient(visitRevision: string, choice: AgentRecipientChoice, shown: readonly ListedPatient[] = snapshot.patients): Promise<void> {
-    recipients.set(visitRevision, { choice, identity: chosenIdentity(shown, choice.chartId) });
+    rememberRecipient(visitRevision, choice, shown);
     publish({ ...snapshot, applicationErrors: applicationErrorsWithout([visitRevision.split(':')[0]!]), identities: { ...snapshot.identities, [visitRevision]: undefined }, visits: snapshot.visits.map(review => review.recipient && revisionKey(review.visit.cassette) === visitRevision
         ? { ...review, patient: null, newPatient: null, recipient: { ...review.recipient, choice } } : review) });
     reading.abort();
     await inFlight;
     await refreshAgentIncoming();
+}
+
+async function postItemDecision<T extends Record<string, unknown> & { eventId: string }>(input: object, expected: Partial<T>, signal: AbortSignal, patientId?: string): Promise<T> {
+    const response = await postIncoming('/items', input, signal, patientId);
+    if (!response.ok) throw refused(response, notDecided);
+    const receipt: T = await response.json();
+    signal.throwIfAborted();
+    if (!matches(receipt, expected) || !receipt.eventId) throw new Error('Ricevuta non verificabile. Rileggi la visita.');
+    return receipt;
 }
 
 export function discardIncomingAgentVisit(cassette: AgentCassetteIndexEntry): Promise<void> {
@@ -398,11 +409,7 @@ export function discardIncomingAgentVisit(cassette: AgentCassetteIndexEntry): Pr
     return writeAgentIncoming(async signal => {
         publish({ ...snapshot, applicationErrors: applicationErrorsWithout([visitId]) });
         try {
-            const response = await postIncoming('/items', { visitId, cassetteRevision, decision: 'discard_visit' }, signal);
-            if (!response.ok) throw new Error(message);
-            const receipt: AgentVisitDiscardReceipt = await response.json();
-            signal.throwIfAborted();
-            if (!matches(receipt, { status: 'discarded', visitId }) || !receipt.eventId) throw new Error(message);
+            await postItemDecision<AgentVisitDiscardReceipt>({ visitId, cassetteRevision, decision: 'discard_visit' }, { status: 'discarded', visitId }, signal);
             publish({ ...snapshot, drafts: withoutDraft(visitId), visits: snapshot.visits.filter(({ visit }) => visit.cassette.id !== visitId),
                 unreadableVisits: snapshot.unreadableVisits.filter(visit => visit.id !== visitId) });
         } catch {
@@ -423,11 +430,7 @@ export async function decideAgentVisitItem(reviewed: AgentVisitReview, itemId: s
             const reopened = decision === 'discard' ? review : await reopenForApplication(review, signal);
             const input = await prepareAgentItemDecision(reopened, itemId, decision, signal, correction);
             if (!input) throw new Error(notDecided);
-            const response = await postIncoming('/items', input, signal, reopened.patient?.id ?? '');
-            if (!response.ok) throw refused(response, notDecided);
-            const receipt: AgentItemDecisionReceipt = await response.json();
-            signal.throwIfAborted();
-            if (!matches(receipt, { status: 'decided', visitId, itemId, decision }) || !receipt.eventId) throw new Error('Ricevuta non verificabile. Rileggi la visita.');
+            const receipt = await postItemDecision<AgentItemDecisionReceipt>(input, { status: 'decided', visitId, itemId, decision }, signal, reopened.patient?.id ?? '');
             if (decision !== 'discard') notifyDbChange();
             const patient = reopened.patient && receipt.patientVersion ? { ...reopened.patient, version: receipt.patientVersion } : reopened.patient;
             const marked = (ids: string[], add: boolean) => add ? [...new Set([...ids, itemId])] : ids;

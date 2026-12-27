@@ -1,39 +1,35 @@
 'use client';
 
-const isDocumentFocused = () => typeof document !== 'undefined'
-    && (typeof document.hasFocus !== 'function' || document.hasFocus());
+function canCopy(signal?: AbortSignal) {
+    return !signal?.aborted && typeof document !== 'undefined'
+        && (typeof document.hasFocus !== 'function' || document.hasFocus());
+}
 
-export async function copyToClipboard(text: string): Promise<boolean> {
-    if (!isDocumentFocused()) return false;
+export async function copyToClipboard(text: string, signal?: AbortSignal): Promise<boolean> {
+    if (!canCopy(signal)) return false;
     try {
-        if (globalThis.navigator?.clipboard?.writeText) {
+        if (typeof globalThis.navigator?.clipboard?.writeText === 'function') {
             await navigator.clipboard.writeText(text);
             return true;
         }
     } catch {
         console.warn('SISS clipboard write unavailable');
-        if (!isDocumentFocused()) return false;
+        if (!canCopy(signal)) return false;
     }
 
     try {
-        const textArea = document.createElement('textarea');
-        textArea.value = text;
-        textArea.setAttribute('readonly', '');
-        textArea.style.position = 'fixed';
-        textArea.style.left = '-999999px';
-        textArea.style.top = '0';
-        document.body.appendChild(textArea);
+        const field = document.createElement('textarea');
+        field.setAttribute('readonly', '');
+        Object.assign(field.style, { position: 'fixed', left: '-999999px', top: '0' });
+        document.body.appendChild(field);
         try {
-            textArea.focus();
-            textArea.select();
-            return document.execCommand('copy');
+            field.value = text;
+            field.focus();
+            field.select();
+            return !signal?.aborted && document.execCommand('copy');
         } finally {
-            textArea.value = '';
-            try {
-                textArea.remove();
-            } catch {
-                console.warn('SISS clipboard cleanup unavailable');
-            }
+            field.value = '';
+            field.remove();
         }
     } catch {
         console.warn('SISS fallback copy unavailable');

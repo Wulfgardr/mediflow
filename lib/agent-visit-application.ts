@@ -4,9 +4,11 @@ import { rejectLockedFieldWrite } from './locked-field-write-admission';
 import { rejectUnreadFieldWrite } from './locked-field-read-proof';
 import { createHash } from 'node:crypto';
 import { normalizeObservationCreateInput } from './api-v1-clinical-write-normalization';
-import { and, eq, inArray, isNull, ne, or } from 'drizzle-orm';
+import { z } from 'zod';
+import { parseJsonContent } from './closed-object-schema';
+import { and, eq, gt, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { dbServer } from './db-server';
-import { agentCassettes, patients, auditEvents, therapies, observations, servicePrescriptions, ambulatories, patientsToAmbulatories, patientRetiredIds } from './schema';
+import { agentCassettes, patients, auditEvents, therapies, observations, servicePrescriptions, ambulatories, patientsToAmbulatories, patientRetiredIds, entries } from './schema';
 import { activePatients } from './patient-lifecycle';
 import { findPatientNamesakes, hasPatientIdentifierConflict } from './patient-identifier-conflict';
 import { formatPatientNamePart, birthDateMatchesTaxCode, birthError, identifierError, PATIENT_NAMESAKE_REVIEW, seenChart } from './patient-identity';
@@ -39,12 +41,8 @@ export function agentConfirmationPatientState(patientId: string, expectedVersion
     const patient = dbServer.select({ id: patients.id, version: patients.version, archived: patients.isArchived })
         .from(patients).where(and(eq(patients.id, patientId), activePatients())).get();
     if (!patient || patient.archived || patient.version !== expectedVersion) throw new AgentApplicationDenied(409);
-    const rows = [
-        dbServer.select({ id: therapies.id, version: therapies.version }).from(therapies).where(eq(therapies.patientId, patientId)).orderBy(therapies.id).all(),
-        dbServer.select({ id: observations.id, version: observations.version }).from(observations).where(eq(observations.patientId, patientId)).orderBy(observations.id).all(),
-        dbServer.select({ id: servicePrescriptions.id, version: servicePrescriptions.version }).from(servicePrescriptions)
-            .where(eq(servicePrescriptions.patientId, patientId)).orderBy(servicePrescriptions.id).all(),
-    ];
+    const rows = [therapies, observations, servicePrescriptions].map(table =>
+        dbServer.select({ id: table.id, version: table.version }).from(table).where(eq(table.patientId, patientId)).orderBy(table.id).all());
     return confirmationDigest(JSON.stringify([patient, rows]));
 }
 
@@ -58,6 +56,11 @@ export function agentConfirmationFiscalCode(patientId: string): string {
 export class AgentApplicationDenied extends Error {
     constructor(readonly status: 403 | 404 | 409 | 412, readonly refusal?: Readonly<{ code: string; error: string; field?: string; namesakes?: ReturnType<typeof findPatientNamesakes> }>) { super('AGENT_APPLICATION_DENIED'); }
 }
+function admitInput<S extends z.ZodType>(schema: S, value: unknown): z.output<S> {
+    const parsed = schema.safeParse(value);
+    if (!parsed.success) throw new AgentApplicationDenied(409);
+    return parsed.data;
+}
 const depositEvents = (visitId: string) => and(eq(auditEvents.requestId, visitId), eq(auditEvents.outcome, 'success'), eq(auditEvents.sourceSurface, 'agent'),
     eq(auditEvents.mandateRef, dbServer.select({ ref: agentCassettes.mandateRef }).from(agentCassettes).where(eq(agentCassettes.id, visitId))));
 function itemEventIds(eventType: 'agent.item.applied' | 'agent.item.discarded', visitId: string, flag?: string): string[] {
@@ -67,8 +70,11 @@ function itemEventIds(eventType: 'agent.item.applied' | 'agent.item.discarded', 
 export const agentAppliedItemIds = (visitId: string) => itemEventIds('agent.item.applied', visitId);
 export const agentDiscardedItemIds = (visitId: string) => itemEventIds('agent.item.discarded', visitId);
 export const agentCorrectedItemIds = (visitId: string) => itemEventIds('agent.item.applied', visitId, 'corrected');
-function visitRecipients(visitId: string): string[] {
-    const updated = dbServer.select({ id: auditEvents.subjectRef }).from(auditEvents).where(and(or(eq(auditEvents.eventType, 'patient.updated'),
+const identifierEdits = z.array(z.object({ version: z.number().int().positive(), previous: z.object({ type: z.string(), value: z.string() }) }));
+const identityFields = new Set(['firstName', 'lastName', 'taxCode', 'identifierType', 'birthDate', 'birthYear', 'birthDatePrecision', 'isArchived']);
+function visitRegistration(visitId: string, restored = false): { recipientIds: string[]; recipientCheck?: number; recipientCodeKept?: boolean } {
+    const version = sql<number>`coalesce(json_extract(${auditEvents.redactedMetadata}, '$.resourceVersion'), 0)`;
+    const updated = dbServer.select({ id: auditEvents.subjectRef, version, event: auditEvents.eventType }).from(auditEvents).where(and(or(eq(auditEvents.eventType, 'patient.updated'),
         and(eq(auditEvents.eventType, 'patient.created'), eq(auditEvents.subjectRef, visitId))), eq(auditEvents.subjectType, 'patient'), depositEvents(visitId))).all();
     const legacy = dbServer.select({ request: auditEvents.requestId, metadata: auditEvents.redactedMetadata }).from(auditEvents).innerJoin(agentCassettes,
         and(eq(agentCassettes.id, auditEvents.subjectRef), eq(agentCassettes.mandateRef, auditEvents.mandateRef),
@@ -76,18 +82,46 @@ function visitRecipients(visitId: string): string[] {
         .where(and(eq(agentCassettes.id, visitId), eq(auditEvents.eventType, 'agent.visit.applied'), eq(auditEvents.subjectType, 'agent_operation'),
             eq(auditEvents.sourceSurface, 'agent'), eq(auditEvents.outcome, 'success'))).all();
     const automatic = legacy.filter(row => JSON.parse(row.metadata ?? '{}').flags?.includes('automatic')).map(row => row.request?.match(/^automatic:(.+)$/u)?.[1]);
-    return [...new Set([...updated.map(row => row.id), ...automatic].filter((id): id is string => Boolean(id)))];
+    const recipientIds = [...new Set([...updated.map(row => row.id), ...automatic].filter((id): id is string => Boolean(id)))];
+    const [id] = recipientIds;
+    if (restored || !id || recipientIds.length !== 1) return { recipientIds };
+    const seen = Math.max(0, ...updated.map(row => row.version));
+    const current = dbServer.select({ version: patients.version, taxCode: patients.taxCode, type: patients.identifierType, history: patients.identifierHistory })
+        .from(patients).where(and(eq(patients.id, id), activePatients())).get();
+    if (!current || seen === current.version) return { recipientIds };
+    const later = dbServer.select({ version, event: auditEvents.eventType, surface: auditEvents.sourceSurface, metadata: auditEvents.redactedMetadata }).from(auditEvents)
+        .where(and(eq(auditEvents.outcome, 'success'), gt(version, seen), or(and(eq(auditEvents.subjectType, 'patient'), eq(auditEvents.subjectRef, id)),
+            and(eq(auditEvents.subjectType, 'entry'), eq(auditEvents.eventType, 'visit.committed'),
+                inArray(auditEvents.subjectRef, dbServer.select({ id: entries.id }).from(entries).where(eq(entries.patientId, id))))))).orderBy(version).all();
+    const complete = seen > 0 && later.length === current.version - seen && later.every((row, i) => row.version === seen + i + 1);
+    let firstChange: number | undefined;
+    const changes = later.flatMap(row => {
+        const metadata: AuditRedactedMetadata = JSON.parse(row.metadata ?? '{}');
+        if (metadata.flags?.includes('identifier-history:' + row.version)) firstChange ??= row.version;
+        const clinical = row.event === 'visit.committed' || row.event === 'patient.updated' && row.surface === 'agent';
+        return metadata.changedFields ?? (clinical ? [] : ['unknown']);
+    });
+    const known = complete && !changes.includes('unknown');
+    if (known && !changes.some(field => identityFields.has(field))) return { recipientIds };
+    const check = { recipientIds, recipientCheck: current.version };
+    if (!updated.some(row => row.event === 'patient.created')) return check;
+    const history = parseJsonContent(current.history);
+    const edits = identifierEdits.safeParse(history.ok && history.value);
+    const original = edits.data?.find(edit => edit.version > seen);
+    const kept = original ? original.previous.type === current.type && original.previous.value === current.taxCode : true;
+    return { ...check, recipientCodeKept: known && edits.success && original?.version === firstChange && kept };
 }
-function requireRegisteredRecipient(visitId: string, patientId: string): void {
-    const recipients = visitRecipients(visitId);
-    if (recipients.some(id => id !== patientId) || (!recipients.length && agentAppliedItemIds(visitId).length)) throw new AgentApplicationDenied(409);
+function requireRegisteredRecipient({ visitId, patientId, recipientCheckedAt }: { visitId: string; patientId: string; recipientCheckedAt?: number | undefined }): void {
+    const { recipientIds, recipientCheck } = visitRegistration(visitId);
+    if (recipientCheck !== recipientCheckedAt || recipientIds.some(id => id !== patientId)
+        || (!recipientIds.length && agentAppliedItemIds(visitId).length)) throw new AgentApplicationDenied(409);
 }
 export function incomingVisitDecisions(id: string) {
     const appliedItemIds = agentAppliedItemIds(id);
     const restored = dbServer.select({ id: agentCassettes.id }).from(agentCassettes)
         .where(and(eq(agentCassettes.id, id), ne(agentCassettes.archiveGeneration, currentArchiveGeneration()))).get();
     return { appliedItemIds, discardedItemIds: agentDiscardedItemIds(id), correctedItemIds: agentCorrectedItemIds(id),
-        ...((restored || appliedItemIds.length) && { recipientIds: visitRecipients(id) }) };
+        ...((restored || appliedItemIds.length) && visitRegistration(id, Boolean(restored))) };
 }
 function ownedCassette(session: ServerSession, visitId: string, revision: number) {
     if (session.role !== 'admin' || session.authChannel !== 'web' || session.expiresAt <= Date.now()) throw new AgentApplicationDenied(403);
@@ -116,11 +150,11 @@ type DecisionAudit = ReturnType<typeof decisionAudit>;
 
 const decisionFlags = { keep: 'kept', correct: 'corrected', discard: 'discarded' } as const;
 type AgentItemWrite = { request: Request; session: ServerSession; patientId: string; audit: DecisionAudit; visitItemIds: string[]; proposed: Extract<AgentApplication['items'][number], { kind: 'therapy' }>['values'][] };
+const lockedTables: Partial<Record<AgentApplication['items'][number]['kind'], Parameters<typeof rejectLockedFieldWrite>[0]>> = {
+    therapy: 'therapies', service: 'service_prescriptions', checkup: 'checkups' };
 function admitAgentItemFields(item: AgentApplication['items'][number]): void {
-    const refused = item.kind === 'therapy' ? rejectLockedFieldWrite('therapies', item.values)
-        : item.kind === 'service' ? rejectLockedFieldWrite('service_prescriptions', item.values)
-        : item.kind === 'checkup' ? rejectLockedFieldWrite('checkups', item.values) : null;
-    if (refused) throw new AgentApplicationDenied(409);
+    const table = lockedTables[item.kind];
+    if (table && rejectLockedFieldWrite(table, item.values)) throw new AgentApplicationDenied(409);
 }
 function admitAgentPatient(tx: Transaction, write: AgentItemWrite, expectedVersion: number, items: readonly AgentApplication['items'][number][]): void {
     const patient = tx.select().from(patients).where(and(eq(patients.id, write.patientId), activePatients())).get();
@@ -194,15 +228,14 @@ function writeAgentItem(tx: Transaction, write: AgentItemWrite, item: AgentAppli
                 if (tx.select().from(patients).where(and(eq(patients.id, base.patientId), activePatients())).get()?.[agentProfileFields[item.kind]]) return repeated;
                 throw new AgentApplicationDenied(409);
             }
-            result = updatePatientOperationInTransaction(tx, { operationId: PATIENT_PROFILE_UPDATE_OPERATION.id, contractVersion: PATIENT_PROFILE_UPDATE_OPERATION.version,
-                patientId: base.patientId, expectedVersion: version++, values: item.values, setPrimaryAmbulatory: false, audit }); break;
+            return { version: updateProfile(tx, base.patientId, version, audit, item.values), flags: [...audit.flags, writtenFlag] };
     }
     if (result.status !== 200 && result.status !== 201) throw new AgentApplicationDenied(409);
     return { version, flags: [...audit.flags, writtenFlag] };
 }
-function touchPatient(tx: Transaction, patientId: string, version: number, audit: RequiredAuditContext): number {
+function updateProfile(tx: Transaction, patientId: string, version: number, audit: RequiredAuditContext, values: Parameters<typeof updatePatientOperationInTransaction>[1]['values'] = {}): number {
     const result = updatePatientOperationInTransaction(tx, { operationId: PATIENT_PROFILE_UPDATE_OPERATION.id, contractVersion: PATIENT_PROFILE_UPDATE_OPERATION.version,
-        patientId, expectedVersion: version, values: {}, setPrimaryAmbulatory: false, audit });
+        patientId, expectedVersion: version, values, setPrimaryAmbulatory: false, audit });
     if (result.status !== 200) throw new AgentApplicationDenied(409);
     return version + 1;
 }
@@ -212,10 +245,8 @@ export const applyConfirmedAgentVisit = (request: Request, session: ServerSessio
     commitAgentVisit(request, session, value, confirmation);
 
 function commitAgentVisit(request: Request, session: ServerSession, value: unknown, confirmation?: NativeConfirmation, selectedAmbulatoryId?: string | null): AgentApplicationReceipt {
-    const parsed = reviewedAgentApplicationSchema.safeParse(value);
-    if (!parsed.success) throw new AgentApplicationDenied(409);
-    const input = parsed.data;
-    if (confirmation && !agentApplicationSchema.safeParse(value).success) throw new AgentApplicationDenied(409);
+    const input = admitInput(reviewedAgentApplicationSchema, value);
+    if (confirmation) admitInput(agentApplicationSchema, value);
     for (const item of input.items) admitAgentItemFields(item);
     const fingerprint = createHash('sha256').update(JSON.stringify(input)).digest('hex');
     return dbServer.transaction(tx => {
@@ -247,19 +278,15 @@ function commitAgentVisit(request: Request, session: ServerSession, value: unkno
         const appliedIds = agentAppliedItemIds(cassette.id), discardedIds = agentDiscardedItemIds(cassette.id);
         const pending = deposited.filter(item => !appliedIds.includes(item.id) && !discardedIds.includes(item.id));
         const decisions = new Map(input.decisions?.map(({ itemId, decision }) => [itemId, decision]));
-        const candidates = replay ? deposited : pending, omitted = candidates.filter(item => decisions.get(item.id) === 'discard');
-        const discardedItemCount = omitted.length, requestedDiscards = (input.decisions ?? []).filter(item => item.decision === 'discard').length;
+        const discards = [...decisions.keys()].filter(itemId => decisions.get(itemId) === 'discard');
+        const candidates = replay ? deposited : pending, omitted = candidates.filter(item => discards.includes(item.id)), discardedItemCount = omitted.length;
         const receipt = (eventId: string, itemCount: number, patientVersion: number): AgentApplicationReceipt => ({ visitId: cassette.id, phase: input.phase, status: 'applied', eventId, itemCount,
             patientVersion, ...(discardedItemCount && { discardedItemCount }), modelProvider: cassette.modelProvider, allowsClinicalEgress: Boolean(cassette.allowsClinicalEgress) });
-        const selected = candidates.filter(item => input.items.some(prepared => prepared.id === item.id));
-        const deferred = new Set(input.deferredItemIds);
-        if (deferred.size !== (input.deferredItemIds?.length ?? 0)
-            || !replay && pending.some(item => deferred.has(item.id) === (decisions.get(item.id) === 'discard' || input.items.some(row => row.id === item.id)))) {
-            throw new AgentApplicationDenied(409);
-        }
-        if (selected.length !== input.items.length || selected.some(item => !input.items.some(prepared => prepared.id === item.id && prepared.kind === item.kind))
-            || discardedItemCount !== requestedDiscards || !input.items.length && !appliedIds.length
-            || !replay && pending.length !== selected.length + discardedItemCount + deferred.size) throw new AgentApplicationDenied(409);
+        const selected = candidates.filter(item => input.items.some(prepared => prepared.id === item.id && prepared.kind === item.kind));
+        const planned = [...input.items.map(item => item.id), ...discards, ...(input.deferredItemIds ?? [])], covered = new Set(planned);
+        if (covered.size !== planned.length || selected.length !== input.items.length || discardedItemCount !== discards.length
+            || !input.items.length && !appliedIds.length
+            || !replay && (covered.size !== pending.length || pending.some(item => !covered.has(item.id)))) throw new AgentApplicationDenied(409);
         if (replay) {
             if (confirmation) throw new AgentApplicationDenied(409);
             if (!selected.every(item => appliedIds.includes(item.id)) || !omitted.every(item => discardedIds.includes(item.id))) throw new AgentApplicationDenied(409);
@@ -267,7 +294,7 @@ function commitAgentVisit(request: Request, session: ServerSession, value: unkno
             if (metadata.reasonCode !== fingerprint || metadata.counts !== selected.length || !Number.isSafeInteger(metadata.resourceVersion) || metadata.resourceVersion < 1) throw new AgentApplicationDenied(409);
             return receipt(replay.eventId, selected.length, metadata.resourceVersion);
         }
-        requireRegisteredRecipient(cassette.id, input.patientId);
+        requireRegisteredRecipient(input);
         const baseFlags = [input.phase, ...confirmationFlags], audit = decisionAudit(session, cassette, generation, baseFlags);
         if (input.newPatient) {
             const { taxCode, firstName, lastName, birthDate, birthYear = null, ambulatoryId, namesakes: declared = [] } = input.newPatient;
@@ -301,16 +328,16 @@ function commitAgentVisit(request: Request, session: ServerSession, value: unkno
             const flags = decision ? [...baseFlags, 'item', decisionFlags[decision]] : baseFlags;
             const written = writeAgentItem(tx, { ...write, audit: { ...audit, flags } }, item, version);
             version = written.version;
-            recordAgentItem(tx, 'agent.item.applied', audit, item.id, { flags: written.flags });
+            recordAgentOperation(tx, 'agent.item.applied', audit, item.id, { flags: written.flags });
         }
-        for (const item of omitted) recordAgentItem(tx, 'agent.item.discarded', audit, item.id, { flags: [input.phase, 'item', 'discarded'] });
-        if (input.items.length && version === input.expectedVersion) version = touchPatient(tx, input.patientId, version, audit);
+        for (const item of omitted) recordAgentOperation(tx, 'agent.item.discarded', audit, item.id, { flags: [input.phase, 'item', 'discarded'] });
+        if (input.items.length && version === input.expectedVersion) version = updateProfile(tx, input.patientId, version, audit);
         const applied = new Set([...appliedIds, ...selected.map(item => item.id)]);
         const flags = [...baseFlags];
         if (deposited.every(item => applied.has(item.id))) flags.push(AGENT_CASSETTE_COMPLETE);
         confirmation?.assertLive();
-        const eventId = writeAuditEventInTransaction(tx, { ...audit, eventType: 'agent.visit.applied', outcome: 'success', subjectType: 'agent_operation', subjectRef: cassette.id,
-            requestId: receiptRequestId, redactedMetadata: { reasonCode: fingerprint, resourceVersion: version, counts: input.items.length, flags } });
+        const eventId = recordAgentOperation(tx, 'agent.visit.applied', { ...audit, requestId: receiptRequestId }, cassette.id,
+            { reasonCode: fingerprint, resourceVersion: version, counts: input.items.length, flags });
         if (discardedIds.length || discardedItemCount) closeDecidedVisit(tx, cassette, audit);
         return receipt(eventId, input.items.length, version);
     }, { behavior: 'immediate' });
@@ -349,19 +376,16 @@ export function agentVisitOutcome(agent: { actorRef: string; agentRef: string; a
 function closeDecidedVisit(tx: Transaction, cassette: AgentCassette, audit: DecisionAudit): AgentVisitDecisionState {
     const state = visitDecisionState(cassette);
     if (state === 'pending' || state === 'partial') return state;
-    const [recipient, ...others] = visitRecipients(cassette.id);
+    const [recipient, ...others] = visitRegistration(cassette.id).recipientIds;
     if (state === 'applied' && (!recipient || others.length)) throw new AgentApplicationDenied(409);
     const { eventType, requestId, flag } = state === 'applied' ? { eventType: 'agent.visit.applied', requestId: 'item:' + recipient, flag: AGENT_CASSETTE_COMPLETE } as const
         : { eventType: 'agent.visit.decided', requestId: 'item:decided', flag: 'discarded' } as const;
-    writeAuditEventInTransaction(tx, { ...audit, eventType, outcome: 'success', subjectType: 'agent_operation', subjectRef: cassette.id, requestId,
-        redactedMetadata: { counts: cassetteItems(cassette).length, flags: ['item', flag] } });
+    recordAgentOperation(tx, eventType, { ...audit, requestId }, cassette.id, { counts: cassetteItems(cassette).length, flags: ['item', flag] });
     return state;
 }
 
 export function decideAgentVisitItem(request: Request, session: ServerSession, value: unknown): AgentItemDecisionReceipt {
-    const parsed = agentItemDecisionSchema.safeParse(value);
-    if (!parsed.success) throw new AgentApplicationDenied(409);
-    const input = parsed.data;
+    const input = admitInput(agentItemDecisionSchema, value);
     const fingerprint = createHash('sha256').update(JSON.stringify(input)).digest('hex');
     if (input.decision !== 'discard') admitAgentItemFields(input.item);
     const { itemId, kind } = input.decision === 'discard' ? input : { itemId: input.item.id, kind: input.item.kind };
@@ -381,29 +405,27 @@ export function decideAgentVisitItem(request: Request, session: ServerSession, v
         const audit = decisionAudit(session, cassette, generation, ['item', decisionFlags[input.decision]]);
         let eventId: string, patientVersion: number | null = null;
         if (input.decision === 'discard') {
-            eventId = recordAgentItem(tx, 'agent.item.discarded', audit, itemId, { reasonCode: fingerprint, flags: audit.flags });
+            eventId = recordAgentOperation(tx, 'agent.item.discarded', audit, itemId, { reasonCode: fingerprint, flags: audit.flags });
         } else {
-            requireRegisteredRecipient(cassette.id, input.patientId);
+            requireRegisteredRecipient(input);
             const write = { request, session, patientId: input.patientId, audit, visitItemIds: deposited.map(item => item.id), proposed: [] };
             admitAgentPatient(tx, write, input.expectedVersion, [input.item]);
             const { version, flags } = writeAgentItem(tx, write, input.item, input.expectedVersion, true);
-            patientVersion = version === input.expectedVersion ? touchPatient(tx, input.patientId, version, audit) : version;
-            eventId = recordAgentItem(tx, 'agent.item.applied', audit, itemId, { reasonCode: fingerprint, resourceVersion: patientVersion, flags });
+            patientVersion = version === input.expectedVersion ? updateProfile(tx, input.patientId, version, audit) : version;
+            eventId = recordAgentOperation(tx, 'agent.item.applied', audit, itemId, { reasonCode: fingerprint, resourceVersion: patientVersion, flags });
         }
         const visitState = closeDecidedVisit(tx, cassette, audit);
         return { visitId: cassette.id, itemId, decision: input.decision, status: 'decided', eventId, patientVersion, visitState };
     }, { behavior: 'immediate' });
 }
 
-function recordAgentItem(tx: Transaction, eventType: 'agent.item.applied' | 'agent.item.discarded', audit: DecisionAudit, itemId: string,
+function recordAgentOperation(tx: Transaction, eventType: Parameters<typeof writeAuditEventInTransaction>[1]['eventType'], audit: DecisionAudit, subjectRef: string,
     redactedMetadata: AuditRedactedMetadata): string {
-    return writeAuditEventInTransaction(tx, { ...audit, eventType, outcome: 'success', subjectType: 'agent_operation', subjectRef: itemId, redactedMetadata });
+    return writeAuditEventInTransaction(tx, { ...audit, eventType, outcome: 'success', subjectType: 'agent_operation', subjectRef, redactedMetadata });
 }
 
 export function discardAgentVisit(session: ServerSession, value: unknown): AgentVisitDiscardReceipt {
-    const parsed = agentVisitDiscardSchema.safeParse(value);
-    if (!parsed.success) throw new AgentApplicationDenied(409);
-    const { visitId, cassetteRevision } = parsed.data;
+    const { visitId, cassetteRevision } = admitInput(agentVisitDiscardSchema, value);
     return dbServer.transaction(tx => {
         const { cassette, generation } = ownedCassette(session, visitId, cassetteRevision);
         const prior = agentCassetteEvent(dbServer.$client, cassette, visitDiscarded);
@@ -414,9 +436,8 @@ export function discardAgentVisit(session: ServerSession, value: unknown): Agent
         if (!pending.length && cassette.status === 'closed') throw new AgentApplicationDenied(409);
 
         const flags = ['visit_discarded'], audit = decisionAudit(session, cassette, generation, flags);
-        for (const item of pending) recordAgentItem(tx, 'agent.item.discarded', audit, item.id, { flags: ['item', 'discarded', ...flags] });
-        const eventId = writeAuditEventInTransaction(tx, { ...audit, eventType: 'agent.visit.discarded', outcome: 'success', subjectType: 'agent_operation',
-            subjectRef: visitId, requestId: visitId, redactedMetadata: { counts: pending.length, flags } });
+        for (const item of pending) recordAgentOperation(tx, 'agent.item.discarded', audit, item.id, { flags: ['item', 'discarded', ...flags] });
+        const eventId = recordAgentOperation(tx, 'agent.visit.discarded', audit, visitId, { counts: pending.length, flags });
         return { visitId, status: 'discarded', eventId };
     }, { behavior: 'immediate' });
 }

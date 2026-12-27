@@ -14,7 +14,7 @@ passo solo.
 | --- | --- |
 | Ammissione (sessione, archivio, autorità al deposito e agente) | `admittedCassette` in `lib/agent-visit-application.ts` e `agentCassetteReviewStatus` in `lib/agent-cassette-store.ts` |
 | Voce ancora da decidere, ripetizione con ricevuta | `decideAgentVisitItem`, ricerca di `agent.item.applied` e `agent.item.discarded` |
-| Una sola scheda per visita | `visitRecipients` in `decideAgentVisitItem` e `commitAgentVisit` |
+| Una sola scheda per visita | `requireRegisteredRecipient` in `decideAgentVisitItem` e `commitAgentVisit` |
 | Chiusura applicata o decisa | `visitDecisionState`, `closeDecidedVisit` |
 | Esito letto dalla chat, con gli stessi conteggi | `visitDecisions` e `agentVisitOutcome` |
 | Voci scelte e rinviate coprono esattamente le pendenti | `commitAgentVisit`, insieme `pending` |
@@ -81,3 +81,13 @@ Il rifiuto per un omonimo non dichiarato precede l’inserimento della scheda e 
 ## Raccordo WUL-852: nuova scheda senza codice
 
 `commitAgentVisit` ammette una nuova scheda senza codice fiscale solo con la nascita, esatta o stimata. Il rifiuto precede ogni scrittura, nella stessa transazione. La ripetizione dopo una risposta persa è la richiesta duplicata del modello: stessa impronta, stessa ricevuta, nessuna scrittura.
+
+## Identità dopo la prima voce
+
+Dopo una prima registrazione, la scheda di destinazione resta la stessa. Se cambia un dato di identità o manca la traccia di una versione intermedia, il medico deve controllare di nuovo la persona prima di tenere le altre voci. Una nuova richiesta che si limita ad aggiornare `expectedVersion` viene respinta. Un recapito cambiato da solo consente di proseguire.
+
+Il modello [PartialRecipient](partial/PartialRecipient.tla) parte dopo la prima voce, con una sola scheda. `Change` distingue l’identità, una versione senza traccia e gli altri aggiornamenti. `Reread` aggiorna soltanto la versione. `Review` rappresenta il controllo della persona sulla versione corrente. `Deliver` consegna una richiesta nuova, per una voce oppure per il resto della visita. Ripetizioni, scarti e schede diverse restano nel modello principale.
+
+TLC esplora fino a due modifiche. Togliendo a turno i controlli della versione, dell’identità e della traccia, viola rispettivamente `CurrentPlan`, `ReviewedIdentity` e `ReviewedGap`. Due testimoni raggiungono la consegna dopo il controllo sulla terza versione e dopo un aggiornamento estraneo all’identità. Sul codice le prove in `lib/visit-recipient-identity.test.ts` richiedono il rifiuto senza scritture per voce e gruppo anche aggiornando la sola versione.
+
+Il server ricava `recipientCheck` dalle modifiche successive alla registrazione. La revisione della cassetta verifica il codice, oppure richiede una nuova scelta della scheda. Se il medico ha corretto il codice alla creazione della scheda, conta il valore confermato allora. Il confronto avviene sul server e la cronologia dei codici resta lì. La richiesta restituisce la versione verificata in `recipientCheckedAt`. Questo campo previene il riuso di una scelta superata da parte dell’interfaccia e dei client precedenti. Non attesta da solo un gesto umano in un client modificato.

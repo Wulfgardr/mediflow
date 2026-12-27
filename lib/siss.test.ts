@@ -334,3 +334,35 @@ test('the SISS popup only ever navigates to a canonical page of the regional por
         assert.equal(isAllowedSissHandoffUrl(handoffUrl), true, handoffUrl);
     }
 });
+
+for (const when of ['prima della richiesta', 'in attesa degli appunti']) test('SISS non tenta una nuova copia al cambio di persona ' + when, async t => {
+    const controller = new AbortController();
+    const popup = createPopupStub();
+    let writes = 0, fallback = 0;
+    const restore = [
+        replaceGlobal('window', { open: () => popup, focus() {} }),
+        replaceGlobal('navigator', { clipboard: { writeText: async () => {
+            writes++;
+            controller.abort();
+            throw new Error('Copia interrotta');
+        } } }),
+        replaceGlobal('document', { hasFocus: () => true, createElement() { fallback++; throw new Error('Cambio di persona'); } }),
+    ];
+    t.after(() => restore.forEach(reset => reset()));
+    t.mock.method(console, 'warn', () => {});
+    if (when === 'prima della richiesta') controller.abort();
+    const result = await completeSissPortalHandoff({ handoffUrl: SISS_URLS.FSE, clipboardText: demoIdentifier(11), signal: controller.signal });
+    assert.deepEqual({ writes, fallback, opened: result.opened, url: popup.location.href },
+        { writes: when === 'prima della richiesta' ? 0 : 1, fallback: 0, opened: false, url: '' });
+});
+
+test('SISS non riusa una finestra che non si può separare dalla scheda', t => {
+    const popup = createPopupStub();
+    let closed = false;
+    Object.defineProperty(popup, 'opener', { writable: false });
+    Object.assign(popup, { close() { closed = true; } });
+    t.after(replaceGlobal('window', { open: () => popup, focus() {} }));
+    t.mock.method(console, 'error', () => {});
+    assert.equal(prepareSissPortalWindow(), null);
+    assert.equal(closed, true);
+});

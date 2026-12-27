@@ -113,10 +113,10 @@ export function DaySession({ scope }: { scope: DaySessionScope }) {
     const [busy, setBusy] = useState(false);
     const folderInput = useRef<HTMLInputElement>(null);
     const [feedback, setFeedback] = useState<{ error: boolean; message: string }>();
-    const entries = result.data?.encrypted === encrypted ? result.data.entries : undefined;
-    const days = [...new Set((entries ?? []).map(entry => entry.day))].sort().reverse();
+    const entries = result.data?.encrypted === encrypted ? result.data.entries : [];
+    const days = [...new Set(entries.map(entry => entry.day))].sort().reverse();
     const day = days.includes(selectedDay) ? selectedDay : days[0];
-    const timeline = (entries ?? []).filter(entry => entry.day === day);
+    const timeline = entries.filter(entry => entry.day === day);
     const pending = timeline.filter(entry => entry.type === 'pending' && !entry.decision).sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
 
     const run = async (update: (entries: DaySessionEntry[]) => Promise<DaySessionEntry[]> | DaySessionEntry[], done: string, failure: string) => {

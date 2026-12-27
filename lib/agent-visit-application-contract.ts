@@ -9,7 +9,7 @@ import { clinicalContentAllowed } from './agent-mandate-contract';
 export type AgentCassetteIndexEntry = Pick<AgentCassette, 'id' | 'archiveGeneration' | 'status' | 'revision' | 'depositedAt'>;
 export type AgentCassetteIndexPage = { visits: AgentCassetteIndexEntry[]; next: string | null };
 export type AgentCassetteReviewStatus = { reviewBlock?: 'deposit_unverified'; agentDisconnected?: true; desktopChat?: true };
-export type IncomingAgentCassette = AgentCassette & AgentCassetteReviewStatus & { recipientIds?: string[]; appliedItemIds: string[]; discardedItemIds?: string[]; correctedItemIds?: string[] };
+export type IncomingAgentCassette = AgentCassette & AgentCassetteReviewStatus & { recipientIds?: string[]; recipientCheck?: number; recipientCodeKept?: boolean; appliedItemIds: string[]; discardedItemIds?: string[]; correctedItemIds?: string[] };
 
 const sealed = z.string().regex(/^ENC:[A-Za-z0-9+/]+=*:[A-Za-z0-9+/]+=*$/u);
 const noteValues = z.object({ title: sealed, content: sealed, date: dateInputSchema, metadata: sealed }).strict();
@@ -54,7 +54,9 @@ const uniqueItems = (value: { items: Array<{ id: string }> }) => new Set(value.i
 export const agentApplicationSchema = applicationFields.refine(uniqueItems);
 export const AGENT_CHART_CHANGED = 'La scheda è cambiata. Rileggi la visita.';
 export const AGENT_ITEM_DECISIONS = ['keep', 'correct', 'discard'] as const;
+const recipientCheckedAt = z.number().int().positive().optional();
 export const reviewedAgentApplicationSchema = applicationFields.extend({
+    recipientCheckedAt,
     items: z.array(agentApplicationItemSchema).max(128),
     applicationId: id.optional(),
     deferredItemIds: z.array(id).max(128).optional(),
@@ -79,7 +81,7 @@ const decisionTarget = { visitId: id, cassetteRevision: z.number().int().positiv
 export const agentItemDecisionSchema = z.discriminatedUnion('decision', [
     z.object({ ...decisionTarget, decision: z.literal('discard'), itemId: id,
         kind: z.enum(['note', 'transcription', 'pdf', 'therapy', 'service', 'diagnosis', 'exemption', 'observation', 'checkup', 'allergy']) }).strict(),
-    z.object({ ...decisionTarget, decision: z.enum(['keep', 'correct']), patientId: z.string().min(1).max(256),
+    z.object({ ...decisionTarget, recipientCheckedAt, decision: z.enum(['keep', 'correct']), patientId: z.string().min(1).max(256),
         expectedVersion: z.number().int().positive().max(Number.MAX_SAFE_INTEGER - 2), item: agentApplicationItemSchema }).strict(),
 ]);
 export type AgentItemDecisionInput = z.input<typeof agentItemDecisionSchema>;

@@ -2,7 +2,7 @@
 
 import { useMemo, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { UserPlus, UserRoundSearch } from 'lucide-react';
+import { UserPlus, UserRoundSearch, type LucideIcon } from 'lucide-react';
 import type { ListedPatient } from '@/lib/agent-incoming';
 import { AGENT_NAME_NEEDED, newAgentPatientBlock, type AgentPatientIdentity, type AgentRecipientChoice, type AgentVisitRecipient, type NewAgentPatientReview } from '@/lib/agent-visit-review';
 import { findSpokenBirths, findTaxCodeNames, findTaxCodePassage, spokenPerson, type IdentityPassage, type WrittenTaxCode } from '@/lib/domain/documents/dossier-identity';
@@ -14,6 +14,13 @@ import { Button } from '@/components/ui/button';
 import { formatCountLabel } from '@/lib/format-count';
 import { tooltipProps } from '@/lib/ui/tooltip';
 import css from './da-decidere.module.css';
+
+export function IslandHeader({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) {
+    return <div className={surface.islandHeader}>
+        <span className={surface.islandIcon} aria-hidden="true"><Icon size={15} /></span>
+        {children}
+    </div>;
+}
 
 const normalCode = (value: string) => value.trim().toUpperCase();
 const sameCode = (patient: ListedPatient, identity: AgentPatientIdentity) => Boolean(patient.taxCode) && normalCode(patient.taxCode) === normalCode(identity.taxCode);
@@ -195,10 +202,7 @@ export function ChartChoice({ id, recipient: { choice, codes, names }, patients,
     const chosen = patients.find(patient => patient.id === choice.chartId);
     const { charts, count } = useMemo(() => listCharts(patients, query, identity), [patients, query, identity]);
     return <section className={surface.island} aria-labelledby={id}>
-        <div className={surface.islandHeader}>
-            <span className={surface.islandIcon} aria-hidden="true"><UserRoundSearch size={15} /></span>
-            <h3 id={id}>Scheda del paziente</h3>
-        </div>
+        <IslandHeader icon={UserRoundSearch}><h3 id={id}>Scheda del paziente</h3></IslandHeader>
         <fieldset className={css.chartChoice} disabled={disabled} aria-labelledby={id}>
             {codes.map(code => <ChartOwner key={code.taxCode} id={id} code={code} choice={choice} onChoose={onChoose} documentLabel={documentLabel} />)}
             {codes.every(({ taxCode }) => choice.owners[taxCode] === 'other') && (chosen ? <div className={css.chosenChart}>
@@ -240,10 +244,7 @@ export function NewPatient({ id, review, patients, identity, blocked, onChange, 
     const change = (fields: Partial<AgentPatientIdentity>) => onChange({ ...identity, namesakes: undefined, ...fields });
     const charts = similarCharts(patients, identity);
     return <section className={surface.island} aria-labelledby={id}>
-        <div className={surface.islandHeader}>
-            <span className={surface.islandIcon} aria-hidden="true"><UserPlus size={15} /></span>
-            <h3 id={id}>Nuova scheda</h3>
-        </div>
+        <IslandHeader icon={UserPlus}><h3 id={id}>Nuova scheda</h3></IslandHeader>
         <fieldset className={css.newPatient} disabled={disabled} aria-labelledby={id}>
             {([['taxCode', 'Codice fiscale', 16], ['firstName', 'Nome', 120], ['lastName', 'Cognome', 120]] as const).map(([field, label, maxLength]) => <label key={field}>{label}
                 <input className="mf-input" value={identity[field]} maxLength={maxLength} onChange={event => change({ [field]: event.target.value })} />

@@ -17,7 +17,7 @@ const xdemo = { firstName: 'Xdemo', lastName: 'Zcase' }, unnamed = { firstName: 
 const otherCode = 'la visita non si collega: è stata depositata con un altro codice fiscale.';
 const chart = (id: string, fields: Partial<ListedPatient> = {}): ListedPatient => ({ id, ...xdemo, taxCode: '', version: 1, ...fields });
 const form = (identity: AgentPatientIdentity, patients: ListedPatient[] = [], text = '', physicianTaxCode?: string, onChange = (_identity: AgentPatientIdentity) => {}) => ({
-    id: 'visita', patients, identity, disabled: false, onChange, documentLabel: (name: string) => name,
+    id: 'visita', patients, identity, blocked: false, disabled: false, onChange, documentLabel: (name: string) => name,
     review: { proposed: { ...unnamed, taxCode: deposited }, ambulatoryId: 'sede', birthDate: null, physicianTaxCode, pdfIdentities: [], sources: [{ document: null, text }] },
 });
 const draw = async (...shown: Parameters<typeof form>) => renderToStaticMarkup(createElement((await import('@/app/da-decidere/new-patient')).NewPatient, form(...shown)));
