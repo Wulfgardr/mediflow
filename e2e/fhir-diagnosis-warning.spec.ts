@@ -107,7 +107,7 @@ async function openWarning(page: Page, entry: EntryPoint) {
       .getByRole('menuitem', { name: entry === 'modules-share' ? 'Condividi FHIR' : 'Esporta FHIR', exact: true }).click();
   }
   if (entry !== 'modules-share') {
-    await page.getByRole('dialog', { name: 'Esporta FHIR con controllo FSE', exact: true })
+    await page.getByRole('dialog', { name: 'Esporta FHIR', exact: true })
       .getByRole('button', { name: 'Scarica FHIR JSON', exact: true }).click();
   }
   const warning = page.getByRole('dialog', { name: 'Diagnosi esportate senza codifica', exact: true });
@@ -158,7 +158,7 @@ for (const entry of ['edit-download', 'modules-download', 'modules-share'] as co
       await warning.getByRole('button', { name: accept ? 'Esporta comunque' : 'Annulla', exact: true }).click();
       await expect(warning).toBeHidden();
       if (entry !== 'modules-share') {
-        await expect(page.getByRole('dialog', { name: 'Esporta FHIR con controllo FSE', exact: true })).toBeHidden();
+        await expect(page.getByRole('dialog', { name: 'Esporta FHIR', exact: true })).toBeHidden();
       }
       if (!accept) {
         await page.waitForTimeout(200);

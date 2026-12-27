@@ -47,7 +47,7 @@ test('Azioni restituisce il fuoco dopo Report PDF e lo cede ai dialoghi', async 
     for (const [action, title] of [
         ['Accesso assistente', 'Accesso assistente'],
         ['Gestisci checkup', 'Gestisci checkup'],
-        ['Esporta FHIR', 'Esporta FHIR con controllo FSE'],
+        ['Esporta FHIR', 'Esporta FHIR'],
     ]) {
         await trigger.click();
         await menu.getByRole('menuitem', { name: action, exact: true }).click();

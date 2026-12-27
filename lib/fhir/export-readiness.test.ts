@@ -63,7 +63,7 @@ test('errore del controllo e risultato assente restano avvisi critici', async ()
     for (const query of [{ loading: false, error: null, data }, { loading: false, error: new Error('synthetic'), data: undefined }]) {
         const state = describeFhirExportReadiness(query, 'synthetic');
         assert.equal(state.phase, 'unavailable'); assert.equal(state.tone, 'critical'); assert.equal(state.role, 'alert');
-        assert.equal(state.label, 'Controllo dei dati per l’esportazione FSE non disponibile.');
+        assert.equal(state.label, 'Controllo locale dei dati non disponibile.');
     }
 });
 test('risposta incompleta e bundle assente senza avvisi non diventano pronti', async () => {

@@ -27,7 +27,7 @@ export interface ActionData {
 
 const ACTION_META: Record<ActionType, { accent: ModalAccent; accentVar: string; title: string; submitLabel: string; Icon: typeof Trash2 }> = {
     delete: { accent: 'critical', accentVar: 'var(--lume-signal-critical)', title: 'Elimina scheda', submitLabel: 'Sposta nel cestino', Icon: Trash2 },
-    export: { accent: 'primary', accentVar: 'var(--lume-accent)', title: 'Esporta FHIR con controllo FSE', submitLabel: 'Scarica FHIR JSON', Icon: Check },
+    export: { accent: 'primary', accentVar: 'var(--lume-accent)', title: 'Esporta FHIR', submitLabel: 'Scarica FHIR JSON', Icon: Check },
     archive: { accent: 'warning', accentVar: 'var(--lume-signal-warning)', title: 'Archivia scheda', submitLabel: 'Archivia', Icon: Archive },
 };
 
@@ -91,18 +91,18 @@ export default function PatientActionModal({ isOpen, onClose, onConfirm, patient
                         </div>
                     </div>
                 ) : isExport ? (
-                    <div className="space-y-3">
-                        <div className="mf-alert mf-alert-info">
-                            <Check className="w-4 h-4 mt-0.5 shrink-0" />
-                            <div>
-                                <p>Verrà generato un file <strong>FHIR JSON</strong> dopo il controllo locale dei dati. Gli errori bloccanti fermano il download; le attenzioni chiedono una conferma. Il file non viene inviato automaticamente al FSE.</p>
-                                <ul className="list-disc ml-4 mt-1 opacity-80">
-                                    <li>Anagrafica paziente</li>
-                                    <li>Diagnosi registrate</li>
-                                    <li>Note e visite</li>
-                                    <li>Terapie e valutazioni</li>
-                                </ul>
-                            </div>
+                    <div className="mf-alert mf-alert-info">
+                        <Check className="w-4 h-4 mt-0.5 shrink-0" />
+                        <div>
+                            <p>Verrà generato un file <strong>FHIR JSON</strong> dopo il controllo locale dei dati. Gli errori bloccanti fermano il download; le attenzioni chiedono una conferma. Il file non viene inviato automaticamente al FSE.</p>
+                            <ul className="list-disc ml-4 mt-1 opacity-80">
+                                <li>Anagrafica paziente</li>
+                                <li>Diagnosi registrate</li>
+                                <li>Visite e altri contatti: solo tipo, luogo e data</li>
+                                <li>Terapie</li>
+                                <li>Scale di valutazione e parametri misurati</li>
+                            </ul>
+                            <p className="mt-2"><strong>Non sono inclusi:</strong> allergie, testo delle visite, note, checkup e allegati.</p>
                         </div>
                     </div>
                 ) : (
