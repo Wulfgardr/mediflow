@@ -106,10 +106,8 @@ function validDate(value: Date | string | null | undefined): Date | null {
 
 function median(values: number[]): number {
     const sorted = [...values].sort((left, right) => left - right);
-    const middle = Math.floor(sorted.length / 2);
-    return sorted.length % 2 === 0
-        ? (sorted[middle - 1] + sorted[middle]) / 2
-        : sorted[middle];
+    const center = sorted.slice(Math.floor((sorted.length - 1) / 2), Math.floor(sorted.length / 2) + 1);
+    return center.reduce((sum, value) => sum + value, 0) / center.length;
 }
 
 /* Una giornata clinica contribuisce una sola volta alla cadenza. */
@@ -144,8 +142,7 @@ export function pendingReports(input: {
     const items = [...input.items];
     for (const row of parents.values()) {
         if (withItems.has(row.id) || !row.serviceName || !row.patientId || !row.status) continue;
-        items.push({ id: row.id, prescriptionId: row.id, patientId: row.patientId, serviceName: row.serviceName,
-            status: row.status, performedAt: row.performedAt, reportReceivedAt: row.reportReceivedAt });
+        items.push({ ...row, prescriptionId: row.id, patientId: row.patientId, serviceName: row.serviceName, status: row.status });
     }
     for (const item of items) {
         /*
@@ -203,12 +200,16 @@ export function deriveOpenLoops(input: {
     for (const series of seriesByPerson.values()) {
         series.sort((left, right) => left.observedDate.getTime() - right.observedDate.getTime());
         const days = [...new Set(series.map(row => utcDayIndex(row.observedDate)))];
-        if (days.length < MIN_POINTS) continue;
-        const intervals = days.slice(1).map((day, index) => day - days[index]);
+        const latest = series.at(-1);
+        if (!latest || days.length < MIN_POINTS) continue;
+        const intervals: number[] = [];
+        days.reduce((previous, day) => {
+            intervals.push(day - previous);
+            return day;
+        });
         const typicalIntervalDays = median(intervals);
         if (typicalIntervalDays < MIN_TYPICAL_INTERVAL_DAYS || typicalIntervalDays > MAX_TYPICAL_INTERVAL_DAYS) continue;
 
-        const latest = series[series.length - 1];
         const thresholdDays = typicalIntervalDays * STALL_FACTOR;
         const elapsedDays = (input.now.getTime() - latest.observedDate.getTime()) / DAY_MS;
         if (elapsedDays <= thresholdDays) continue;

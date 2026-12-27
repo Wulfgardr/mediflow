@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { isLockedDataPlaceholder } from '@/lib/locked-field-guard';
@@ -16,12 +16,12 @@ const testo = z.string().trim().min(1).max(2048).refine(value => !isLockedDataPl
 const attesa = z.strictObject({ wait_ref: z.string().regex(/^wt_[a-f0-9]{64}$/u), firstName: z.string(), lastName: z.string(),
     since: z.iso.date(), exam: z.string() });
 
-export function permessoAttese(cartella: string) {
+export function permessoAttese(cartella: string, lettura = true) {
     const file = join(cartella, 'attese.json');
     function leggi() {
-        try { return readFileSync(file, 'utf8'); } catch { return ''; }
+        return lstatSync(file, { throwIfNoEntry: false })?.isFile() ? readFileSync(file, 'utf8') : '';
     }
-    const iniziale = leggi();
+    const iniziale = lettura ? leggi() : '';
     return {
         presente: Boolean(iniziale),
         revoca() { rmSync(file, { force: true }); },

@@ -79,7 +79,7 @@ async function main(argv: string[]): Promise<number> {
         const installazione = process.env.MEDIFLOW_OPERATORE_INSTALLAZIONE || path.resolve(import.meta.dirname ?? process.cwd(), '..', '..');
         const fermo = fermoPerRifiuto(CARTELLA_STATO);
 
-        const permesso = permessoAttese(CARTELLA_STATO);
+        const permesso = permessoAttese(CARTELLA_STATO, comando === 'attese');
         if (comando === 'attese' && !permesso.presente) return 3;
         if (comando === 'spegni') {
             permesso.revoca();

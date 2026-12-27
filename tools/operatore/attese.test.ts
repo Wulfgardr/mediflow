@@ -1,12 +1,24 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { db } from '@/lib/db';
 import { encryptData, generateMasterKey } from '@/lib/security/security';
 import { permessoAttese } from './attese';
+
+test('la lettura non segue un permesso collegato da un’altra cartella', { skip: process.platform === 'win32' }, t => {
+    const folder = mkdtempSync(join(tmpdir(), 'attese-'));
+    t.after(() => rmSync(folder, { recursive: true, force: true }));
+    const other = join(folder, 'altra-concessione.json');
+    writeFileSync(other, JSON.stringify({ ambito: 'altra sede', nonce: randomUUID() }));
+    symlinkSync(other, join(folder, 'attese.json'));
+    const permission = permessoAttese(folder);
+    assert.equal(permission.presente, false);
+    permission.revoca();
+    assert.match(readFileSync(other, 'utf8'), /altra sede/u);
+});
 
 test('il consenso alla lettura si limita alla stessa persona, generazione e sede, anche dopo una revoca', async t => {
     const folder = mkdtempSync(join(tmpdir(), 'attese-'));
