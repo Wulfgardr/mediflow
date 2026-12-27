@@ -504,7 +504,7 @@ for (const zone of ['Europe/Rome', 'America/Havana']) {
         process.env.TZ = zone;
         const invalid = zone === 'Europe/Rome' ? '2026-03-29T02:30' : '2026-03-08T00:30';
         for (const entryAttempt of [undefined, crypto.randomUUID()]) {
-            const page = surface(t, { recovered: { dateSource: 'user', content: '<p>Controllo</p>', sheetStep: 'review', entryDate: invalid, entryAttempt } });
+            const page = surface(t, { recovered: { dateSource: 'user', content: '<p>Controllo</p>', sheetStep: 'review', entryDate: invalid, ...entryAttempt ? { entryAttempt } : {} } });
             page.shown();
             assert.equal(page.has('Rivedi'), true);
             assert.match(page.shown(), /L’ora indicata non esiste|Mancano la data e l’ora/u);
