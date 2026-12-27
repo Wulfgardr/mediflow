@@ -21,22 +21,23 @@ function blankVisit(draft: EntryLocalDraft) {
     return draft.type === 'visit' && draft.setting === 'ambulatory' && !draft.dictatedDraft.trim() && isClinicalRichTextBlank(draft.content);
 }
 
-const attemptTime = (draft: EntryLocalDraft) => new Date(draft.entryDate).toJSON() ?? '';
+export function entryTime(value: string) {
+    const date = new Date(value), instant = date.toJSON() ?? '';
+    const localTime = instant && new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    const invalidTime = value !== localTime && value !== instant;
+    return { localTime, invalidTime, instant: invalidTime ? '' : instant };
+}
 
 export function entryDraftToPersist(draft: EntryLocalDraft | null): EntryLocalDraft | null {
     if (!draft) return null;
-    if (draft.entryAttempt) return { ...draft, entryDate: attemptTime(draft) };
+    if (draft.entryAttempt) return { ...draft, entryDate: entryTime(draft.entryDate).instant };
     if (draft.editState === 'pristine') return null;
     if (draft.dateSource === 'user') return draft;
     return !draft.items?.length && blankVisit(draft) ? null : { ...draft, entryDate: '' };
 }
 
-export function entryLocalTime(date: Date): string {
-    return Number.isFinite(date.getTime()) ? new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16) : '';
-}
-
 export function restoreEntryDraftDate(draft: EntryLocalDraft, defaultDate: string): string {
-    if (draft.entryAttempt) return attemptTime(draft);
+    if (draft.entryAttempt) return entryTime(draft.entryDate).instant;
     return draft.dateSource === 'user' ? draft.entryDate : defaultDate;
 }
 

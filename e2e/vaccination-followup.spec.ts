@@ -72,6 +72,22 @@ test.describe('Riprendere una vaccinazione il giorno dopo', () => {
                 await route.abort('connectionreset');
             });
             const commit = page.getByRole('button', { name: 'Conferma e registra 2 elementi', exact: true });
+            if (!written) {
+                const restoreStorage = await page.evaluateHandle(() => {
+                    const original = Storage.prototype.setItem;
+                    Storage.prototype.setItem = function (key, value) {
+                        if (key.startsWith('mediflow:entry-draft:')) throw new DOMException('Spazio esaurito', 'QuotaExceededError');
+                        return original.call(this, key, value);
+                    };
+                    return () => { Storage.prototype.setItem = original; };
+                });
+                await commit.click();
+                await expect(page.getByRole('alert').filter({ hasText: 'Invio sospeso.' })).toBeVisible();
+                expect(attempts).toBe(0);
+                expect(archiveRows(patientId, isolatedRuntime.dataDirectory)).toEqual(before);
+                await restoreStorage.evaluate(restore => restore());
+                await restoreStorage.dispose();
+            }
             await commit.click();
             await expect(page.getByRole('alert').filter({ hasText: 'Esito non confermato.' })).toBeVisible();
             expect(archiveRows(patientId, isolatedRuntime.dataDirectory).entries).toHaveLength(Number(written));

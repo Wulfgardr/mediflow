@@ -3,7 +3,7 @@
 import { tooltipProps } from '@/lib/ui/tooltip';
 
 import { patientDisplayName } from '@/lib/patient-identity';
-import { entryLocalTime, restoreEntryDraftDate, type EntryLocalDraft } from '@/lib/entry-local-draft';
+import { entryTime, restoreEntryDraftDate, type EntryLocalDraft } from '@/lib/entry-local-draft';
 import { useEntryLocalDraft } from '@/hooks/use-entry-local-draft';
 import { formatVisitDraftAsClinicalHtml, seedDraft } from '@/components/entry-surface/seed';
 import { useCallback, useImperativeHandle, useMemo, useReducer, useRef, useState, type ReactNode, type Ref } from 'react';
@@ -94,8 +94,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
     const [content, setContent] = useState(() => seedDraft(seed).content);
     const [setting, setSetting] = useState<'ambulatory' | 'home'>('ambulatory');
     const [entryDate, setEntryDate] = useState(defaultDate);
-    const localTime = entryLocalTime(new Date(entryDate));
-    const invalidTime = !entryDate.endsWith('Z') && localTime !== entryDate;
+    const { localTime, invalidTime, instant } = entryTime(entryDate);
     const [editState, setEditState] = useState<EntryLocalDraft['editState']>(() => seedDraft(seed).editState);
     const [dateSource, setDateSource] = useState<EntryLocalDraft['dateSource']>('default');
     const [files, setFiles] = useState<File[]>([]);
@@ -170,7 +169,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
             setEntryAttempt(draft.entryAttempt);
             setWriteFailed('uncertain');
         }
-        if (date && draft.sheetStep === 'review' && !isClinicalRichTextBlank(draft.content)) setReviewing(true);
+        if (entryTime(date).instant && draft.sheetStep === 'review' && !isClinicalRichTextBlank(draft.content)) setReviewing(true);
         dispatchElements({ type: 'restore', state: { items: draft.items ?? [], dismissed: draft.dismissed ?? [] } });
     });
     if (localDraft.state === 'loading' && seed !== seeded) {
@@ -488,9 +487,8 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
         }
         setUploadProgress('Registrazione della visita…');
         const ambulatoryId = await patientDocumentScope(async () => (await db.ambulatories.toArray()).find(item => item.isDefault)?.id ?? null);
-        const entryIsoDate = new Date(entryDate).toISOString();
         const baseDraft = toVisitDraft({ entryAttempt: entryId, patientId: id, ambulatoryId, expectedVersion: patient.version, attachmentIds,
-            entry: { ...(type === 'per_atti' ? { type: 'visit' } : { type, setting }), date: entryIsoDate, title: ENTRY_TITLES[type], content: html } }, elements.items);
+            entry: { ...(type === 'per_atti' ? { type: 'visit' } : { type, setting }), date: instant, title: ENTRY_TITLES[type], content: html } }, elements.items);
         const draft = {
             ...baseDraft,
             items: [
@@ -500,7 +498,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                     kind: 'checkup' as const,
                     title: item.title,
                     date: vaccinationCheckupDateIso(item.followUpDate),
-                    notes: vaccinationCheckupNote(entryIsoDate, item.dose),
+                    notes: vaccinationCheckupNote(instant, item.dose),
                 })),
             ],
         };
@@ -521,7 +519,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
 
     const submitEntry = async () => {
         if (localDraft.state === 'loading' || isSubmitting || savedId || alreadyRegistered) return;
-        if (holdForPendingText() || invalidTime || !localTime) return;
+        if (holdForPendingText() || !instant) return;
         const normalizedContent = sanitizeClinicalRichTextHtml(content);
 
         if (isClinicalRichTextBlank(normalizedContent)) {
@@ -595,7 +593,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                 patientId: id,
                 type,
                 title: ENTRY_TITLES[type],
-                date: new Date(entryDate),
+                date: new Date(instant),
                 content: normalizedContent,
                 setting,
                 attachments: attachmentIds,

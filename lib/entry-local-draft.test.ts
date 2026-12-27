@@ -82,16 +82,27 @@ test('a submitted visit keeps its default date across a later reopening', async 
     assert.equal(restoreEntryDraftDate({ ...submitted, entryDate: 'incompleta' }, '2026-10-30T10:00'), '');
 });
 
+test('il cambio dell’ora non sposta un tentativo al salvataggio della bozza cifrata', async t => {
+    const tz = process.env.TZ;
+    t.after(() => { if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz; });
+    process.env.TZ = 'Europe/Rome';
+    const f = await fixture(), owner = f.create();
+    await owner.read();
+    const entryAttempt = crypto.randomUUID();
+    assert.equal(await owner.save({ ...draft, entryDate: '2026-03-29T02:30', entryAttempt }), true);
+    assert.deepEqual(await f.create().read(), { ...draft, entryDate: '', entryAttempt });
+});
+
 test('explicit discard drains pending saves and retires the owner before later writes can restore the draft', async () => {
     const f = await fixture(), owner = f.create(); await owner.read();
     const otherScope = f.create({ ...scope, patient: 'other' }); await otherScope.read(); await otherScope.save(draft);
     const pending = owner.save(draft);
     const discarded = owner.discard();
     const late = owner.save({ ...draft, content: 'Late autosave' });
-    await Promise.all([pending, discarded, late]);
+    assert.deepEqual(await Promise.all([pending, discarded, late]), [true, false, false]);
     assert.equal(await f.create().read(), null);
     assert.deepEqual(await f.create({ ...scope, patient: 'other' }).read(), draft);
-    await owner.save(draft);
+    assert.equal(await owner.save(draft), false);
     assert.equal(await f.create().read(), null);
 });
 
