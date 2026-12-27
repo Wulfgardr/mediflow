@@ -38,6 +38,7 @@ la data di questo indice non rinnova le prove cui rimandano.
 | [ADR 0215](./adr/0215-conferma-delle-voci-chiare.md) | Proposta di conferma delle voci chiare in visita. | Per verificare i rinvii e la provenienza delle terapie. |
 | [ADR 0217](./adr/0217-dettato-cifrato-su-iphone.md) | Dettato cifrato su iPhone, senza rete e per 24 ore al massimo. | Per verificare chiavi, scadenza, interruzioni e cancellazione dell’audio. |
 | [ADR 0218](./adr/0218-trascrizione-del-dettato-sul-mac.md) | Trascrizione sul Mac del dettato dell’iPhone, senza scrivere audio o testo su disco. | Per verificare permesso, limiti, errori e tratti non riconosciuti. |
+| [ADR 0220](./adr/0220-attese-dei-referti-nella-lista-di-lavoro.md) | Esami per cui manca ancora il referto. | Per verificare chi può leggere le attese e quando un referto ne chiude una. |
 | [Analisi CU](./analysis/2026-10-23-computer-use-procedures.md) | Delta, alternative privacy, dipendenze e unità del filone computer use locale. | Per valutare la proposta aggiunta in coda alla 0.9.1 e le sole decisioni sostanziali. |
 | [Contratti CU](./analysis/2026-10-23-computer-use-procedure-contracts.md) | Specialistica, farmaceutica, protesica, esenzioni e introduttivo INPS. | Per implementare simulatori e adapter senza dedurre atti o campi non autorizzati. |
 | [Fonti CU](./analysis/2026-10-23-computer-use-sources.md) | Fonti privacy, client e procedure, con data/versione/stato e limiti. | Per distinguere normativa, consultazioni, conoscenza procedurale e prove runtime. |

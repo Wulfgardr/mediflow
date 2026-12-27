@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { db } from '@/lib/db';
+import { LEGACY_LOCKED_DATA_PLACEHOLDER } from '@/lib/locked-field-guard';
 import { encryptData, generateMasterKey } from '@/lib/security/security';
 import { permessoAttese } from './attese';
 
@@ -67,7 +68,7 @@ test('il consenso alla lettura si limita alla stessa persona, generazione e sede
     assert.equal(esito.waits[0]?.exam, lungo);
     for (const response of [[], [{ ...report, waits: [{ ...row, exam: 'ENC2:nonvalido' }] }], [{ ...report, site: 'altra' }], [{ ...report, generation: randomUUID() }], [{ ...report, complete: false }],
         [{ ...report, waits: [{ ...row, altro: 'privato' }] }], [{ ...report, waits: [{ ...row, exam: 'ENC:nonvalido' }] }],
-        [{ ...report, waits: [{ ...row, firstName: '[LOCKED DATA]' }] }], [{ ...report, waits: [{ ...row, exam: 'Esame\nseconda riga' }] }]]) {
+        [{ ...report, waits: [{ ...row, firstName: LEGACY_LOCKED_DATA_PLACEHOLDER }] }], [{ ...report, waits: [{ ...row, exam: 'Esame\nseconda riga' }] }]]) {
         answer = response;
         await assert.rejects(read());
     }
