@@ -30,7 +30,7 @@ function createPopupStub(): PopupStub {
 
 function replaceGlobal(name: 'window' | 'navigator' | 'document', value: unknown): () => void {
     const hadOwn = Object.prototype.hasOwnProperty.call(globalThis, name);
-    const previous = (globalThis as Record<string, unknown>)[name];
+    const previous = globalThis[name];
 
     Object.defineProperty(globalThis, name, {
         value,
@@ -48,7 +48,7 @@ function replaceGlobal(name: 'window' | 'navigator' | 'document', value: unknown
             return;
         }
 
-        delete (globalThis as Record<string, unknown>)[name];
+        Reflect.deleteProperty(globalThis, name);
     };
 }
 
@@ -220,6 +220,35 @@ test('completeSissPortalHandoff keeps the popup open when clipboard copy fails',
     }
 });
 
+test('SISS: the code stays out of clipboard errors and the fallback leaves no text field', async t => {
+    const id = demoIdentifier(11);
+    const warnings: unknown[][] = [];
+    t.mock.method(console, 'warn', (...args: unknown[]) => { warnings.push(args); });
+    t.after(replaceGlobal('window', { open: createPopupStub, focus() {} }));
+    const restoreNavigator = replaceGlobal('navigator', {
+        clipboard: { writeText: async (text: string) => { throw new Error('Denied ' + text); } },
+    });
+    let attached = false;
+    const remove = () => { attached = false; };
+    const restoreDocument = replaceGlobal('document', {
+        hasFocus: () => true,
+        createElement: () => ({ setAttribute() {}, style: {}, select() {}, focus() {}, remove }),
+        body: { appendChild() { attached = true; }, removeChild: remove },
+        execCommand: () => attached,
+    });
+    try {
+        const result = await completeSissPortalHandoff({
+            handoffUrl: SISS_URLS.FSE, clipboardText: id,
+        });
+        assert.deepEqual([result.success, attached], [true, false]);
+        assert.deepEqual(warnings, [['SISS clipboard write unavailable', 'error']]);
+        assert.doesNotMatch(warnings.flat().map(String).join(' '), new RegExp(id, 'i'));
+    } finally {
+        restoreDocument();
+        restoreNavigator();
+    }
+});
+
 test('completeSissPortalHandoff skips clipboard writes when the document is not focused', async () => {
     const popup = createPopupStub();
     let writeCalls = 0;
@@ -305,4 +334,39 @@ test('the SISS popup only ever navigates to a canonical page of the regional por
     for (const handoffUrl of [...canonical, ` ${SISS_URLS.FSE} `]) {
         assert.equal(isAllowedSissHandoffUrl(handoffUrl), true, handoffUrl);
     }
+});
+
+for (const when of ['prima della richiesta', 'in attesa degli appunti']) test('SISS non tenta una nuova copia al cambio di persona ' + when, async t => {
+    const controller = new AbortController();
+    const popup = createPopupStub();
+    let writes = 0, fallback = 0, opened = 0, closed = 0;
+    Object.assign(popup, { close() { closed++; } });
+    const restore = [
+        replaceGlobal('window', { open: () => { opened++; return popup; }, focus() {} }),
+        replaceGlobal('navigator', { clipboard: { writeText: async () => {
+            writes++;
+            controller.abort();
+            throw new Error('Copia interrotta');
+        } } }),
+        replaceGlobal('document', { hasFocus: () => true, createElement() { fallback++; throw new Error('Cambio di persona'); } }),
+    ];
+    t.after(() => restore.forEach(reset => reset()));
+    t.mock.method(console, 'warn', () => {});
+    if (when === 'prima della richiesta') controller.abort();
+    const result = await completeSissPortalHandoff({ handoffUrl: SISS_URLS.FSE, clipboardText: demoIdentifier(11), signal: controller.signal });
+    assert.equal(opened, when === 'prima della richiesta' ? 0 : 1);
+    assert.equal(closed, opened);
+    assert.deepEqual({ writes, fallback, opened: result.opened, url: popup.location.href },
+        { writes: when === 'prima della richiesta' ? 0 : 1, fallback: 0, opened: false, url: '' });
+});
+
+for (const ignored of [true, false]) test('SISS separa la finestra dalla scheda, operazione ' + (ignored ? 'ignorata' : 'negata'), t => {
+    const popup = createPopupStub();
+    let closed = false;
+    Object.defineProperty(popup, 'opener', ignored ? { get: () => ({}), set() {} } : { writable: false });
+    Object.assign(popup, { close() { closed = true; } });
+    t.after(replaceGlobal('window', { open: () => popup, focus() {} }));
+    t.mock.method(console, 'warn', () => {});
+    assert.equal(prepareSissPortalWindow(), null);
+    assert.equal(closed, true);
 });

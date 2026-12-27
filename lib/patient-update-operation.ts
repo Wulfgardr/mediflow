@@ -2,6 +2,7 @@ import { currentReconciliation, reconciliationConflict } from './dossier-reconci
 import { birthError, identifierError, inferLegacyIdentifierType, normalizeIdentifierValue } from './patient-identity';
 import { hasPatientIdentifierConflict, PATIENT_IDENTIFIER_DUPLICATE } from './patient-identifier-conflict';
 /* WUL-718 one authoritative patient-profile update and membership commit. */
+import { isDeepStrictEqual } from 'node:util';
 import { and, eq } from 'drizzle-orm';
 import { dbServer } from './db-server';
 import { buildPatientVersionConflictPayload } from './patient-concurrency';
@@ -9,6 +10,7 @@ import { activePatients } from './patient-lifecycle';
 import { upsertPrimaryAmbulatoryMembership } from './patient-ambulatory-membership';
 import {
     classifyPatientMutationEvent,
+    listChangedFields,
     writeAuditEventInTransaction,
     type RequiredAuditContext,
 } from './security/audit';
@@ -20,6 +22,7 @@ import { createProfileNotesCommitJournal, profileNotesCommitKey, readProfileNote
 import type { ProfileNotesCommitReceipt } from '../packages/patient-profile-contracts/src/notes-commit';
 
 type PatientUpdateValues = Partial<typeof patients.$inferInsert>;
+export const identityFields = ['firstName', 'lastName', 'taxCode', 'identifierType', 'birthDate', 'birthYear', 'birthDatePrecision', 'isArchived'] as const;
 
 type PatientUpdateOperationInput = PatientProfileUpdateContract & {
     patientId: string;
@@ -137,6 +140,9 @@ export function updatePatientOperationInTransaction(tx: Tx, input: PatientUpdate
         };
     }
 
+    const saved = tx.select().from(patients).where(and(eq(patients.id, input.patientId), activePatients())).get();
+    const sameIdentity = new Set<string>(identityFields.filter(field => isDeepStrictEqual(saved?.[field], existing[field])));
+    const recordedFields = [...listChangedFields(input.values, ['version', 'updatedAt']), ...identityFields].filter(field => !sameIdentity.has(field));
     if (input.setPrimaryAmbulatory) {
         upsertPrimaryAmbulatoryMembership(tx, input.patientId, input.values.ambulatoryId);
     }
@@ -153,11 +159,9 @@ export function updatePatientOperationInTransaction(tx: Tx, input: PatientUpdate
         occurredAt: journal ? new Date(journal.receipt.committedAt) : undefined,
         redactedMetadata: {
             profileNotesCommit: journal,
-            changedFields: Object.entries(input.values)
-                .filter(([key, value]) => key !== 'version' && key !== 'updatedAt' && value !== undefined)
-                .map(([key]) => key),
+            changedFields: recordedFields,
             resourceVersion: input.expectedVersion + 1,
-            flags: [...(input.audit.flags ?? []), ...(identityChanged ? [`identifier-history:${input.expectedVersion + 1}`] : [])],
+            flags: [...(input.audit.flags ?? []), ...(recordedFields.length ? [] : ['identity-unchanged']), ...(identityChanged ? [`identifier-history:${input.expectedVersion + 1}`] : [])],
         },
     });
     const receipt = replay ? readProfileNotesCommitReceipt(tx, replay) : null;

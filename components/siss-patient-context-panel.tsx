@@ -13,7 +13,6 @@ import PrivacyBlur from '@/components/privacy-blur';
 import { SISS_SECONDARY_PORTALS } from '@/lib/siss-urls';
 import styles from './siss-workspace.module.css';
 import { Copy, ExternalLink, LoaderCircle, RefreshCcw, ShieldAlert, ShieldCheck } from 'lucide-react';
-import { copyToClipboard } from '@/lib/clipboard';
 import {
     buildExemptionCopyFields,
     buildServicePrescriptionCopyFields,
@@ -27,7 +26,6 @@ import {
 import { type ValidatePatientExportResponse } from '@/lib/fse-validate-patient-contract';
 import { db, type ServicePrescriptionStatus } from '@/lib/db';
 import { useLiveQuery, useLiveQueryState } from '@/lib/live-query';
-import { useToast } from '@/components/ui/toast-provider';
 import { readExemptionDescriptions } from '@/components/exemption-selector';
 
 type Props = {
@@ -92,10 +90,9 @@ function PatientFieldList<T>({ name, empty, query, items, children }: {
 }
 
 export default function SissPatientContextPanel({ patientId, patientTaxCode, identifierType, fseReadiness, onRefreshFseReadiness }: Props) {
-    const { activeAction, feedback, launch } = useSissHandoff({ patientId });
+    const { activeAction, feedback, launch, copyField } = useSissHandoff({ patientId });
     const normalized = normalizeSissPatientTaxCode(patientTaxCode, identifierType);
     const hasTaxCode = normalized !== null;
-    const { showToast } = useToast();
 
     const therapiesQuery = useLiveQueryState(
         () => db.therapies.query({ patientId }).toArray(),
@@ -125,20 +122,6 @@ export default function SissPatientContextPanel({ patientId, patientTaxCode, ide
         () => readExemptionDescriptions(prescriptiveExemptionCodes ?? []),
         [prescriptiveExemptionCodes?.join('|')], undefined, ['exemptions'],
     );
-
-    const handleCopyField = async (field: PrescriptiveCopyField) => {
-        const copied = await copyToClipboard(field.value);
-        showToast({
-            tone: copied ? 'success' : 'error',
-            title: copied ? 'Copiato negli appunti' : 'Copia non riuscita',
-            description: field.label,
-        });
-    };
-
-    const handleCopyTaxCode = async () => {
-        if (!normalized) return;
-        await handleCopyField({ key: 'patientTaxCode', label: 'Codice fiscale', value: normalized });
-    };
 
     const validation = fseReadiness.validation;
     const portalButton = (item: SissActionDescriptor) => (
@@ -248,7 +231,7 @@ export default function SissPatientContextPanel({ patientId, patientTaxCode, ide
                             </dl>
                             <button {...tooltipProps('Copia il codice fiscale negli appunti per incollarlo nel SISS')}
                                 type="button"
-                                onClick={() => void handleCopyTaxCode()}
+                                onClick={() => normalized && void copyField({ label: 'Codice fiscale', value: normalized })}
                                 disabled={!hasTaxCode}
                                 className="mf-button-secondary"
                             >
@@ -286,7 +269,7 @@ export default function SissPatientContextPanel({ patientId, patientTaxCode, ide
                                             <div className={ROW_ACTIONS}>
                                                 <span className="graphite-chip graphite-chip-tone-success">{THERAPY_STATUS_LABEL}</span>
                                                 {buildTherapyCopyFields(therapy).map((field) => (
-                                                    <CopyFieldButton key={field.key} field={field} onCopy={handleCopyField} />
+                                                    <CopyFieldButton key={field.key} field={field} onCopy={copyField} />
                                                 ))}
                                             </div>
                                         </li>
@@ -318,7 +301,7 @@ export default function SissPatientContextPanel({ patientId, patientTaxCode, ide
                                             <div className={ROW_ACTIONS}>
                                                 <span className="graphite-chip">{SERVICE_PRESCRIPTION_STATUS_LABEL[prescription.status]}</span>
                                                 {buildServicePrescriptionCopyFields(prescription).map((field) => (
-                                                    <CopyFieldButton key={field.key} field={field} onCopy={handleCopyField} />
+                                                    <CopyFieldButton key={field.key} field={field} onCopy={copyField} />
                                                 ))}
                                             </div>
                                         </li>
@@ -340,7 +323,7 @@ export default function SissPatientContextPanel({ patientId, patientTaxCode, ide
                                             </div>
                                             <div className={ROW_ACTIONS}>
                                                 {buildExemptionCopyFields(code).map((field) => (
-                                                    <CopyFieldButton key={field.key} field={field} onCopy={handleCopyField} />
+                                                    <CopyFieldButton key={field.key} field={field} onCopy={copyField} />
                                                 ))}
                                             </div>
                                         </li>
@@ -362,7 +345,7 @@ export default function SissPatientContextPanel({ patientId, patientTaxCode, ide
                                                 {formatShortDate(diagnosis.date)}
                                             </p>
                                         </div>
-                                        <CopyFieldButton field={{ key: diagnosis.code, label: 'Diagnosi', value: [diagnosis.code, diagnosis.description].filter(Boolean).join(' ') }} onCopy={handleCopyField} />
+                                        <CopyFieldButton field={{ key: diagnosis.code, label: 'Diagnosi', value: [diagnosis.code, diagnosis.description].filter(Boolean).join(' ') }} onCopy={copyField} />
                                     </li>
                                 )}
                             </PatientFieldList>

@@ -10,7 +10,7 @@ import { agentVisitAwaitsReview } from '@/lib/agent-visit-review';
 import { clientArchiveGeneration } from '@/lib/security/client-auth-api';
 import surface from '@/components/record-surface.module.css';
 import { PageHeader } from '@/components/ui/page-header';
-import { VisitQueue, useVisitLabels } from './visit-queue';
+import { Alert, VisitQueue, useVisitLabels } from './visit-queue';
 import { DaySession } from './day-session';
 import css from './da-decidere.module.css';
 import { tooltipProps } from '@/lib/ui/tooltip';
@@ -58,7 +58,7 @@ function UnlockedDaDecidere({ view, patientId, userId }: { view: DaDecidereView;
                     <progress aria-labelledby="avanzamento-visite" value={batch.processed} max={batch.total} />
                 </div>}
             </div>
-            {error && <p role="alert" className={css.alert}>{error}</p>}
+            <Alert>{error}</Alert>
             <VisitQueue {...snapshot} labelState={labels} />
         </Activity></> : view === 'seduta' ? <DaySession key={JSON.stringify([archive, userId])} scope={{ archive, user: userId }} />
             : <DossierFolderReview initialPatientId={patientId} />}
@@ -67,5 +67,5 @@ function UnlockedDaDecidere({ view, patientId, userId }: { view: DaDecidereView;
 
 export function DaDecidere({ view, patientId }: { view: DaDecidereView; patientId: string | null }) {
     const { isLocked, user } = useSecurity();
-    return isLocked || !user ? null : <UnlockedDaDecidere view={view} patientId={patientId} userId={user.id} />;
+    return isLocked || !user ? null : <UnlockedDaDecidere key={user.id} view={view} patientId={patientId} userId={user.id} />;
 }

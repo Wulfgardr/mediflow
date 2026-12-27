@@ -2844,9 +2844,6 @@
   "lib/clinical-writer-composition.test.ts": {
     "no-unchecked-indexed-access": 3
   },
-  "lib/clipboard.ts": {
-    "empty-catch": 1
-  },
   "lib/compliance-evidence-inventory.test.ts": {
     "no-unchecked-indexed-access": 3
   },
@@ -5194,11 +5191,10 @@
     "type-assertion": 2
   },
   "lib/siss.test.ts": {
-    "type-assertion": 12
+    "type-assertion": 10
   },
   "lib/siss.ts": {
-    "catch-discards-error": 1,
-    "empty-catch": 2
+    "catch-discards-error": 1
   },
   "lib/smart-import-fabric-wire.test.ts": {
     "type-assertion": 1

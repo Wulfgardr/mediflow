@@ -14,7 +14,7 @@ passo solo.
 | --- | --- |
 | Ammissione (sessione, archivio, autorità al deposito e agente) | `admittedCassette` in `lib/agent-visit-application.ts` e `agentCassetteReviewStatus` in `lib/agent-cassette-store.ts` |
 | Voce ancora da decidere, ripetizione con ricevuta | `decideAgentVisitItem`, ricerca di `agent.item.applied` e `agent.item.discarded` |
-| Una sola scheda per visita | `visitRecipients` in `decideAgentVisitItem` e `commitAgentVisit` |
+| Una sola scheda per visita | `requireRegisteredRecipient` in `decideAgentVisitItem` e `commitAgentVisit` |
 | Chiusura applicata o decisa | `visitDecisionState`, `closeDecidedVisit` |
 | Esito letto dalla chat, con gli stessi conteggi | `visitDecisions` e `agentVisitOutcome` |
 | Voci scelte e rinviate coprono esattamente le pendenti | `commitAgentVisit`, insieme `pending` |
@@ -81,3 +81,17 @@ Il rifiuto per un omonimo non dichiarato precede l’inserimento della scheda e 
 ## Raccordo WUL-852: nuova scheda senza codice
 
 `commitAgentVisit` ammette una nuova scheda senza codice fiscale solo con la nascita, esatta o stimata. Il rifiuto precede ogni scrittura, nella stessa transazione. La ripetizione dopo una risposta persa è la richiesta duplicata del modello: stessa impronta, stessa ricevuta, nessuna scrittura.
+
+## Identità dopo la prima voce
+
+Dopo una prima registrazione, la scheda di destinazione resta la stessa. Se cambia un dato di identità, il medico deve controllare di nuovo la persona prima di tenere le altre voci. Una nuova richiesta che si limita ad aggiornare `expectedVersion` viene respinta. Un recapito cambiato da solo consente di proseguire.
+
+Se manca un evento del registro o non si sa che cosa è cambiato, `visitRegistration` segnala una lacuna (`gap`). Senza codice iniziale il medico può confermare di nuovo la stessa scheda. Se invece c’era un codice, `requireRegisteredRecipient` rifiuta la scrittura anche con una nuova conferma e un codice attuale identico. Il modello distingue i due stati iniziali. La prima assegnazione di un codice a una scheda che ne era priva resta fuori dal modello.
+
+Il modello [PartialRecipient](partial/PartialRecipient.tla) parte dalla prima voce registrata, con una sola scheda. `Change` distingue le modifiche d’identità, un buco nella sequenza delle versioni, altri aggiornamenti e la sostituzione o il ripristino del codice. `Reread` rilegge la versione. `Review` rappresenta la verifica della persona su quella versione. `Deliver` consegna una richiesta nuova per una voce o per il resto della visita. Il modello principale tratta ripetizioni, scarti e schede diverse.
+
+TLC esplora fino a due modifiche. Togliendo a turno i controlli su versione, identità, sequenza, codice e continuità del registro con codice, viola rispettivamente `CurrentPlan`, `ReviewedIdentity`, `ReviewedGap`, `SameCode` e `CodedHistory`. I testimoni raggiungono la consegna dopo una conferma aggiornata, dopo una modifica estranea all’identità, al ritorno al codice iniziale e dopo la nuova scelta senza codice con una lacuna. Le prove eseguibili in `lib/visit-recipient-identity.test.ts` verificano il rifiuto senza scritture sia per una voce sia per il gruppo. Anche con entrambe le versioni aggiornate il server respinge un codice diverso da quello confermato.
+
+`recipientCheck` deriva dagli eventi successivi alla prima registrazione o all’ultima voce confermata. Per i nuovi aggiornamenti il registro indica i campi d’identità effettivamente cambiati nel database. Dopo una conferma valida il client può proseguire usando la versione restituita dalla propria scrittura. Il ripristino della scheda richiede la stessa continuità degli eventi. Il ripristino dell’intero archivio cambia la generazione e lascia la visita in sola lettura.
+
+Senza codice il medico può scegliere di nuovo la stessa scheda. Con un codice vale quello confermato, comprese le correzioni alla creazione. La cronologia dei codici resta sul server. Il client restituisce in `recipientCheckedAt` la versione sulla quale ha verificato la persona. Questo campo impedisce il riuso di una scelta superata nell’interfaccia e nei client precedenti. Un client modificato può dichiarare la versione senza che il medico abbia compiuto il gesto.
