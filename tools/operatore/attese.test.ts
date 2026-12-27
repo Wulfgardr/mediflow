@@ -48,7 +48,12 @@ test('il consenso alla lettura si limita alla stessa persona, generazione e sede
     assert.deepEqual(await read(), { schema: 'mediflow-operatore-attese/1', op: 'waits', status: 'ok', complete: true,
         threshold_days: 14, read_at: report.read_at, recent: 1,
         waits: [{ wait_ref: row.wait_ref, patient: 'Prova Alfa', exam: 'Esame A', since: row.since }] });
-    for (const response of [[], [{ ...report, site: 'altra' }], [{ ...report, generation: randomUUID() }], [{ ...report, complete: false }],
+    const lungo = 'Risonanza magnetica '.repeat(15).trim();
+    answer = [{ ...report, waits: [{ ...row, exam: await seal(lungo) }] }];
+    const esito = await read();
+    assert.ok(esito && 'waits' in esito);
+    assert.equal(esito.waits[0]?.exam, lungo);
+    for (const response of [[], [{ ...report, waits: [{ ...row, exam: 'ENC2:nonvalido' }] }], [{ ...report, site: 'altra' }], [{ ...report, generation: randomUUID() }], [{ ...report, complete: false }],
         [{ ...report, waits: [{ ...row, altro: 'privato' }] }], [{ ...report, waits: [{ ...row, exam: 'ENC:nonvalido' }] }],
         [{ ...report, waits: [{ ...row, firstName: '[LOCKED DATA]' }] }], [{ ...report, waits: [{ ...row, exam: 'Esame\nseconda riga' }] }]]) {
         answer = response;

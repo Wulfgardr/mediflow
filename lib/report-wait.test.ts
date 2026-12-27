@@ -124,6 +124,10 @@ const recipe: ServicePrescription = { id: 'r', patientId: 'p', prescribedAt: new
     requestReference: NRE, source: 'manual', version: 1, createdAt: new Date(0) };
 const exam = (id: string, changes: Partial<ServicePrescriptionItem> = {}): ServicePrescriptionItem => ({ id, patientId: 'p', prescriptionId: 'r', ordinal: 1, status: 'prescribed',
     serviceName: id, matchStatus: 'unmatched', version: 1, createdAt: new Date(0), ...changes });
+test('la scheda scarta la voce attribuita alla ricetta di un’altra persona', () => {
+    assert.deepEqual(reportWaitsOf([recipe], [exam('altro', { patientId: 'altro' })], []), { open: [], settled: [] });
+});
+
 const measured: Observation = { id: 'o', patientId: 'p', codeSystem: 'LOINC', code: '58410-2', display: 'Emocromo', unitSystem: 'UCUM', unitCode: '1', value: 1,
     servicePrescriptionItemId: 'misurata', observedAt: new Date(0), createdAt: new Date(0) };
 

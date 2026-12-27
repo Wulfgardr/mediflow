@@ -11,8 +11,8 @@ type Sessione = Awaited<ReturnType<typeof accedi>>;
 const protocollo = { schema: 'mediflow-operatore-attese/1', op: 'waits' };
 export const nonLette = (status: 'denied' | 'unavailable') => ({ ...protocollo, status });
 const indirizzo = '/api/patients?view=awaiting-reports&limit=0';
-const testo = z.string().trim().min(1).max(256).refine(value => !isLockedDataPlaceholder(value)
-    && !/ENC:|[\p{Cc}\p{Cf}]|[A-Z]{6}[\dLMNPQRST]{2}[A-Z][\dLMNPQRST]{2}[A-Z][\dLMNPQRST]{3}[A-Z]|(?:STP|ENI)\d{13}/iu.test(value));
+const testo = z.string().trim().min(1).max(2048).refine(value => !isLockedDataPlaceholder(value)
+    && !/ENC2?:|[\p{Cc}\p{Cf}]|[A-Z]{6}[\dLMNPQRST]{2}[A-Z][\dLMNPQRST]{2}[A-Z][\dLMNPQRST]{3}[A-Z]|(?:STP|ENI)\d{13}/iu.test(value));
 const attesa = z.strictObject({ wait_ref: z.string().regex(/^wt_[a-f0-9]{64}$/u), firstName: z.string(), lastName: z.string(),
     since: z.iso.date(), exam: z.string() });
 

@@ -71,6 +71,7 @@ export type OpenLoopServicePrescriptionItem = {
     codeSystem?: string | null;
     serviceCode?: string | null;
     scheduledAt?: Date | string | null;
+    performedAt?: Date | string | null;
     reportReceivedAt?: Date | string | null;
     createdAt?: Date | string | null;
     serviceName: string;
@@ -83,6 +84,7 @@ export type OpenLoopServicePrescription = {
     serviceName?: string;
     status?: string;
     scheduledAt?: Date | string | null;
+    performedAt?: Date | string | null;
     reportReceivedAt?: Date | string | null;
 };
 
@@ -143,7 +145,7 @@ export function pendingReports(input: {
     for (const row of parents.values()) {
         if (withItems.has(row.id) || !row.serviceName || !row.patientId || !row.status) continue;
         items.push({ id: row.id, prescriptionId: row.id, patientId: row.patientId, serviceName: row.serviceName,
-            status: row.status, reportReceivedAt: row.reportReceivedAt ?? null });
+            status: row.status, performedAt: row.performedAt, reportReceivedAt: row.reportReceivedAt });
     }
     for (const item of items) {
         /*
@@ -156,7 +158,9 @@ export function pendingReports(input: {
         const parent = parents.get(item.prescriptionId);
         const readOnly = !withItems.has(item.prescriptionId);
         if (!waiting(item, readOnly)) continue;
-        const referenceDate = [item.scheduledAt, parent?.scheduledAt, parent?.prescribedAt, item.createdAt].map(validDate).find(Boolean);
+        const performed = item.status === 'performed';
+        const referenceDate = [performed ? item.performedAt : null, item.scheduledAt, parent?.scheduledAt, parent?.prescribedAt, item.createdAt]
+            .map(validDate).find(date => date && (!performed || date <= input.now));
         if (!referenceDate) { complete = false; continue; }
         const elapsedDays = Math.floor((input.now.getTime() - referenceDate.getTime()) / DAY_MS);
         if (elapsedDays < 0) continue;

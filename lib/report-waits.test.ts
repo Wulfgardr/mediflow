@@ -64,3 +64,36 @@ test('un archivio incoerente o troppo grande non dà mai una lista parziale per 
         SELECT 'item'||n,'one','one','booked','Altro' FROM ids`);
     assert.deepEqual(read(), []);
 });
+
+for (const [label, sql] of [
+    ['persona di un’altra sede', "UPDATE service_prescription_items SET patient_id='other' WHERE id='a'"],
+    ['stato sconosciuto', "UPDATE service_prescription_items SET status='altro' WHERE id='a'"],
+    ['data illeggibile', "UPDATE service_prescriptions SET prescribed_at='illeggibile' WHERE id='two'"],
+    ['ricetta senza nome', "UPDATE service_prescriptions SET service_name='' WHERE id='two'"],
+    ['vecchia ricetta con stato ignoto', "UPDATE service_prescriptions SET status='vecchio' WHERE id='two'"],
+] as const) test('una lettura incompleta si ferma per ' + label, t => {
+    const { db, read } = archive();
+    t.after(() => db.close());
+    db.exec(sql);
+    assert.deepEqual(read(), []);
+});
+
+test('le vecchie ricette chiuse non oscurano l’unico referto atteso', t => {
+    const { db, read } = archive();
+    t.after(() => db.close());
+    db.exec(`UPDATE service_prescription_items SET status='cancelled';
+        WITH RECURSIVE ids(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM ids WHERE n<10001)
+        INSERT INTO service_prescriptions(id,patient_id,prescribed_at,status,service_name,version)
+        SELECT 'chiusa'||n,'one',123,'report_received','Storico',1 FROM ids`);
+    assert.deepEqual(read()[0]?.waits.map(row => row.exam), ['Vecchio two']);
+});
+
+test('per un esame già eseguito conta la data di esecuzione anche con una vecchia prenotazione futura', t => {
+    const { db, read } = archive();
+    t.after(() => db.close());
+    db.exec("UPDATE service_prescription_items SET scheduled_at=unixepoch('2026-07-20'),performed_at=unixepoch('2026-06-06') WHERE id='b'");
+    const since = () => read()[0]?.waits.find(row => row.exam === 'Esame B')?.since;
+    assert.equal(since(), '2026-06-06');
+    db.exec("UPDATE service_prescription_items SET performed_at=NULL WHERE id='b'");
+    assert.equal(since(), '2026-06-02');
+});
