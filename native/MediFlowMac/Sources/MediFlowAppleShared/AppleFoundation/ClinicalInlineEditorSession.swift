@@ -208,7 +208,7 @@ final class ClinicalInlineEditorSession {
     }
 
     private func display(_ current: [ClinicalRichTextTextRun], changed: Bool, enabled: Bool, on surface: any ClinicalInlineEditingSurface) {
-        let resume = changed ? nil : paused
+        let resume = paused
         setEditing(enabled, on: surface)
         if changed || (resume != nil && ClinicalInlineAttributedText.runs(surface.attributedContent) != current) {
             applying = true
@@ -216,7 +216,7 @@ final class ClinicalInlineEditorSession {
             surface.finishComposition()
             surface.attributedContent = ClinicalInlineAttributedText.string(current, kind: kind)
             surface.selection = ClinicalInlineEditing.valid(range, in: current) ? range : NSRange(location: 0, length: 0)
-            surface.typingStyle = resume?.style ?? ClinicalInlineAttributedText.attributes(current.first ?? ClinicalRichTextTextRun(text: ""), kind: kind)
+            surface.typingStyle = (changed ? nil : resume?.style) ?? ClinicalInlineAttributedText.attributes(current.first ?? ClinicalRichTextTextRun(text: ""), kind: kind)
             if !enabled { paused = (surface.selection, surface.typingStyle) }
             surface.inlineUndoManager.removeAllActions()
             surface.invalidateEditorSize()

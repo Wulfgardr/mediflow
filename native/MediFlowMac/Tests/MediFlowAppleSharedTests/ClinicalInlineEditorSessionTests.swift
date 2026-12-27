@@ -291,6 +291,23 @@ final class ClinicalInlineEditorSessionTests: XCTestCase {
         session.detach()
     }
 
+    func testExternalUpdateUsesTheSelectionBeforeAnUnreportedKeyDuringPause() throws {
+        let box = Box("<p>Oggi</p>")
+        let id = try XCTUnwrap(box.document.blocks.first?.id)
+        let session = ClinicalInlineEditorSession(document: box.binding, blockID: id, controller: .init())
+        let surface = CompositionSurface()
+        session.attach(surface)
+        surface.selection = NSRange(location: 2, length: 0)
+        session.synchronize(document: box.binding, enabled: false)
+        surface.insert("X")
+        XCTAssertTrue(box.document.updateRuns(id: id, runs: [.init(text: "Oggi sera")]))
+        session.synchronize(document: box.binding, enabled: true)
+        surface.insert("!")
+        session.textChanged()
+        XCTAssertEqual(box.document.renderedHTML, "<p>Og!gi sera</p>")
+        session.detach()
+    }
+
     func testNestedCallbackBeforeOrAfterBindingWritePreservesTheLastKey() throws {
         let box = Box("<p>A</p>")
         let id = try XCTUnwrap(box.document.blocks.first?.id)
