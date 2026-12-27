@@ -738,6 +738,24 @@ test('dopo aver ripristinato la scheda creata con un codice corretto si può com
     assert.equal(await correctRest(visit), true, failure(visit));
 });
 
+for (const missing of ['la registrazione', 'il dettaglio della modifica'] as const) {
+    test(`dopo la creazione, se manca ${missing}, il solo codice attuale non conferma la persona`, async () => {
+        const { writeAuditEventInTransaction } = await import('./security/audit.ts');
+        const visit = await createdWithCorrectedCode(), id = visit.visitId, version = versionOf(id) + 1;
+        const plan = await prepareAgentItemDecision(await planned(visit), visit.ids[1]!, 'correct', signal(), { drugName: 'Farmaco sintetico', dosage: '10 mg', status: 'unverified' });
+        assert.ok(plan && 'expectedVersion' in plan);
+        dbServer.transaction(tx => {
+            database.prepare('UPDATE patients SET version=version+1 WHERE id=?').run(id);
+            if (missing === 'il dettaglio della modifica') writeAuditEventInTransaction(tx, {
+                eventType: 'patient.updated', outcome: 'success', subjectType: 'patient', subjectRef: id,
+                actorType: 'user', actorRef: actor, sourceSurface: 'web', archiveGeneration: generation, redactedMetadata: { resourceVersion: version },
+            });
+        });
+        assert.equal(stored(id).recipientCodeKept, false);
+        unchanged(() => item({ ...plan, expectedVersion: version, recipientCheckedAt: version }));
+    });
+}
+
 test('il server respinge un codice diverso da quello confermato alla creazione anche con la versione attuale', async () => {
     const visit = await createdWithCorrectedCode(), id = visit.visitId;
     const plan = await prepareAgentItemDecision(await planned(visit), visit.ids[1]!, 'correct', signal(), { drugName: 'Farmaco sintetico', dosage: '10 mg', status: 'unverified' });

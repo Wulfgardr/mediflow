@@ -13,6 +13,8 @@ import { checkAuthHealthRequest } from '../../lib/security/client-auth-api';
 import type { AgentVisitReview } from '../../lib/agent-visit-review';
 import type { AgentItemDecision, AgentItemDecisionReceipt } from '../../lib/agent-visit-application-contract';
 
+export { currentDecisions } from '../../lib/agent-incoming';
+
 const region = new EventTarget();
 const subscribe = (notify: () => void) => {
     region.addEventListener('change', notify);
