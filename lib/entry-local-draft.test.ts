@@ -58,6 +58,18 @@ test('text recovers without freezing the default date; explicit date survives', 
     assert.equal(restoreEntryDraftDate(chosen!, '2026-10-30T10:00'), draft.entryDate);
 });
 
+test('le date UTC con e senza millisecondi restano invariate e non si accettano giorni inesistenti', () => {
+    const submitted = { ...draft, entryAttempt: crypto.randomUUID() };
+    for (const entryDate of ['2026-02-01T10:00:00Z', '2026-02-01T10:00:00.000Z', '2026-02-01T10:00:00.491Z']) {
+        const value = { ...submitted, entryDate };
+        assert.deepEqual(entryDraftToPersist(value), value);
+        assert.equal(restoreEntryDraftDate(value, '2026-02-02T10:00'), entryDate);
+    }
+    for (const entryDate of ['2026-02-29T10:00:00Z', '2026-04-31T10:00:00.000Z', '2026-02-01T24:00:00Z']) {
+        assert.equal(restoreEntryDraftDate({ ...submitted, entryDate }, '2026-02-02T10:00'), '');
+    }
+});
+
 test('the attempted date represents the same instant after travelling', async t => {
     const tz = process.env.TZ;
     t.after(() => { if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz; });

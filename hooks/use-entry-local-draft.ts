@@ -38,7 +38,7 @@ export function useEntryDraftMarker(patient: string) {
     return useSyncExternalStore(subscribeToDrafts, read, absent);
 }
 
-const DRAFT_NOT_SAVED = 'Bozza non conservata. Tieni aperta questa pagina e verifica se hai la stessa bozza in un’altra scheda o se manca spazio nel browser.';
+const DRAFT_NOT_SAVED = 'Bozza non conservata. Tieni aperta la pagina per non perdere il testo. Controlla le altre schede e lo spazio nel browser. Per evitare doppioni, rileggi il diario prima di registrare.';
 const absentText = () => null;
 const words = new Intl.Segmenter('it', { granularity: 'word' });
 

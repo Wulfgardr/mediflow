@@ -24,8 +24,8 @@ function blankVisit(draft: EntryLocalDraft) {
 export function entryTime(value: string) {
     const date = new Date(value), instant = date.toJSON() ?? '';
     const localTime = instant && new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-    const invalidTime = value !== localTime && value !== instant;
-    return { localTime, invalidTime, instant: invalidTime ? '' : instant };
+    const invalidTime = ![localTime, instant, instant.replace(/\.000Z$/u, 'Z')].includes(value);
+    return { localTime, invalidTime, instant: invalidTime ? '' : value === localTime ? instant : value };
 }
 
 export function entryDraftToPersist(draft: EntryLocalDraft | null): EntryLocalDraft | null {
