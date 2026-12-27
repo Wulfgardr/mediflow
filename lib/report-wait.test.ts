@@ -127,6 +127,14 @@ const exam = (id: string, changes: Partial<ServicePrescriptionItem> = {}): Servi
 const measured: Observation = { id: 'o', patientId: 'p', codeSystem: 'LOINC', code: '58410-2', display: 'Emocromo', unitSystem: 'UCUM', unitCode: '1', value: 1,
     servicePrescriptionItemId: 'misurata', observedAt: new Date(0), createdAt: new Date(0) };
 
+test('un referto di un’altra persona e un risultato rimosso lasciano aperto l’esame', () => {
+    for (const row of [{ ...measured, patientId: 'altro' }, { ...measured, deletedAt: new Date() }]) {
+        const { open, settled } = reportWaitsOf([recipe], [exam('misurata')], [row]);
+        assert.deepEqual(open.map(item => item.id), ['misurata']);
+        assert.deepEqual(settled, []);
+    }
+});
+
 test('sono in attesa solo le voci senza referto, senza risultato e non annullate', () => {
     const items = [exam('prescritta'), exam('prenotata', { status: 'booked' }), exam('eseguita', { status: 'performed', codeSystem: 'LOINC', serviceCode: '58410-2' }),
         exam('misurata'), exam('annullata', { status: 'cancelled' }), exam('ricevuta', { status: 'report_received', reportDocumentIds: ['documento-a'] }), exam('orfana', { prescriptionId: 'altra' })];

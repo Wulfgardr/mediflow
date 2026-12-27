@@ -14,7 +14,11 @@ Comandi
                              righe contiene fino a 200 eventi del server, dal più recente. locali contiene quelli fuori sessione
                              o senza conferma del server. Ogni evento riporta data, comando, rif, esito, conteggi e impronte.
   configura                  legge {"segreto":"…","pin":"…"} dallo standard input, prova l'accesso e lo salva nel Portachiavi
-  spegni                     toglie le credenziali dal Portachiavi
+        [--condividi-attese] consente di leggere chi aspetta un referto nella sede predefinita. Ripeti configura senza
+                             questa opzione per revocare il permesso.
+  attese                     solo su richiesta, restituisce le attese per esame dal quattordicesimo giorno
+                             e conta le più recenti. Verifica che la risposta abbia stato ok e complete uguale a true.
+  spegni                     revoca la lettura delle attese e toglie le credenziali dal Portachiavi
   avvia                      avvia MediFlow senza launcher né browser, se non risponde già
   accedi                     prova l'accesso e rinnova i mandati degli agenti collegati
   anagrafica [--crea]        verifica il JSON su stdin (nome, cognome, cf, nascita YYYY-MM-DD, fonti). --crea inserisce se assente

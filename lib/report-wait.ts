@@ -3,6 +3,7 @@ import { readDossierRecordPrescription, type DossierDocumentView, type DossierDr
 import type { DocumentDecisionClassification } from './domain/documents/document-decision';
 import type { DossierFact } from './domain/documents/dossier-import';
 import { isLockedDataPlaceholder } from './locked-field-guard';
+import { waitsForReport } from './patient-open-loops';
 
 export type ReportWait = { id: string; version: number; name: string; requestedAt: string; reference?: string | undefined; loinc?: string | undefined; documents?: string[] | undefined };
 export type ReportWaits = { open: ReportWait[]; settled: ReportWait[] };
@@ -10,7 +11,6 @@ export type ReportDocument = { key: string; classification: DocumentDecisionClas
 export type ReportWaitProposal = { key: string; possible: ReportWait[] };
 export type ReportWaitChoices = Readonly<Record<string, string>>;
 
-const AWAITED = new Set(['prescribed', 'booked', 'performed']);
 const REPORTS = new Set<DocumentDecisionClassification>(['lab_report', 'imaging_report', 'specialist_report']);
 const LINKING = new Set(('A AD AI AGLI AL ALL ALLA ALLE ALLO CON DA DAGLI DAI DAL DALL DALLA DALLE DALLO DEGLI DEI DEL DELL DELLA DELLE DELLO DI E ED GLI IL IN L LA LE LO'
     + ' NEGLI NEI NEL NELL NELLA NELLE NELLO PER SU SUGLI SUI SUL SULL SULLA SULLE SULLO').split(' '));
@@ -18,11 +18,11 @@ const wordsOf = (text?: string | null): string[] => (text ?? '').normalize('NFD'
 
 export function reportWaitsOf(prescriptions: readonly ServicePrescription[], items: readonly ServicePrescriptionItem[], observations: readonly Observation[]): ReportWaits {
     const recipes = new Map(prescriptions.map(row => [row.id, row]));
-    const resulted = new Set(observations.map(row => row.servicePrescriptionItemId));
+    const waiting = waitsForReport(observations);
     const waits: ReportWaits = { open: [], settled: [] };
     for (const item of items) {
         const recipe = recipes.get(item.prescriptionId);
-        if (recipe) waits[AWAITED.has(item.status) && !resulted.has(item.id) ? 'open' : 'settled'].push({ id: item.id, version: item.version, name: item.serviceName,
+        if (recipe?.patientId === item.patientId) waits[waiting(item) ? 'open' : 'settled'].push({ id: item.id, version: item.version, name: item.serviceName,
             requestedAt: recipe.prescribedAt.toLocaleDateString('sv-SE'), reference: recipe.requestReference,
             loinc: item.codeSystem === 'LOINC' ? item.serviceCode : undefined, documents: item.reportDocumentIds });
     }

@@ -146,7 +146,11 @@ function serviceStatusSignal(value: ServicePrescriptionStatus): SemanticSignal {
     return COMPLETED_SERVICE_STATUSES.has(value) ? 'success' : 'neutral';
 }
 
-const STEP_DATES = { booked: 'scheduledAt', performed: 'performedAt', report_received: 'reportReceivedAt' } as const;
+const steps = [
+    { status: 'booked', date: 'scheduledAt', label: 'Prenotazione', action: 'Segna prenotata', tip: 'Registra la prenotazione' },
+    { status: 'performed', date: 'performedAt', label: 'Esecuzione', action: 'Segna eseguita', tip: 'Registra che la prestazione è stata eseguita' },
+    { status: 'report_received', date: 'reportReceivedAt', label: 'Referto', action: 'Referto ricevuto', tip: 'Registra l’arrivo del referto' },
+] as const;
 
 const MATCH_LABELS: Partial<Record<ServicePrescriptionItemMatchStatus, string>> = { matched: 'match', candidate: 'candidato', manual: 'manuale' };
 
@@ -399,6 +403,28 @@ export default function ServicePrescriptionManager({ patientId, register, clearI
         setForm((current) => ({ ...current, [key]: value }));
     };
 
+    const dateField = (key: 'prescribedAt' | typeof steps[number]['date'], label: string) =>
+        <label key={key} className="block"><span className="mf-field-label">{label}</span>
+            <input className="mf-input lume-registro" type="date" value={form[key]} onChange={event => updateForm(key, event.target.value)} />
+        </label>;
+    const textField = (key: 'codeSystem' | 'serviceCode' | 'provider' | 'requestReference' | 'documentRefs', label: string, placeholder: string) =>
+        <label className="block"><span className="mf-field-label">{label}</span>
+            <input className={['provider', 'documentRefs'].includes(key) ? 'mf-input' : 'mf-input lume-registro'}
+                value={form[key]} onChange={event => updateForm(key, event.target.value)} placeholder={placeholder} />
+        </label>;
+    const notesField = (key: 'clinicalQuestion' | 'outcomeNote' | 'notes', label: string, placeholder?: string) =>
+        <label className="block md:col-span-2"><span className="mf-field-label">{label}</span>
+            <textarea className="mf-textarea min-h-20" value={form[key]} onChange={event => updateForm(key, event.target.value)} placeholder={placeholder} />
+        </label>;
+    function choice<K extends 'status' | 'category' | 'priority'>(key: K, label: string, options: { value: FormState[K]; label: string }[]) {
+        return <label className="block"><span className="mf-field-label">{label}</span>
+            <select className="mf-input" value={form[key]} onChange={event => {
+                const option = options.find(row => row.value === event.target.value);
+                if (option) updateForm(key, option.value);
+            }}>{options.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</select>
+        </label>;
+    }
+
     const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
         setError(null);
@@ -459,8 +485,7 @@ export default function ServicePrescriptionManager({ patientId, register, clearI
         }
     };
 
-    const markStep = (item: ServicePrescription, status: keyof typeof STEP_DATES) => {
-        const dateField = STEP_DATES[status];
+    const markStep = (item: ServicePrescription, { status, date: dateField }: typeof steps[number]) => {
         void updatePrescriptionAndItems(item, { status, [dateField]: item[dateField] ?? new Date() });
     };
 
@@ -530,126 +555,19 @@ export default function ServicePrescriptionManager({ patientId, register, clearI
                             </p>
                         </label>
                         <h3 className="md:col-span-2 mt-1 border-t border-[color:var(--lume-rule)] pt-3 type-section-heading">Inquadramento e pianificazione</h3>
-                        <label className="block">
-                            <span className="mf-field-label">Data prescrizione</span>
-                            <input
-                                className="mf-input lume-registro"
-                                type="date"
-                                value={form.prescribedAt}
-                                onChange={(event) => updateForm('prescribedAt', event.target.value)}
-                            />
-                        </label>
-                        <label className="block">
-                            <span className="mf-field-label">Stato</span>
-                            <select
-                                className="mf-input"
-                                value={form.status}
-                                onChange={(event) => updateForm('status', event.target.value as ServicePrescriptionStatus)}
-                            >
-                                {STATUS_OPTIONS.map((item) => (
-                                    <option key={item.value} value={item.value}>{item.label}</option>
-                                ))}
-                            </select>
-                        </label>
-                        <label className="block">
-                            <span className="mf-field-label">Categoria</span>
-                            <select
-                                className="mf-input"
-                                value={form.category}
-                                onChange={(event) => updateForm('category', event.target.value as ServicePrescriptionCategory)}
-                            >
-                                {CATEGORY_OPTIONS.map((item) => (
-                                    <option key={item.value} value={item.value}>{item.label}</option>
-                                ))}
-                            </select>
-                        </label>
-                        <label className="block">
-                            <span className="mf-field-label">Classe di priorità</span>
-                            <select
-                                className="mf-input"
-                                value={form.priority}
-                                onChange={(event) => updateForm('priority', event.target.value as ServicePrescriptionPriority)}
-                            >
-                                {PRIORITY_OPTIONS.map((item) => (
-                                    <option key={item.value} value={item.value}>{item.label}</option>
-                                ))}
-                            </select>
-                        </label>
-                        <label className="block md:col-span-2">
-                            <span className="mf-field-label">Quesito clinico</span>
-                            <textarea
-                                className="mf-textarea min-h-20"
-                                value={form.clinicalQuestion}
-                                onChange={(event) => updateForm('clinicalQuestion', event.target.value)}
-                                placeholder="Motivazione e quesito alla base della richiesta"
-                            />
-                        </label>
+                        {dateField('prescribedAt', 'Data prescrizione')}
+                        {choice('status', 'Stato', STATUS_OPTIONS)}
+                        {choice('category', 'Categoria', CATEGORY_OPTIONS)}
+                        {choice('priority', 'Classe di priorità', PRIORITY_OPTIONS)}
+                        {notesField('clinicalQuestion', 'Quesito clinico', 'Motivazione e quesito alla base della richiesta')}
                     </div>
-                    <Disclosure title="Codifica, prenotazione, referto e note" defaultOpen={form.status !== 'prescribed' || Boolean(form.scheduledAt || form.performedAt || form.reportReceivedAt || form.requestReference || form.notes)}>
+                    <Disclosure title="Codifica, prenotazione, referto e note" defaultOpen={form.status !== 'prescribed' || [form.requestReference, form.notes, ...steps.map(step => form[step.date])].some(Boolean)}>
                         <div className="grid gap-3 md:grid-cols-2">
-                            <label className="block">
-                                <span className="mf-field-label">Sistema codice</span>
-                                <input
-                                    className="mf-input lume-registro"
-                                    value={form.codeSystem}
-                                    onChange={(event) => updateForm('codeSystem', event.target.value)}
-                                    placeholder="es. nomenclatore regionale, LOINC, SNOMED"
-                                />
-                            </label>
-                            <label className="block">
-                                <span className="mf-field-label">Codice prestazione</span>
-                                <input
-                                    className="mf-input lume-registro"
-                                    value={form.serviceCode}
-                                    onChange={(event) => updateForm('serviceCode', event.target.value)}
-                                    placeholder="es. 89.7"
-                                />
-                            </label>
-                            <label className="block">
-                                <span className="mf-field-label">Struttura / erogatore</span>
-                                <input
-                                    className="mf-input"
-                                    value={form.provider}
-                                    onChange={(event) => updateForm('provider', event.target.value)}
-                                    placeholder="es. Ambulatorio Cardiologia ASST"
-                                />
-                            </label>
-                            <label className="block">
-                                <span className="mf-field-label">Riferimento ricetta / impegnativa</span>
-                                <input
-                                    className="mf-input lume-registro"
-                                    value={form.requestReference}
-                                    onChange={(event) => updateForm('requestReference', event.target.value)}
-                                    placeholder="es. NRE / numero pratica"
-                                />
-                            </label>
-                            <label className="block">
-                                <span className="mf-field-label">Data prenotazione</span>
-                                <input
-                                    className="mf-input lume-registro"
-                                    type="date"
-                                    value={form.scheduledAt}
-                                    onChange={(event) => updateForm('scheduledAt', event.target.value)}
-                                />
-                            </label>
-                            <label className="block">
-                                <span className="mf-field-label">Data esecuzione</span>
-                                <input
-                                    className="mf-input lume-registro"
-                                    type="date"
-                                    value={form.performedAt}
-                                    onChange={(event) => updateForm('performedAt', event.target.value)}
-                                />
-                            </label>
-                            <label className="block">
-                                <span className="mf-field-label">Data referto</span>
-                                <input
-                                    className="mf-input lume-registro"
-                                    type="date"
-                                    value={form.reportReceivedAt}
-                                    onChange={(event) => updateForm('reportReceivedAt', event.target.value)}
-                                />
-                            </label>
+                            {textField('codeSystem', 'Sistema codice', 'es. nomenclatore regionale, LOINC, SNOMED')}
+                            {textField('serviceCode', 'Codice prestazione', 'es. 89.7')}
+                            {textField('provider', 'Struttura / erogatore', 'es. Ambulatorio Cardiologia')}
+                            {textField('requestReference', 'Riferimento ricetta / impegnativa', 'es. NRE / numero pratica')}
+                            {steps.map(step => dateField(step.date, 'Data ' + step.label.toLowerCase()))}
                             <label className="block">
                                 <span className="mf-field-label">Origine</span>
                                 <select
@@ -661,32 +579,9 @@ export default function ServicePrescriptionManager({ patientId, register, clearI
                                     <option value="document_review">Da documento revisionato</option>
                                 </select>
                             </label>
-                            <label className="block md:col-span-2">
-                                <span className="mf-field-label">Esito / sintesi referto</span>
-                                <textarea
-                                    className="mf-textarea min-h-20"
-                                    value={form.outcomeNote}
-                                    onChange={(event) => updateForm('outcomeNote', event.target.value)}
-                                    placeholder="Sintesi dell'esito utile per il decorso clinico"
-                                />
-                            </label>
-                            <label className="block">
-                                <span className="mf-field-label">Allegati / riferimenti</span>
-                                <input
-                                    className="mf-input"
-                                    value={form.documentRefs}
-                                    onChange={(event) => updateForm('documentRefs', event.target.value)}
-                                    placeholder="Nome del file, codice dell’allegato o riferimento della pratica"
-                                />
-                            </label>
-                            <label className="block md:col-span-2">
-                                <span className="mf-field-label">Note operative</span>
-                                <textarea
-                                    className="mf-textarea min-h-20"
-                                    value={form.notes}
-                                    onChange={(event) => updateForm('notes', event.target.value)}
-                                />
-                            </label>
+                            {notesField('outcomeNote', 'Esito / sintesi referto', "Sintesi dell'esito utile per il decorso clinico")}
+                            {textField('documentRefs', 'Allegati / riferimenti', 'Nome del file, codice dell’allegato o riferimento della pratica')}
+                            {notesField('notes', 'Note operative')}
                         </div>
                     </Disclosure>
                     </fieldset>
@@ -724,22 +619,17 @@ export default function ServicePrescriptionManager({ patientId, register, clearI
                     {prescriptions.map((item) => {
                         const refs = parseDocumentRefs(item.documentRefs);
                         const isClosed = CLOSED_STATUSES.includes(item.status);
-                        const canBook = isServicePrescriptionForwardStep(item.status, 'booked');
-                        const canPerform = isServicePrescriptionForwardStep(item.status, 'performed');
-                        const canReceiveReport = isServicePrescriptionForwardStep(item.status, 'report_received');
+                        const [primary, ...others] = steps.filter(step => isServicePrescriptionForwardStep(item.status, step.status));
                         const canCancel = item.status !== 'cancelled' && isServicePrescriptionTransitionAllowed(item.status, 'cancelled');
                         const priority = item.priority ?? 'unknown';
                         const childItems = itemsByPrescription.get(item.id) ?? [];
-                        const primaryAction = canBook ? { label: 'Segna prenotata', run: () => markStep(item, 'booked') }
-                            : canPerform ? { label: 'Segna eseguita', run: () => markStep(item, 'performed') }
-                                : canReceiveReport ? { label: 'Referto ricevuto', run: () => markStep(item, 'report_received') } : null;
                         const menuLabel = isPrivacyMode ? 'Azioni prestazione' : `Azioni prestazione ${item.serviceName}`;
                         return <tr key={item.id}>
                             <td><strong><PrivacyBlur>{item.serviceName}</PrivacyBlur></strong><small>{optionLabel(CATEGORY_OPTIONS, item.category)}{childItems.length > 0 ? ` · ${formatCountLabel(childItems.length, 'voce', 'voci')}` : ''}</small>
                                 {item.serviceCode ? <small className="lume-code"><PrivacyBlur>{item.serviceCode}{item.codeSystem ? ` · ${item.codeSystem}` : ''}</PrivacyBlur></small> : null}
-                                {item.provider || item.requestReference || item.scheduledAt || item.performedAt || item.reportReceivedAt
-                                    || item.clinicalQuestion || item.outcomeNote || childItems.length || refs.length || item.notes
-                                    ? <Disclosure className={styles.recordDetails} title="Dettagli, referti e documenti">
+                                {[item.provider, item.requestReference, item.clinicalQuestion, item.outcomeNote, item.notes,
+                                        childItems.length, refs.length, ...steps.map(step => item[step.date])].some(Boolean)
+                                        ? <Disclosure className={styles.recordDetails} title="Dettagli, referti e documenti">
                                         <div className="mt-2 grid gap-2 text-sm text-[color:var(--lume-ink-muted)] md:grid-cols-2">
                                             {item.provider && (
                                                 <p>
@@ -751,10 +641,10 @@ export default function ServicePrescriptionManager({ patientId, register, clearI
                                                     <span className="font-semibold text-[color:var(--lume-ink)]">Ricetta:</span> <PrivacyBlur>{item.requestReference}</PrivacyBlur>
                                                 </p>
                                             )}
-                                            {([['Prenotazione', item.scheduledAt], ['Esecuzione', item.performedAt], ['Referto', item.reportReceivedAt]] as const).map(([label, date]) => date && (
+                                            {steps.map(({ label, date }) => item[date] && (
                                                 <p key={label}>
                                                     <span className="font-semibold text-[color:var(--lume-ink)]">{label}:</span>{' '}
-                                                    <span className="lume-registro">{formatDate(date)}</span>
+                                                    <span className="lume-registro">{formatDate(item[date])}</span>
                                                 </p>
                                             ))}
                                             {item.clinicalQuestion && (
@@ -807,11 +697,11 @@ export default function ServicePrescriptionManager({ patientId, register, clearI
                             </td>
                             <td>
                                 <div className={styles.therapyActions}>
-                                    {primaryAction ? <Button {...tooltipProps('Aggiorna lo stato della prestazione al passo successivo')} variant="text" onClick={singleClick(primaryAction.run)}>{primaryAction.label}</Button> : null}
+                                    {primary ? <Button {...tooltipProps('Aggiorna lo stato della prestazione al passo successivo')} variant="text" onClick={singleClick(() => markStep(item, primary))}>{primary.action}</Button> : null}
                                     <PatientSheetMenu label={menuLabel}
                                         trigger={props => <Button {...tooltipProps('Altre azioni sulla prestazione')} {...props} variant="icon" aria-label={menuLabel}><MoreHorizontal size={16} aria-hidden /></Button>}>
-                                        {canPerform && canBook ? <button {...tooltipProps('Registra che la prestazione è stata eseguita')} type="button" role="menuitem" onClick={singleClick(() => markStep(item, 'performed'))}>Segna eseguita</button> : null}
-                                        {canReceiveReport && (canBook || canPerform) ? <button {...tooltipProps('Registra l’arrivo del referto')} type="button" role="menuitem" onClick={singleClick(() => markStep(item, 'report_received'))}>Referto ricevuto</button> : null}
+                                        {others.map(step => <button key={step.status} {...tooltipProps(step.tip)} type="button" role="menuitem"
+                                            onClick={singleClick(() => markStep(item, step))}>{step.action}</button>)}
                                         {canCancel ? <button {...tooltipProps('Segna la prestazione come annullata; resta nello storico')} type="button" role="menuitem" onClick={singleClick(() => void updatePrescriptionAndItems(item, { status: 'cancelled' }))}>Annulla prestazione</button> : null}
                                         {isClosed ? <button {...tooltipProps('Sposta nel cestino una prestazione registrata per errore')} type="button" role="menuitem" disabled={prescriptionItems === undefined} onClick={() => void deleteItem(item)}>Elimina prestazione</button> : null}
                                     </PatientSheetMenu>

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deriveOpenLoopProjection, deriveOpenLoops, MIN_TYPICAL_INTERVAL_DAYS } from './patient-open-loops';
+import { deriveOpenLoopProjection, deriveOpenLoops, MIN_TYPICAL_INTERVAL_DAYS, pendingReports } from './patient-open-loops';
 
 const now = new Date('2026-07-01T12:00:00.000Z');
 
@@ -26,6 +26,23 @@ function item(overrides: Record<string, unknown> = {}) {
         ...overrides,
     };
 }
+
+test('un risultato di un’altra persona non chiude l’attesa dell’omonimo', () => {
+    const other = { ...observation(), patientId: 'patient-2', servicePrescriptionItemId: 'item-1' };
+    assert.deepEqual(deriveOpenLoops({ items: [item()], observations: [other], now }).map(row => row.kind === 'results_pending' && row.sourceRef.id), ['item-1']);
+});
+
+test('la lista distingue la soglia, la data mancante e i due esami della stessa ricetta', () => {
+    const items = [item(), item({ id: 'second', createdAt: '2026-06-17T12:00:00Z' }), item({ id: 'recent', createdAt: '2026-06-17T12:00:01Z' })];
+    const observed = { ...observation(), servicePrescriptionItemId: 'item-1' };
+    const pending = pendingReports({ items, observations: [observed], now });
+    assert.deepEqual(pending.loops.map(loop => loop.sourceRef.id), ['second']);
+    assert.equal(pending.recent, 1);
+    assert.equal(pending.complete, true);
+    const reopened = pendingReports({ items, observations: [{ ...observed, deletedAt: now }], now });
+    assert.deepEqual(reopened.loops.map(loop => loop.sourceRef.id), ['item-1', 'second']);
+    assert.equal(pendingReports({ items: [item({ createdAt: null })], observations: [], now }).complete, false);
+});
 
 test('signals a pending result after the waiting window', () => {
     const loops = deriveOpenLoops({ items: [item()], observations: [], now });
@@ -94,6 +111,11 @@ test('does not signal a regular measurement series', () => {
         now,
     });
     assert.deepEqual(loops, []);
+});
+
+test('tre misure divise fra due persone non formano una serie clinica', () => {
+    const observations = [observation(), observation({ observedAt: '2026-02-01' }), observation({ patientId: 'patient-2', observedAt: '2026-03-01' })];
+    assert.deepEqual(deriveOpenLoops({ items: [], observations, now }), []);
 });
 
 test('signals a stalled series from its observed cadence', () => {

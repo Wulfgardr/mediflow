@@ -1,4 +1,6 @@
 import { workspaceListResponse } from '@/lib/workspace-list-response';
+import { reportWaits } from '@/lib/report-waits';
+import { currentArchiveGeneration } from '@/lib/security/archive-session-generation';
 import { rejectLockedFieldWrite } from '@/lib/locked-field-write-admission';
 import { logServerError } from '@/lib/server-error-log';
 import { hasPatientIdentifierConflict, PatientIdentifierConflictError, PATIENT_IDENTIFIER_DUPLICATE } from '@/lib/patient-identifier-conflict';
@@ -46,6 +48,10 @@ export async function GET(request: Request) {
     if (!session) return unauthorizedResponse();
 
     const { searchParams } = new URL(request.url);
+    if (searchParams.get('view') === 'awaiting-reports') {
+        if (!selected || searchParams.get('limit') !== '0') return NextResponse.json({}, { status: 400 });
+        return workspaceListResponse(request, session, dbServer, selected, tx => reportWaits(tx, selected, currentArchiveGeneration()));
+    }
     const parsed = parseListParams(searchParams, {
         table: 'patients',
         sortableColumns: Object.keys(PATIENT_SORT_COLUMNS),
