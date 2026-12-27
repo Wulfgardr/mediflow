@@ -371,16 +371,17 @@ function verifyItemDecision(jar, outputDir, dataDir) {
         ['CheckVersion = TRUE', 'CheckVersion = FALSE', 'CurrentPlan'],
         ['CheckReview = TRUE', 'CheckReview = FALSE', 'ReviewedIdentity'],
         ['CheckMissing = TRUE', 'CheckMissing = FALSE', 'ReviewedGap'],
-    ], ['NoRenewedReviewWitness', 'NoUnrelatedEditWitness'], { coveragePath: name + '/coverage.json' });
+        ['CheckCode = TRUE', 'CheckCode = FALSE', 'SameCode'],
+    ], ['NoRenewedReviewWitness', 'NoUnrelatedEditWitness', 'NoReturnToOriginalWitness'], { coveragePath: name + '/coverage.json' });
+    const partial = { file: 'lib/visit-recipient-identity.test.ts', source: 'lib/agent-visit-application.ts', replacement: '' };
     for (const part of ['voce', 'resto']) {
-        checkRuntimePair(outputDir, dataDir, {
-            name: name + '-partial-' + part, file: 'lib/visit-recipient-identity.test.ts',
+        checkRuntimePair(outputDir, dataDir, { ...partial, name: name + '-partial-' + part,
             title: 'visita parziale, ' + part + ': rileggere solo la versione non autorizza la scrittura dopo un cambio di persona',
-            source: 'lib/agent-visit-application.ts',
-            anchor: 'recipientCheck !== recipientCheckedAt || ', replacement: '',
-            assertion: 'la versione riletta da sola non basta',
-        });
+            anchor: 'recipientCheck !== recipientCheckedAt || ', assertion: 'la versione riletta da sola non basta' });
     }
+    checkRuntimePair(outputDir, dataDir, { ...partial, name: name + '-code',
+        title: 'il server respinge un codice diverso da quello confermato alla creazione anche con la versione attuale',
+        anchor: 'recipientCodeKept === false || ', assertion: 'il codice confermato deve corrispondere' });
 }
 
 function passedSuiteWith(title) {
@@ -397,28 +398,22 @@ async function main() {
 
     verifyCassetteModels(jar, outputDir, dataDir);
 
-    const unlockDir = path.join(ROOT, 'docs/formal/agent-unlock');
-    const unlockCfg = fs.readFileSync(path.join(unlockDir, 'MC.cfg'), 'utf8');
-    runTlc(jar, outputDir, 'agent-unlock-current', { modelDir: unlockDir, tlaFile: 'AgentUnlock.tla', configText: unlockCfg, deadlock: false });
+    const unlock = { modelDir: path.join(ROOT, 'docs/formal/agent-unlock'), tlaFile: 'AgentUnlock.tla', deadlock: false };
+    const unlockCfg = fs.readFileSync(path.join(unlock.modelDir, 'MC.cfg'), 'utf8');
+    runTlc(jar, outputDir, 'agent-unlock-current', { ...unlock, configText: unlockCfg });
     runTlc(jar, outputDir, 'agent-unlock-mutant-ignore-manual-lock', {
-        modelDir: unlockDir,
-        tlaFile: 'AgentUnlock.tla',
+        ...unlock,
         configText: unlockCfg.replace('IgnoreManualLock = FALSE', 'IgnoreManualLock = TRUE'),
-        deadlock: false,
         expectViolation: 'NoUnauthorizedDeposit',
     });
     runTlc(jar, outputDir, 'agent-unlock-reach-NoSharedWitness', {
-        modelDir: unlockDir,
-        tlaFile: 'AgentUnlock.tla',
+        ...unlock,
         configText: unlockCfg.replace(/INVARIANTS[\s\S]*/, 'INVARIANT NoSharedWitness\n'),
-        deadlock: false,
         expectViolation: 'NoSharedWitness',
     });
     runTlc(jar, outputDir, 'agent-unlock-reach-NoIdleDepositWitness', {
-        modelDir: unlockDir,
-        tlaFile: 'AgentUnlock.tla',
+        ...unlock,
         configText: unlockCfg.replace(/INVARIANTS[\s\S]*/, 'INVARIANT NoIdleDepositWitness\n'),
-        deadlock: false,
         expectViolation: 'NoIdleDepositWitness',
     });
     const unlockData = path.join(dataDir, 'unlock');

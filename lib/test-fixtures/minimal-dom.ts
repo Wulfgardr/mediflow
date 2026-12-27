@@ -3,7 +3,6 @@ import { isRecord } from '../is-record';
 export class SyntheticNode {
     nodeType: number;
     nodeName: string;
-    namespaceURI = 'http://www.w3.org/1999/xhtml';
     ownerDocument: SyntheticNode | null = null;
     parentNode: SyntheticNode | null = null;
     childNodes: SyntheticNode[] = [];

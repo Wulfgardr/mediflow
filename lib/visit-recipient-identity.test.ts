@@ -472,7 +472,7 @@ test('se manca la traccia della modifica non si completa in automatico sulla sch
 
 const reviewedTables = database.prepare<[], { name: string }>("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all().map(({ name }) => name);
 const everything = () => JSON.stringify(reviewedTables.map(name => [name, database.prepare(`SELECT * FROM "${name}"`).all()]));
-const unchanged = (action: () => unknown) => { const before = everything(); assert.throws(action, { status: 409 }); assert.equal(everything(), before); };
+const unchanged = (action: () => unknown, reason = 'decisione inattesa') => { const before = everything(); assert.throws(action, { status: 409 }, reason); assert.equal(everything(), before); };
 const item = (body: unknown) => decideAgentVisitItem(new Request('http://127.0.0.1' + inbox + '/items', { method: 'POST' }), fixture.session, body);
 const signal = () => db.getSessionReadSignal();
 const planned = async (visit: Deposited, choice?: { chartId: string; owners: Record<string, 'patient' | 'other'> }) =>
@@ -744,7 +744,7 @@ test('il server respinge un codice diverso da quello confermato alla creazione a
     assert.ok(plan && 'expectedVersion' in plan);
     edit(id, { taxCode: otherCode });
     assert.equal(stored(id).recipientCodeKept, false);
-    unchanged(() => item({ ...plan, expectedVersion: versionOf(id), recipientCheckedAt: versionOf(id) }));
+    unchanged(() => item({ ...plan, expectedVersion: versionOf(id), recipientCheckedAt: versionOf(id) }), 'il codice confermato deve corrispondere');
 });
 
 for (const kind of ['voce', 'gruppo'] as const) test(`${kind}: il server verifica il codice anche per una scheda già esistente`, async () => {

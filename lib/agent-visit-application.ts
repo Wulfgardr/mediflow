@@ -75,16 +75,17 @@ function visitRegistration(visitId: string, restored = false): { recipientIds: s
     const version = sql<number>`coalesce(json_extract(${auditEvents.redactedMetadata}, '$.resourceVersion'), 0)`;
     const updated = dbServer.select({ id: auditEvents.subjectRef, version, event: auditEvents.eventType }).from(auditEvents).where(and(or(eq(auditEvents.eventType, 'patient.updated'),
         and(eq(auditEvents.eventType, 'patient.created'), eq(auditEvents.subjectRef, visitId))), eq(auditEvents.subjectType, 'patient'), depositEvents(visitId))).all();
-    const legacy = dbServer.select({ request: auditEvents.requestId, metadata: auditEvents.redactedMetadata }).from(auditEvents).innerJoin(agentCassettes,
+    const legacy = dbServer.select({ request: auditEvents.requestId, metadata: auditEvents.redactedMetadata, version }).from(auditEvents).innerJoin(agentCassettes,
         and(eq(agentCassettes.id, auditEvents.subjectRef), eq(agentCassettes.mandateRef, auditEvents.mandateRef),
             eq(agentCassettes.actorRef, auditEvents.actorRef), eq(agentCassettes.agentRef, auditEvents.proposerRef)))
         .where(and(eq(agentCassettes.id, visitId), eq(auditEvents.eventType, 'agent.visit.applied'), eq(auditEvents.subjectType, 'agent_operation'),
             eq(auditEvents.sourceSurface, 'agent'), eq(auditEvents.outcome, 'success'))).all();
-    const automatic = legacy.filter(row => JSON.parse(row.metadata ?? '{}').flags?.includes('automatic')).map(row => row.request?.match(/^automatic:(.+)$/u)?.[1]);
-    const recipientIds = [...new Set([...updated.map(row => row.id), ...automatic].filter((id): id is string => Boolean(id)))];
+    const automatic = legacy.filter(row => JSON.parse(row.metadata ?? '{}').flags?.includes('automatic'));
+    const ids = [...updated.map(row => row.id), ...automatic.map(row => row.request?.match(/^automatic:(.+)$/u)?.[1])];
+    const recipientIds = [...new Set(ids.filter((id): id is string => Boolean(id)))];
     const [id] = recipientIds;
     if (restored || !id || recipientIds.length !== 1) return { recipientIds };
-    const seen = Math.max(0, ...updated.map(row => row.version));
+    const seen = Math.max(0, ...updated.map(row => row.version), ...automatic.filter(row => row.request === 'automatic:' + id).map(row => row.version));
     const current = dbServer.select({ version: patients.version, taxCode: patients.taxCode, type: patients.identifierType, history: patients.identifierHistory })
         .from(patients).where(and(eq(patients.id, id), activePatients())).get();
     if (!current || seen === current.version) return { recipientIds };
