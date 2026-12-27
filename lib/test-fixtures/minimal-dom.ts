@@ -19,7 +19,7 @@ export class SyntheticNode {
     get tagName() { return this.nodeName; }
     get nodeValue() { return this.data; }
     set nodeValue(text: string) { this.data = text; }
-    get firstChild() { return this.childNodes[0] ?? null; }
+    get firstChild(): SyntheticNode | null { return this.childNodes[0] ?? null; }
     get lastChild(): SyntheticNode | null { return this.childNodes.at(-1) ?? null; }
     get nextSibling(): SyntheticNode | null { const line: SyntheticNode[] = this.parentNode?.childNodes ?? []; return line[line.indexOf(this) + 1] ?? null; }
     get isConnected() { return true; }

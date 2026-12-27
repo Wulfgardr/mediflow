@@ -725,7 +725,7 @@ test('dopo aver ripristinato la scheda creata con un codice corretto si può com
     const { deletePatientOperation } = await import('./patient-delete-operation.ts');
     const { writeAuditEventInTransaction } = await import('./security/audit.ts');
     const visit = await createdWithCorrectedCode(), id = visit.visitId, version = versionOf(id);
-    const audit: Parameters<typeof deletePatientOperation>[0]['audit'] = { actorType: 'user', actorRef: actor, sourceSurface: 'web', archiveGeneration: generation, flags: [] };
+    const audit = { actorType: 'user', actorRef: actor, sourceSurface: 'web', archiveGeneration: generation, flags: [] } satisfies Parameters<typeof deletePatientOperation>[0]['audit'];
     assert.equal(deletePatientOperation({ patientId: id, expectedVersion: version, deletionReason: 'prova', request: new Request('http://127.0.0.1/'), audit }).status, 200);
     await newSession();
     assert.equal(await correctRest(visit), false);
