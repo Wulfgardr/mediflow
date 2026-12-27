@@ -363,8 +363,7 @@ function verifyItemDecision(jar, outputDir, dataDir) {
     checkRuntimePair(outputDir, dataDir, {
         name, file: 'lib/agent-visit-item-decision.test.ts', title: 'the proposals of one visit never reach a second chart',
         source: 'lib/agent-visit-application.ts',
-        anchor: "        } else {\n            requireRegisteredRecipient(input);",
-        replacement: '        } else {',
+        anchor: "        } else {\n            requireRegisteredRecipient(input);", replacement: '        } else {',
         assertion: 'a kept proposal must never reach a second chart',
     });
     checkModel(jar, outputDir, name + '/partial', 'PartialRecipient', [
@@ -372,7 +371,8 @@ function verifyItemDecision(jar, outputDir, dataDir) {
         ['CheckReview = TRUE', 'CheckReview = FALSE', 'ReviewedIdentity'],
         ['CheckMissing = TRUE', 'CheckMissing = FALSE', 'ReviewedGap'],
         ['CheckCode = TRUE', 'CheckCode = FALSE', 'SameCode'],
-    ], ['NoRenewedReviewWitness', 'NoUnrelatedEditWitness', 'NoReturnToOriginalWitness'], { coveragePath: name + '/coverage.json' });
+        ['CheckHistory = TRUE', 'CheckHistory = FALSE', 'CodedHistory'],
+    ], ['NoRenewedReviewWitness', 'NoUnrelatedEditWitness', 'NoReturnToOriginalWitness', 'NoGapReviewWitness'], { coveragePath: name + '/coverage.json' });
     const partial = { file: 'lib/visit-recipient-identity.test.ts', source: 'lib/agent-visit-application.ts', replacement: '' };
     for (const part of ['voce', 'resto']) {
         checkRuntimePair(outputDir, dataDir, { ...partial, name: name + '-partial-' + part,

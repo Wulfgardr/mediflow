@@ -751,8 +751,9 @@ for (const missing of ['la registrazione', 'il dettaglio della modifica'] as con
                 actorType: 'user', actorRef: actor, sourceSurface: 'web', archiveGeneration: generation, redactedMetadata: { resourceVersion: version },
             });
         });
+        unchanged(() => item({ ...plan, expectedVersion: version }), 'senza cronologia il codice da solo non basta');
+        unchanged(() => item({ ...plan, expectedVersion: version, recipientCheckedAt: version }), 'la conferma non sostituisce la cronologia');
         assert.equal(stored(id).recipientCodeKept, false);
-        unchanged(() => item({ ...plan, expectedVersion: version, recipientCheckedAt: version }));
     });
 }
 
