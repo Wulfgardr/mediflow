@@ -93,6 +93,18 @@ test('il cambio dell’ora non sposta un tentativo al salvataggio della bozza ci
     assert.deepEqual(await f.create().read(), { ...draft, entryDate: '', entryAttempt });
 });
 
+test('una bozza chiusa durante la cifratura non conferma la scrittura', async () => {
+    const f = await fixture(), owner = f.create();
+    const seal = f.cipher.sealLocalDraft;
+    f.cipher.sealLocalDraft = async value => {
+        const encrypted = await seal(value);
+        owner.dispose();
+        return encrypted;
+    };
+    assert.equal(await owner.save(draft), false);
+    assert.equal(await f.create().read(), null);
+});
+
 test('explicit discard drains pending saves and retires the owner before later writes can restore the draft', async () => {
     const f = await fixture(), owner = f.create(); await owner.read();
     const otherScope = f.create({ ...scope, patient: 'other' }); await otherScope.read(); await otherScope.save(draft);
