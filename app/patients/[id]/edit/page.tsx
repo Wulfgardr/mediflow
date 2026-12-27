@@ -222,7 +222,7 @@ export default function EditPatientPage() {
                     <h2 id="patient-actions-title">Archiviazione ed eliminazione</h2>
                     <div className={styles.patientActionRow}>
                         <p>Esporta la scheda in formato FHIR.</p>
-                        <button {...tooltipProps('Scarica la scheda in formato FHIR per il Fascicolo o un altro sistema')} type="button" onClick={() => { setActionType('export'); setIsActionModalOpen(true); }} className="mf-button-secondary">Esporta FHIR</button>
+                        <button {...tooltipProps('Scarica la scheda in formato clinico standard FHIR')} type="button" onClick={() => { setActionType('export'); setIsActionModalOpen(true); }} className="mf-button-secondary">Esporta FHIR</button>
                     </div>
                     {!patient.isArchived ? <div className={styles.patientActionRow}>
                         <p>La scheda esce dall’elenco degli attivi. Si può riattivare.</p>

@@ -197,26 +197,24 @@ export default function SissPatientContextPanel({ patientId, patientTaxCode, ide
                     </div>
                 </div>
             )}
-            <Disclosure className={styles.disclosure} defaultOpen={Boolean(validation?.hasErrors || validation?.hasWarnings || fseReadiness.error)} title="Controllo FSE locale">
+            <Disclosure className={styles.disclosure} defaultOpen={Boolean(validation?.hasErrors || validation?.hasWarnings || fseReadiness.error)} title="Controllo locale dei dati">
             <div className={styles.support}>
                 <section className="grid gap-2">
                     <div className={BLOCK_HEADER}>
-                        <button {...tooltipProps('Ricontrolla i dati della scheda per il Fascicolo')}
+                        <button {...tooltipProps('Ricontrolla i dati della scheda')}
                             type="button"
                             onClick={() => void onRefreshFseReadiness()}
                             disabled={fseReadiness.loading}
                             className="mf-button-text"
-                            aria-label="Aggiorna controllo FSE locale"
+                            aria-label="Aggiorna controllo locale dei dati"
                         >
                             {fseReadiness.loading ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden /> : <RefreshCcw className="h-4 w-4" aria-hidden />}
                             Aggiorna
                         </button>
                     </div>
 
-                    <p className={MUTED}>Verifica locale dei dati che servono prima di operare sul fascicolo regionale.</p>
-
                     {fseReadiness.error ? (
-                        <p className="type-meta text-[color:var(--lume-signal-critical)]">Controllo FSE non disponibile al momento.</p>
+                        <p className="type-meta text-[color:var(--lume-signal-critical)]">Controllo non disponibile al momento.</p>
                     ) : validation ? (
                         <dl className={FACTS}>
                             {([['Terapie', validation.therapyMedication], ['Parametri', validation.observationVitals]] as const).map(([label, group]) => (
