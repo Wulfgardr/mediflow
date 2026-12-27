@@ -4,9 +4,11 @@ import { useMemo, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { UserPlus, UserRoundSearch } from 'lucide-react';
 import type { ListedPatient } from '@/lib/agent-incoming';
-import type { AgentPatientIdentity, AgentRecipientChoice, AgentVisitRecipient, NewAgentPatientReview } from '@/lib/agent-visit-review';
+import { AGENT_NAME_NEEDED, newAgentPatientBlock, type AgentPatientIdentity, type AgentRecipientChoice, type AgentVisitRecipient, type NewAgentPatientReview } from '@/lib/agent-visit-review';
 import { findSpokenBirths, findTaxCodeNames, findTaxCodePassage, spokenPerson, type IdentityPassage, type WrittenTaxCode } from '@/lib/domain/documents/dossier-identity';
 import { foldPatientName, isPatientNamesake, nameMatchesTaxCode, patientDisplayName, seenChart, taxCodeBirthDetails } from '@/lib/patient-identity';
+import { getSissActionLabel } from '@/lib/siss-catalog';
+import { useTerritorialPacks } from '@/lib/territorial-pack-client';
 import surface from '@/components/record-surface.module.css';
 import { Button } from '@/components/ui/button';
 import { formatCountLabel } from '@/lib/format-count';
@@ -32,9 +34,44 @@ function Passage({ id, passage, label }: { id?: string; passage: IdentityPassage
     </div>;
 }
 
-function TaxCodeReading({ id, code, birth, sources, identity, onName, disabled, documentLabel }: {
+const NAME_SEARCHES = [
+    { portal: '', label: 'No, lo scrivo io' },
+    { portal: 'fse.lookup', label: getSissActionLabel('fse.lookup') },
+    { portal: 'sgdt.lookup', label: getSissActionLabel('sgdt.lookup') },
+];
+const focusSteps = (steps: HTMLElement | null) => steps?.focus();
+
+function NameSearch(search: { id: string; disabled: boolean }) {
+    const { lombardy, capability } = useTerritorialPacks();
+    return lombardy ? <PortalSearch key={capability?.revision} {...search} />
+        : <p className={css.correctionNote}>Chiedi nome e cognome al paziente o leggili su un suo documento.</p>;
+}
+function PortalSearch({ id, disabled }: { id: string; disabled: boolean }) {
+    const [{ portal, confirmed }, setSearch] = useState({ portal: '', confirmed: false });
+    return <>
+        <fieldset className={css.statusChoice} disabled={disabled}>
+            <legend>Vuoi cercare nome e cognome fuori da MediFlow?</legend>
+            {NAME_SEARCHES.map(search => <label key={search.portal}>
+                <input type="radio" name={`${id}-ricerca`} checked={portal === search.portal}
+                    onChange={() => setSearch({ portal: search.portal, confirmed: false })} />
+                {search.label}
+            </label>)}
+        </fieldset>
+        {portal && (confirmed
+            ? <p ref={focusSteps} tabIndex={-1} className={css.notice}>
+                Apri {getSissActionLabel(portal)} con il tuo accesso, cerca questo codice fiscale e scrivi nome e cognome nei campi qui sopra.
+                MediFlow apre il portale solo da una scheda già creata.
+            </p> : <>
+            <p id={`${id}-ricerca`} className={css.correctionNote}>La ricerca la fai tu nel portale: solo questo codice fiscale, solo nome e cognome per questa scheda.</p>
+            <Button {...tooltipProps('Mostra come cercare, senza aprire il portale né copiare il codice')} variant="secondary" disabled={disabled}
+                aria-describedby={`${id}-ricerca`} onClick={() => setSearch({ portal, confirmed: true })}>Confermo: mostra come cercare</Button>
+        </>)}
+    </>;
+}
+
+function TaxCodeReading({ id, code, birth, sources, identity, nameNeeded, onName, disabled, documentLabel }: {
     id: string; code: string; birth: NonNullable<ReturnType<typeof taxCodeBirthDetails>>; sources: NewAgentPatientReview['sources']; identity: AgentPatientIdentity;
-    onName(name: Pick<AgentPatientIdentity, 'firstName' | 'lastName'>): void; disabled: boolean; documentLabel(name: string): string;
+    nameNeeded: boolean; onName(name: Pick<AgentPatientIdentity, 'firstName' | 'lastName'>): void; disabled: boolean; documentLabel(name: string): string;
 }) {
     const names = useMemo(() => findTaxCodeNames(sources, code), [sources, code]);
     const passage = useMemo(() => findTaxCodePassage(sources, code), [sources, code]);
@@ -45,7 +82,8 @@ function TaxCodeReading({ id, code, birth, sources, identity, onName, disabled, 
             {[birth.day, birth.month, birth.yearSuffix].map(part => String(part).padStart(2, '0')).join('/')}</p>
         {passage && <Passage passage={passage} label={documentLabel} />}
         <p role="status" className={css.identityStatus}>{names.length ? 'Nomi che corrispondono al codice' : 'Nessun nome trovato che corrisponda al codice.'}</p>
-        {names.length > 0 && <ul className={css.identityOptions}>{names.map(({ firstName, lastName, passage: written }, index) => {
+        {nameNeeded && !names.length && <NameSearch key={JSON.stringify([code, sources])} id={id} disabled={disabled} />}
+        <ul className={css.identityOptions}>{names.map(({ firstName, lastName, passage: written }, index) => {
             const passageId = `${id}-nome-${index}`;
             return <li key={passageId}>
                 <Button {...tooltipProps('Scrive questo nome nella nuova scheda')} variant="secondary" disabled={disabled} aria-describedby={passageId}
@@ -53,7 +91,7 @@ function TaxCodeReading({ id, code, birth, sources, identity, onName, disabled, 
                     onClick={() => onName({ firstName, lastName })}>{patientDisplayName({ firstName, lastName })}</Button>
                 <Passage id={passageId} passage={written} label={documentLabel} />
             </li>;
-        })}</ul>}
+        })}</ul>
         <p role="status" className={mismatch ? css.itemBlocker : css.identityStatus}>{mismatch ? 'Nome e codice fiscale non coincidono: controlla.'
             : named && 'Il nome corrisponde al codice: verifica che sia il paziente.'}</p>
     </>;
@@ -193,9 +231,9 @@ function samePersonHint(patient: ListedPatient, depositedCode: boolean, chosenCo
     return `Se è la stessa persona, ${patient.isArchived ? 'riattiva la scheda e scrivi il suo codice fiscale' : 'scrivi il codice fiscale nella sua scheda'}: la visita si collega da sola.`;
 }
 
-export function NewPatient({ id, review, patients, identity, onChange, disabled, documentLabel }: {
+export function NewPatient({ id, review, patients, identity, blocked, onChange, disabled, documentLabel }: {
     id: string; review: NewAgentPatientReview; patients: readonly ListedPatient[]; identity: AgentPatientIdentity;
-    onChange(identity: AgentPatientIdentity): void; disabled: boolean; documentLabel(name: string): string;
+    blocked: boolean; onChange(identity: AgentPatientIdentity): void; disabled: boolean; documentLabel(name: string): string;
 }) {
     const code = normalCode(identity.taxCode);
     const birth = code === review.physicianTaxCode ? null : taxCodeBirthDetails(code);
@@ -213,7 +251,8 @@ export function NewPatient({ id, review, patients, identity, onChange, disabled,
             {review.otherTaxCodes && (!birth || identity.birthDate || identity.birthYear) && <BirthFields id={id} sources={review.sources} identity={identity}
                 onBirth={value => onChange({ ...identity, ...value })} documentLabel={documentLabel} />}
         </fieldset>
-        {birth && <TaxCodeReading id={id} code={code} birth={birth} sources={review.sources} identity={identity} onName={change} disabled={disabled} documentLabel={documentLabel} />}
+        {birth && <TaxCodeReading id={id} code={code} birth={birth} sources={review.sources} identity={identity} onName={change}
+            nameNeeded={!blocked && (namesakeBlock(patients, identity) ?? newAgentPatientBlock(review, identity)) === AGENT_NAME_NEEDED} disabled={disabled} documentLabel={documentLabel} />}
         {charts.length > 0 && <fieldset className={css.namesakes} disabled={disabled}>
             <legend>Schede con un nome simile</legend>
             <ul className={css.identityOptions}>{charts.map(patient => <ChartRow key={patient.id} id={id} patient={patient} patients={patients} identity={identity} onChange={onChange}>

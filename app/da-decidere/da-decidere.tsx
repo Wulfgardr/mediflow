@@ -67,5 +67,5 @@ function UnlockedDaDecidere({ view, patientId, userId }: { view: DaDecidereView;
 
 export function DaDecidere({ view, patientId }: { view: DaDecidereView; patientId: string | null }) {
     const { isLocked, user } = useSecurity();
-    return isLocked || !user ? null : <UnlockedDaDecidere view={view} patientId={patientId} userId={user.id} />;
+    return isLocked || !user ? null : <UnlockedDaDecidere key={user.id} view={view} patientId={patientId} userId={user.id} />;
 }

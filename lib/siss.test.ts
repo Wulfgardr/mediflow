@@ -220,6 +220,34 @@ test('completeSissPortalHandoff keeps the popup open when clipboard copy fails',
     }
 });
 
+test('SISS: the code stays out of clipboard errors and the fallback leaves no text field', async t => {
+    const id = demoIdentifier(11);
+    const warnings: unknown[][] = [];
+    t.mock.method(console, 'warn', (...args: unknown[]) => { warnings.push(args); });
+    const restoreNavigator = replaceGlobal('navigator', {
+        clipboard: { writeText: async (text: string) => { throw new Error('Denied ' + text); } },
+    });
+    let attached = false;
+    const remove = () => { attached = false; };
+    const restoreDocument = replaceGlobal('document', {
+        hasFocus: () => true,
+        createElement: () => ({ setAttribute() {}, style: {}, select() {}, focus() {}, remove }),
+        body: { appendChild() { attached = true; }, removeChild: remove },
+        execCommand: () => attached,
+    });
+    try {
+        const result = await completeSissPortalHandoff({
+            handoffUrl: SISS_URLS.FSE, clipboardText: id,
+            popupWindow: createPopupStub() as unknown as Window,
+        });
+        assert.deepEqual([result.success, attached], [true, false]);
+        assert.doesNotMatch(warnings.flat().map(String).join(' '), new RegExp(id, 'i'));
+    } finally {
+        restoreDocument();
+        restoreNavigator();
+    }
+});
+
 test('completeSissPortalHandoff skips clipboard writes when the document is not focused', async () => {
     const popup = createPopupStub();
     let writeCalls = 0;

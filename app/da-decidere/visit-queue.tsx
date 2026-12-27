@@ -341,10 +341,10 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
                 {batchError && <p id={batchErrorId} role="alert" className={css.alert}>{batchError}</p>}
                 {alerts(visitBlockersId, review.blockers)}
                 {recipient && <ChartChoice id={`visita-${id}-scelta`} recipient={recipient} patients={patients} identity={identities[identityKey]} canCreate={Boolean(newPatient)} disabled={busy} documentLabel={pdfLabel}
-                    onIdentity={value => keepNewPatientIdentity(identityKey, value)} onChoose={choice => { void chooseAgentRecipient(identityKey, choice); }} />}
+                    onIdentity={value => keepNewPatientIdentity(identityKey, value)} onChoose={choice => { void chooseAgentRecipient(identityKey, choice, patients); }} />}
                 {review.patient && <FromChart patientId={review.patient.id} visitId={visit.cassette.id} open={chartVisit === visit.cassette.id}
                     onOpenChange={open => setOpenVisit(open ? visit.cassette.id : null)} />}
-                {review.newPatient && identity && <NewPatient id={`visita-${visit.cassette.id}-scheda`} review={review.newPatient} patients={recipient?.own === '' ? [] : patients} identity={identity} disabled={busy}
+                {review.newPatient && identity && <NewPatient key={review.newPatient.ambulatoryId} id={`visita-${visit.cassette.id}-scheda`} review={review.newPatient} patients={recipient?.own === '' ? [] : patients} identity={identity} blocked={review.blockers.length > 0} disabled={busy}
                     documentLabel={pdfLabel} onChange={value => keepNewPatientIdentity(identityKey, value)} />}
 
                 {pdfItems.length > 0 && (

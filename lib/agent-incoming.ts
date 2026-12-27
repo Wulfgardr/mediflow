@@ -39,7 +39,9 @@ export const agentIncomingServerSnapshot = () => empty;
 export function subscribeAgentIncoming(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; }
 function publish(value: Incoming) { snapshot = value; publishAgentIncomingCount(value.visits.length + value.unreadableVisits.length); for (const listener of listeners) listener(); }
 
-const recipients = new Map<string, AgentRecipientChoice>();
+const recipients = new Map<string, { choice: AgentRecipientChoice; identity: string }>();
+const chosenIdentity = (patients: readonly ListedPatient[], id: string) => id && JSON.stringify(patients.filter(patient => patient.id === id)
+    .map(({ firstName, lastName, taxCode, birthDate, birthYear, isArchived }) => [firstName, lastName, taxCode, birthDate, birthYear, isArchived]));
 const revisionKey = ({ id, revision }: Pick<AgentCassetteIndexEntry, 'id' | 'revision'>) => id + ':' + revision;
 function emptyAgentIncoming() { validatedVisits.clear(); recipients.clear(); publish(empty); }
 
@@ -115,7 +117,7 @@ async function reopenForApplication(review: AgentVisitReview, signal: AbortSigna
     const { id, revision } = review.visit.cassette;
     const row = await fetchIncoming<IncomingAgentCassette>('?visit=' + encodeURIComponent(id), signal);
     if (row.appliedItemIds.some(itemId => !review.appliedItemIds.includes(itemId))) throw new Error(registered + ', tutta o in parte. Rileggi la cassetta.');
-    if (!currentCassette(row, id, revision) || row.reviewBlock || !sameItemDecisions(review, row) || review.choice !== recipients.get(revisionKey(row))
+    if (!currentCassette(row, id, revision) || row.reviewBlock || !sameItemDecisions(review, row) || review.choice !== recipients.get(revisionKey(row))?.choice
         || row.appliedItemIds.length && (row.recipientIds?.length !== 1 || row.recipientIds[0] !== review.patient?.id)) throw new Error(notApplied);
     const items = await reopenReviewedAgentItems(review, row);
     if (!items) throw new Error(notApplied);
@@ -221,7 +223,12 @@ async function readAgentIncoming(signal: AbortSignal, readPdf?: Parameters<typeo
                     cassette = JSON.stringify({ ...row, anchorCiphertext: undefined, itemsCiphertext: undefined });
                     const known = queued(row.id);
                     if (known && inspected.get(known) === cassette + chart(known)) { visits.push(known); continue; }
-                    review = await inspectAgentVisit(row, patients, profile.doctorTaxCode ?? null, signal, readPdf, ambulatoryId, recipients.get(revisionKey(row)));
+                    const key = revisionKey(row), selected = recipients.get(key);
+                    if (selected && !row.appliedItemIds.length && selected.identity !== chosenIdentity(patients, selected.choice.chartId)) {
+                        recipients.set(key, { choice: { chartId: '', owners: selected.choice.owners }, identity: '' });
+                        publishApplicationError(row.id, { message: 'I dati della scheda sono cambiati. Controllali e scegli di nuovo la persona.' });
+                    }
+                    review = await inspectAgentVisit(row, patients, profile.doctorTaxCode ?? null, signal, readPdf, ambulatoryId, recipients.get(key)?.choice);
                 } catch (error) {
                     if (signal.aborted || error instanceof ReadUnansweredError) throw error;
                     unreadableVisits.push(summary);
@@ -376,8 +383,8 @@ export function keepNewPatientIdentity(visitRevision: string, identity: AgentPat
     publish({ ...snapshot, identities: { ...snapshot.identities, [visitRevision]: identity } });
 }
 
-export async function chooseAgentRecipient(visitRevision: string, choice: AgentRecipientChoice): Promise<void> {
-    recipients.set(visitRevision, choice);
+export async function chooseAgentRecipient(visitRevision: string, choice: AgentRecipientChoice, shown: readonly ListedPatient[] = snapshot.patients): Promise<void> {
+    recipients.set(visitRevision, { choice, identity: chosenIdentity(shown, choice.chartId) });
     publish({ ...snapshot, applicationErrors: applicationErrorsWithout([visitRevision.split(':')[0]!]), identities: { ...snapshot.identities, [visitRevision]: undefined }, visits: snapshot.visits.map(review => review.recipient && revisionKey(review.visit.cassette) === visitRevision
         ? { ...review, patient: null, newPatient: null, recipient: { ...review.recipient, choice } } : review) });
     reading.abort();

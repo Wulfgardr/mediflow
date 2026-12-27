@@ -49,6 +49,7 @@ function pdfIdentityBlock({ name, codes }: PdfIdentity, taxCode: string): string
 export const newAgentPatientStarted = ({ taxCode, firstName, lastName, birthDate, birthYear }: AgentPatientIdentity) =>
     Boolean([taxCode, firstName, lastName, birthDate].join('').trim() || birthYear);
 
+export const AGENT_NAME_NEEDED = 'Inserisci nome e cognome per creare la scheda.';
 export function newAgentPatientBlock(review: NewAgentPatientReview, identity: AgentPatientIdentity): string | undefined {
     const taxCode = identity.taxCode.trim().toUpperCase();
     if (review.otherTaxCodes && !newAgentPatientStarted(identity)) return 'Scegli la scheda del paziente.';
@@ -59,7 +60,7 @@ export function newAgentPatientBlock(review: NewAgentPatientReview, identity: Ag
     if (block) return block;
     if (review.birthDate && !birthDateMatchesTaxCode(taxCode, review.birthDate)) return 'Controlla la data di nascita nei PDF.';
     const lengths = [identity.firstName, identity.lastName].map(name => name.trim().length);
-    if (Math.min(...lengths) === 0) return 'Inserisci nome e cognome per creare la scheda.';
+    if (Math.min(...lengths) === 0) return AGENT_NAME_NEEDED;
     if (Math.max(...lengths) > 120) return 'Accorcia nome o cognome: al massimo 120 caratteri.';
     const differs = birthDate ? !birthDateMatchesTaxCode(taxCode, birthDate) : birthYear && taxCodeBirthDetails(taxCode)?.yearSuffix !== birthYear % 100;
     return birthError({ identifierType: uncoded ? 'none' : 'cf', birthDate, birthYear }) ?? (!uncoded && differs ? 'Nascita e codice fiscale non coincidono: controlla.' : undefined);
