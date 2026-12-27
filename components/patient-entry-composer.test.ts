@@ -27,7 +27,7 @@ function surface(t: TestContext, options: { therapies?: object; patientUnread?: 
     let { recovered } = options;
     const corrections: unknown[] = [];
     const toasts: { title: string }[] = [];
-    const net = { loseWrite: false, loseRead: false, loseCorrection: false, documentsChanged: false, confirmed: true, voiceOpen: false, reading: Promise.resolve(), draftAnswer: Promise.resolve(Response.json({})), draft: '', toasts, writes: 0, uploads: 0, attempts: new Array<string>(), documents: new Array<object>(), cleared: 0, corrections, patientVersion: 1 };
+    const net = { blockStorage: false, checkups: new Array<object>(), checkupsUnread: false, dropWrite: false, sent: new Array<Draft>(), saved: null as localDraft.EntryLocalDraft | null, loseWrite: false, loseRead: false, loseCorrection: false, documentsChanged: false, confirmed: true, voiceOpen: false, reading: Promise.resolve(), draftAnswer: Promise.resolve(Response.json({})), draft: '', toasts, writes: 0, uploads: 0, attempts: new Array<string>(), documents: new Array<object>(), cleared: 0, corrections, patientVersion: 1 };
     const drawn: { existing?: draftItems.ExistingRecords } = {};
     const store = (row: Row) => {
         net.writes++;
@@ -37,6 +37,7 @@ function surface(t: TestContext, options: { therapies?: object; patientUnread?: 
     };
     t.mock.method(console, 'error', () => {});
     const db = {
+        checkups: { query: () => ({ toArray: async () => { if (net.checkupsUnread) throw new Error(LOST); return net.checkups; } }) },
         entries: {
             query: ({ entryId }: { entryId: string }) => ({ toArray: async () => {
                 await net.reading;
@@ -69,8 +70,8 @@ function surface(t: TestContext, options: { therapies?: object; patientUnread?: 
     const mounted = mountContract('components/patient-entry-composer.tsx', 'PatientEntryComposer', {
         imports: {
             '@/lib/patient-identity': identity, '@/lib/entry-local-draft': localDraft, '@/components/entry-surface/seed': seed,
-            '@/hooks/use-entry-local-draft': { useEntryLocalDraft: (_patient: string, value: localDraft.EntryLocalDraft, restore: (draft: localDraft.EntryLocalDraft) => void) => (recovered && restore({ ...value, ...recovered }), recovered = undefined, net.draft = value.content, { state: 'ready', saved: true, error: '', hasDraft: true,
-                clear: async () => { net.cleared++; }, preserveAttempt: async (attempt: string) => { net.attempts.push(attempt); assert.equal(net.writes, 0); } }) },
+            '@/hooks/use-entry-local-draft': { useEntryLocalDraft: (_patient: string, value: localDraft.EntryLocalDraft, restore: (draft: localDraft.EntryLocalDraft) => void) => (recovered && restore({ ...value, ...recovered }), recovered = undefined, net.draft = value.content, net.saved = localDraft.entryDraftToPersist(value), { state: 'ready', saved: true, error: '', hasDraft: true,
+                clear: async () => { net.cleared++; }, preserveAttempt: async (attempt: string) => { net.attempts.push(attempt); assert.equal(net.writes, 0); return !net.blockStorage; } }) },
             'next/navigation': { useParams: () => ({ id: PATIENT }) },
             'react-dropzone': { useDropzone: ({ onDrop }: { onDrop: unknown }) => ({ isDragActive: false, getRootProps: () => ({ 'data-drop': onDrop }), getInputProps: () => ({}) }) },
             uuid: { v4: () => crypto.randomUUID() },
@@ -101,6 +102,8 @@ function surface(t: TestContext, options: { therapies?: object; patientUnread?: 
             '@/lib/entry-surface/draft-items': draftItems, '@/lib/vaccination-line': vaccination, '@/lib/entry-surface/visit-commit-flow': commitFlow,
             '@/lib/entry-surface/unregistered-changes': unregistered, '@/lib/diary-revision-envelope': { LEGACY_REVISION_MESSAGE: 'revisione' },
             '@/lib/visit-commit-client': { sendVisitCommit: async (draft: Draft) => {
+                net.sent.push(draft);
+                if (net.dropWrite) return { outcome: 'uncertain' };
                 const written = store({ id: draft.entryAttempt, patientId: PATIENT, version: 1, ...draft.entry, content: String(draft.entry.content), attachments: draft.attachmentIds,
                     metadata: { assessment: draft.assessment, visitItems: draft.items.map(item => ({ ...item, sourceEntryId: draft.entryAttempt })) } });
                 if (written) net.patientVersion++;
@@ -406,6 +409,129 @@ for (const [name, content] of [['stesso testo', '<p>Controllo</p>'], ['testo svu
         assert.match(after.shown(), /già in scheda.*Allegato · referto\.txt, un file con questo nome è già nella voce/u);
     });
 }
+
+test('la voce e i file restano fermi finché il tentativo non è conservato', async t => {
+    const page = surface(t);
+    page.write('<p>Controllo</p>');
+    page.attach('Allegato.txt');
+    page.net.blockStorage = true;
+    await page.register();
+    assert.deepEqual([page.rows.size, page.net.uploads], [0, 0]);
+    assert.match(page.shown(), /Invio sospeso/u);
+    assert.doesNotMatch(page.shown(), /Registrazione non confermata/u);
+    page.net.blockStorage = false;
+    await page.submit();
+    assert.deepEqual([page.rows.size, page.net.uploads], [1, 1]);
+});
+
+test('la rilettura distingue una voce assente da una lettura interrotta', async t => {
+    const page = surface(t, { recovered: { content: '<p>Controllo</p>', entryDate: '', entryAttempt: crypto.randomUUID() } });
+    page.shown();
+    page.net.loseRead = true;
+    await page.settle('Rileggi nel diario');
+    assert.match(page.shown(), /Rilettura non riuscita/u);
+    assert.doesNotMatch(page.shown(), /Voce non trovata/u);
+    page.net.loseRead = false;
+    await page.settle('Rileggi nel diario');
+    assert.match(page.shown(), /Voce non trovata nel diario/u);
+    assert.doesNotMatch(page.shown(), /Rilettura non riuscita/u);
+    assert.deepEqual([page.rows.size, page.net.uploads, page.net.cleared], [0, 0, 0]);
+});
+
+for (const state of ['pending', 'cancelled', 'changed', 'missing', 'unread'] as const)
+test('dopo la risposta persa la ricevuta verifica anche il richiamo ' + state, async t => {
+    const content = '<p>' + vaccination.formatVaccinationLine({ vaccine: 'vaccino A', dose: '2', followUpDate: '2027-02-28' }) + '</p>';
+    const first = surface(t);
+    first.write(content);
+    first.net.loseWrite = true;
+    await first.register();
+    first.shown();
+    assert.equal(first.rows.size, 1);
+    const next = surface(t, { recovered: first.net.saved!, rows: first.rows });
+    const checkup = { ...first.net.sent[0]!.items[0], patientId: PATIENT, status: 'pending' };
+    if (state === 'cancelled') checkup.status = 'cancelled';
+    if (state !== 'missing') next.net.checkups.push(state === 'changed' ? { ...checkup, date: new Date(0) } : checkup);
+    next.net.checkupsUnread = state === 'unread';
+    next.shown();
+    await next.settle('Rileggi nel diario');
+    assert.match(next.shown(), /Registrata alle/u);
+    assert.match(next.shown(), /Richiamo/u);
+    assert.match(next.shown(), state === 'pending' ? /In Oggi/u : /Da rileggere in Oggi/u);
+    assert.deepEqual([next.rows.size, next.net.writes, next.net.sent.length], [1, 0, 0]);
+});
+
+for (const instant of ['2026-10-25T00:30:00.000Z', '2026-10-25T01:30:00.000Z']) {
+    test('il ritorno all’ora solare non cambia il primo invio né il secondo ' + instant, async t => {
+        const tz = process.env.TZ;
+        t.after(() => { if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz; });
+        process.env.TZ = 'Europe/Rome';
+        t.mock.timers.enable({ apis: ['Date'], now: new Date(instant) });
+        const first = surface(t);
+        first.write('<p>Vaccinazione: sintetica; dose 1; richiamo dal 28/02/2027</p>');
+        first.net.dropWrite = true;
+        await first.register();
+        first.shown();
+        t.mock.timers.setTime(Date.parse('2026-10-26T08:10:00.000Z'));
+        assert.equal(first.net.sent[0]!.entry.date, instant);
+        const next = surface(t, { recovered: first.net.saved! });
+        next.shown();
+        assert.match(next.shown(), /02:30/u);
+        await next.submit();
+        assert.equal(next.net.sent[0]!.entry.date, instant);
+    });
+}
+
+test('un’ora inesistente scelta al passaggio all’ora legale non cambia in silenzio', async t => {
+    const tz = process.env.TZ;
+    t.after(() => { if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz; });
+    process.env.TZ = 'Europe/Rome';
+    const page = surface(t);
+    page.write('<p>Controllo</p>');
+    page.choose('Data e ora della voce clinica', '2026-03-29T02:30');
+    await page.register();
+    assert.equal(page.rows.size, 0);
+    assert.match(page.shown(), /L’ora indicata non esiste/u);
+    page.choose('Data e ora della voce clinica', '2026-03-29T03:30');
+    await page.register();
+    assert.equal(page.rows.size, 1);
+});
+
+test('una vaccinazione non arrivata e ripresa il giorno dopo conserva la data della visita, anche nel richiamo', async t => {
+    t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-22T10:00:00Z') });
+    const before = surface(t);
+    before.write(`<p>${vaccination.formatVaccinationLine({ vaccine: 'herpes zoster', dose: '1', followUpDate: '2027-02-28' })}</p>`);
+    before.net.dropWrite = true;
+    await before.register();
+    before.shown();
+    assert.equal(before.rows.size, 0);
+    t.mock.timers.setTime(new Date('2026-12-23T10:00:00Z').getTime());
+    const after = surface(t, { rows: before.rows, recovered: before.net.saved! });
+    after.shown();
+    await after.submit();
+    assert.equal(after.rows.size, 1);
+    const [first, second] = [before.net.sent[0]!, after.net.sent[0]!];
+    assert.equal(first.entry.date, '2026-12-22T10:00:00.000Z');
+    assert.equal(JSON.stringify([second.entryAttempt, second.entry, second.items]), JSON.stringify([first.entryAttempt, first.entry, first.items]));
+    assert.match(JSON.stringify(second.items), /Dopo la dose 1 del 22\/12\/2026/u);
+});
+
+test('se una versione precedente ha perso la data del primo invio, la chiede prima di riprovare', async t => {
+    const content = '<p>Vaccinazione: sintetica; dose 1; richiamo dal 28/02/2027</p>';
+    const entryAttempt = '3f1c2b4a-1d2e-4f30-9a1b-2c3d4e5f6a7b';
+    const page = surface(t, { recovered: { content, entryDate: '', sheetStep: 'review', dateSource: 'default', entryAttempt } });
+    page.shown();
+    await page.register();
+    assert.deepEqual([page.rows.size, page.net.uploads, page.net.sent.length], [0, 0, 0]);
+    assert.match(page.shown(), /Mancano la data e l’ora del primo invio/u);
+    assert.ok(page.has('Rileggi nel diario'));
+    page.choose('Data e ora della voce clinica', '2026-12-22T11:00');
+    await page.register();
+    assert.equal(page.net.sent.length, 1);
+    const [sent] = page.net.sent;
+    assert.equal(sent?.entryAttempt, entryAttempt);
+    assert.equal(sent?.entry.date, new Date('2026-12-22T11:00').toISOString());
+    assert.match(JSON.stringify(sent?.items), /Dopo la dose 1 del 22\/12\/2026/u);
+});
 
 test('un allegato già caricato ma non collegato lo dice', async t => {
     const page = surface(t);

@@ -17,14 +17,26 @@ export type EntryLocalDraft = {
 type Scope = { archive: string; user: string; patient: string };
 type Cipher = { sealLocalDraft(value: unknown): Promise<string>; openLocalDraft(value: string): Promise<unknown> };
 
+function blankVisit(draft: EntryLocalDraft) {
+    return draft.type === 'visit' && draft.setting === 'ambulatory' && !draft.dictatedDraft.trim() && isClinicalRichTextBlank(draft.content);
+}
+
+const attemptTime = (draft: EntryLocalDraft) => new Date(draft.entryDate).toJSON() ?? '';
+
 export function entryDraftToPersist(draft: EntryLocalDraft | null): EntryLocalDraft | null {
-    if (!draft || (draft.editState === 'pristine' && !draft.entryAttempt)) return null;
-    if (!draft.entryAttempt && draft.dateSource === 'default' && isClinicalRichTextBlank(draft.content) && !draft.items?.length
-        && !draft.dictatedDraft.trim() && draft.type === 'visit' && draft.setting === 'ambulatory') return null;
-    return { ...draft, entryDate: draft.dateSource === 'default' ? '' : draft.entryDate };
+    if (!draft) return null;
+    if (draft.entryAttempt) return { ...draft, entryDate: attemptTime(draft) };
+    if (draft.editState === 'pristine') return null;
+    if (draft.dateSource === 'user') return draft;
+    return !draft.items?.length && blankVisit(draft) ? null : { ...draft, entryDate: '' };
+}
+
+export function entryLocalTime(date: Date): string {
+    return Number.isFinite(date.getTime()) ? new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16) : '';
 }
 
 export function restoreEntryDraftDate(draft: EntryLocalDraft, defaultDate: string): string {
+    if (draft.entryAttempt) return attemptTime(draft);
     return draft.dateSource === 'user' ? draft.entryDate : defaultDate;
 }
 
@@ -34,18 +46,19 @@ export function entryDraftStorageKey(scope: Scope) {
 
 export function createEntryLocalDraft(scope: Scope, storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>, cipher: Cipher, locks: LockManager) {
     const key = entryDraftStorageKey(scope);
-    let observed: string | null = null, tail = Promise.resolve(), disposed = false;
+    let observed: string | null = null, tail: Promise<unknown> = Promise.resolve(), disposed = false;
     const exclusive = async <T>(work: () => Promise<T>): Promise<T> => await locks.request(key, work) as T;
     const save = (draft: EntryLocalDraft | null, retire = false) => {
         const task = tail.then(() => exclusive(async () => {
-            if (disposed) return;
+            if (disposed) return false;
             if (storage.getItem(key) !== observed) throw new Error('La bozza è cambiata in un’altra scheda. Il testo resta in questa schermata.');
             const persisted = entryDraftToPersist(draft);
             const encrypted = persisted ? await cipher.sealLocalDraft({ scope, draft: persisted }) : null;
-            if (disposed) return;
+            if (disposed) return false;
             if (encrypted === null) storage.removeItem(key); else storage.setItem(key, encrypted);
             observed = encrypted;
             if (retire) disposed = true;
+            return encrypted !== null;
         }));
         tail = task.catch(() => {});
         return task;
@@ -64,8 +77,7 @@ export function createEntryLocalDraft(scope: Scope, storage: Pick<Storage, 'getI
             parseDraftItems(envelope.draft.items, envelope.draft.dismissed);
             const draft = envelope.draft;
             if (draft.editState === undefined && draft.dateSource === undefined) {
-                if (isClinicalRichTextBlank(draft.content) && !draft.dictatedDraft.trim()
-                    && draft.type === 'visit' && draft.setting === 'ambulatory') return null;
+                if (blankVisit(draft)) return null;
                 return { ...draft, editState: 'dirty', dateSource: 'user' };
             }
             if (!['pristine', 'dirty'].includes(draft.editState) || !['default', 'user'].includes(draft.dateSource)) {

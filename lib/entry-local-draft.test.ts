@@ -58,6 +58,30 @@ test('text recovers without freezing the default date; explicit date survives', 
     assert.equal(restoreEntryDraftDate(chosen!, '2026-10-30T10:00'), draft.entryDate);
 });
 
+test('the attempted date represents the same instant after travelling', async t => {
+    const tz = process.env.TZ;
+    t.after(() => { if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz; });
+    process.env.TZ = 'Europe/Rome';
+    const f = await fixture(), owner = f.create();
+    await owner.read();
+    await owner.save({ ...draft, entryDate: '2026-12-22T00:10', entryAttempt: crypto.randomUUID() });
+    process.env.TZ = 'America/New_York';
+    const value = restoreEntryDraftDate((await f.create().read())!, '2026-12-23T10:00');
+    assert.equal(new Date(value).toISOString(), '2026-12-21T23:10:00.000Z');
+});
+
+test('a submitted visit keeps its default date across a later reopening', async () => {
+    const f = await fixture(), owner = f.create(); await owner.read();
+    const submitted = { ...draft, dateSource: 'default' as const, entryAttempt: '3f1c2b4a-1d2e-4f30-9a1b-2c3d4e5f6a7b' };
+    await owner.save(submitted);
+    const reopened = f.create(), recovered = await reopened.read();
+    assert.equal(restoreEntryDraftDate(recovered!, '2026-10-30T10:00'), new Date(draft.entryDate).toISOString());
+    await reopened.save({ ...recovered!, entryDate: restoreEntryDraftDate(recovered!, '2026-10-30T10:00') });
+    assert.equal(restoreEntryDraftDate((await f.create().read())!, '2026-10-31T10:00'), new Date(draft.entryDate).toISOString());
+    assert.equal(restoreEntryDraftDate({ ...submitted, entryDate: '' }, '2026-10-30T10:00'), '');
+    assert.equal(restoreEntryDraftDate({ ...submitted, entryDate: 'incompleta' }, '2026-10-30T10:00'), '');
+});
+
 test('explicit discard drains pending saves and retires the owner before later writes can restore the draft', async () => {
     const f = await fixture(), owner = f.create(); await owner.read();
     const otherScope = f.create({ ...scope, patient: 'other' }); await otherScope.read(); await otherScope.save(draft);

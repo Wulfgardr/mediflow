@@ -1,7 +1,9 @@
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expect, test } from './fixtures/isolated-runtime';
 import Database from 'better-sqlite3';
+import { fetchInterceptedRequest } from './fixtures/trusted-web-request';
 import path from 'node:path';
-import { assertNoHorizontalOverflow, bootstrapUnlockedSession, openPatientSection, openUnlockedDocument } from './utils';
+import { assertNoHorizontalOverflow, bootstrapUnlockedSession, openPatientSection, openUnlockedDocument, unlockIfNeeded } from './utils';
 
 const PIN = process.env.E2E_PIN || '1234';
 
@@ -34,12 +36,10 @@ async function createPatient(page: Page, firstName: string, lastName: string): P
     }, { first: firstName, last: lastName });
 }
 
-function archiveRows(patientId: string) {
-    const directory = process.env.MEDIFLOW_DATA_DIR;
-    if (!directory) throw new Error('MEDIFLOW_DATA_DIR richiesto per rileggere l’archivio sintetico');
+function archiveRows(patientId: string, directory: string) {
     const sqlite = new Database(path.join(directory, 'medical.db'), { readonly: true, fileMustExist: true });
     try {
-        const entries = sqlite.prepare('SELECT id, version FROM entries WHERE patient_id = ?').all(patientId);
+        const entries = sqlite.prepare('SELECT id, version, date FROM entries WHERE patient_id = ?').all(patientId);
         const checkups = sqlite.prepare('SELECT id, title, notes, status, source FROM checkups WHERE patient_id = ?').all(patientId);
         const audits = sqlite.prepare("SELECT event_id FROM audit_events WHERE event_type = 'visit.committed'").all();
         return { entries, checkups, audits };
@@ -52,7 +52,48 @@ test.beforeEach(async ({ page }) => {
     await bootstrapUnlockedSession(page, PIN);
 });
 
-test('vaccinazione derivata dal testo: riga corretta guida Oggi, rettifica avvisa senza toccare il controllo e modulo su telefono sta a due per riga', async ({ page }) => {
+test.describe('Riprendere una vaccinazione il giorno dopo', () => {
+    test.use({ timezoneId: 'Europe/Rome' });
+    for (const written of [false, true]) {
+        test(written ? 'la rilettura trova la voce e il suo richiamo' : 'il nuovo invio conserva la data della seduta', async ({ page, isolatedRuntime }) => {
+            const patientId = await createPatient(page, 'Prova', 'Ritorno');
+            const first = new Date('2026-12-22T22:59:00Z');
+            await page.clock.setFixedTime(first);
+            await openUnlockedDocument(page, `/patients/${patientId}/modules`, PIN);
+            await page.getByRole('textbox', { name: 'Scrivi la visita', exact: true }).click();
+            const editor = page.getByRole('textbox', { name: 'Resoconto clinico', exact: true });
+            await editor.fill('Vaccinazione: sintetica; dose 1; richiamo dal 28/02/2027');
+            await page.getByRole('button', { name: 'Rivedi', exact: true }).click();
+            const before = archiveRows(patientId, isolatedRuntime.dataDirectory);
+            let attempts = 0;
+            await page.route('**/api/patients/*/visit-commit', async route => {
+                if (++attempts > 1) return route.continue();
+                if (written) expect((await fetchInterceptedRequest(route)).status()).toBe(200);
+                await route.abort('connectionreset');
+            });
+            const commit = page.getByRole('button', { name: 'Conferma e registra 2 elementi', exact: true });
+            await commit.click();
+            await expect(page.getByRole('alert').filter({ hasText: 'Esito non confermato.' })).toBeVisible();
+            expect(archiveRows(patientId, isolatedRuntime.dataDirectory).entries).toHaveLength(Number(written));
+            await page.clock.setFixedTime(new Date('2026-12-22T23:01:00Z'));
+            await page.reload();
+            await unlockIfNeeded(page, PIN);
+            await expect(page.getByRole('region', { name: 'Riepilogo della voce' })).toContainText('23:59');
+            if (written) await page.getByRole('button', { name: 'Rileggi nel diario', exact: true }).click();
+            else await commit.click();
+            const receipt = page.getByRole('region', { name: 'Esito della registrazione' });
+            await expect(receipt).toContainText('Registrata alle');
+            await expect(receipt.getByTestId('entry-receipt-item')).toContainText('In Oggi');
+            const after = archiveRows(patientId, isolatedRuntime.dataDirectory);
+            expect(attempts).toBe(written ? 1 : 2);
+            expect(after.entries).toEqual([expect.objectContaining({ date: first.getTime() / 1000 })]);
+            expect(after.checkups).toEqual([expect.objectContaining({ title: 'Richiamo vaccino: sintetica', status: 'pending' })]);
+            expect(after.audits.length - before.audits.length).toBe(1);
+        });
+    }
+});
+
+test('vaccinazione derivata dal testo: riga corretta guida Oggi, rettifica avvisa senza toccare il controllo e modulo su telefono sta a due per riga', async ({ page, isolatedRuntime }) => {
     test.setTimeout(150_000);
     const patientId = await createPatient(page, 'Xone', 'Vaccino Prova');
     const todayIso = localIsoOffset(0);
@@ -138,7 +179,7 @@ test('vaccinazione derivata dal testo: riga corretta guida Oggi, rettifica avvis
     await expect(page.locator('#follow-up')).toContainText('Richiamo vaccino: pneumococco');
     await expect(page.locator('#follow-up')).not.toContainText('herpes zoster');
 
-    const storedBeforeRevision = archiveRows(patientId);
+    const storedBeforeRevision = archiveRows(patientId, isolatedRuntime.dataDirectory);
     expect(storedBeforeRevision.entries).toHaveLength(1);
     expect(storedBeforeRevision.checkups).toEqual([
         expect.objectContaining({
@@ -171,7 +212,7 @@ test('vaccinazione derivata dal testo: riga corretta guida Oggi, rettifica avvis
     await revisionForm.getByRole('button', { name: 'Salva rettifica', exact: true }).click();
     await expect(revisionForm).toHaveCount(0);
 
-    const storedAfterRevision = archiveRows(patientId);
+    const storedAfterRevision = archiveRows(patientId, isolatedRuntime.dataDirectory);
     expect(storedAfterRevision.checkups).toEqual(storedBeforeRevision.checkups);
 
     await page.setViewportSize({ width: 390, height: 844 });
