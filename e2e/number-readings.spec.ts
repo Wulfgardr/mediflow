@@ -206,7 +206,7 @@ test('se la bozza non si conserva, la schermata avvisa del possibile doppione', 
         };
     });
     await page.getByRole('textbox', { name: 'Resoconto clinico', exact: true }).fill('Controllo sintetico.');
-    await expect(page.getByTestId('local-draft-status')).toHaveText('Bozza non conservata. Non ricaricare la pagina finché la voce non è registrata: potresti perderla o registrarla due volte.');
+    await expect(page.getByTestId('local-draft-status')).toHaveText('Bozza non conservata. Tieni aperta la pagina per non perdere il testo. Controlla le altre schede e lo spazio nel browser. Per evitare doppioni, rileggi il diario prima di registrare.');
     await page.getByTestId('local-draft-status').scrollIntoViewIfNeeded();
     await shot(page, 'bozza-non-conservata');
 });

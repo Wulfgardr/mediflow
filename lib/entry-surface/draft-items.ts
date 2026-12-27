@@ -105,18 +105,18 @@ export function existingRecordsOf(patient: { diagnoses?: unknown; exemptions?: u
     };
 }
 
-const CATEGORY_DESTINATION: Record<ClinicalCandidate['category'], string> = {
-    diagnosis: 'Problemi', drug: 'Terapie', exemption: 'Esenzioni', prosthetic: 'Protesica', scale: 'Scale',
-};
-const CATEGORY_NAME: Record<ClinicalCandidate['category'], string> = {
-    diagnosis: 'ICD-11', drug: 'ATC', exemption: 'esenzione', prosthetic: 'nomenclatore', scale: 'scala',
-};
+const chipCategories = {
+    diagnosis: { name: 'ICD-11', destination: 'Problemi', propose: 'add-diagnosis', find: 'find-diagnosis' },
+    exemption: { name: 'esenzione', destination: 'Esenzioni', propose: 'add-exemption', find: 'find-exemption' },
+    drug: { name: 'ATC', destination: 'Terapie', propose: 'find-drug', find: 'find-drug' },
+    scale: { name: 'scala', destination: 'Scale', propose: 'open-scale', find: 'open-scale' },
+} as const;
 
 export function chipKey(candidate: Pick<ClinicalCandidate, 'category' | 'catalogId'>) {
     return `${candidate.category}:${candidate.catalogId}`;
 }
 
-function mentionState(candidate: ClinicalCandidate): ChipState {
+function mentionState(candidate: ClinicalCandidate): 'proposal' | 'negated' | 'suspected' {
     if (candidate.mentions.some(mention => mention.context === 'mentioned')) return 'proposal';
     return candidate.mentions.some(mention => mention.context === 'suspected') ? 'suspected' : 'negated';
 }
@@ -136,27 +136,25 @@ export function projectChips(text: string, matches: { candidates: ClinicalCandid
     const hidden = new Set(dismissed);
     const chips: SurfaceChip[] = [];
     const push = (chip: SurfaceChip) => { if (!hidden.has(chip.key)) chips.push(chip); };
+    const knownCodes = { diagnosis: existing.diagnosisCodes, drug: existing.therapyAtc, exemption: existing.exemptionCodes, scale: new Set<string>() };
     for (const candidate of matches.candidates) {
         if (candidate.category === 'prosthetic') continue;
         const key = chipKey(candidate);
-        const known = candidate.category === 'diagnosis' ? existing.diagnosisCodes
-            : candidate.category === 'drug' ? existing.therapyAtc
-                : candidate.category === 'exemption' ? existing.exemptionCodes : new Set<string>();
-        const context = mentionState(candidate);
-        const state: ChipState = accepted.has(key) ? 'accepted' : !known ? 'unreadable' : known.has(candidate.code) ? 'present' : context;
-        const proposal = state === 'proposal';
-        const action: ChipAction = state === 'accepted' || state === 'present' || state === 'unreadable' ? 'none'
-            : candidate.category === 'scale' ? 'open-scale'
-                : candidate.category === 'drug' ? 'find-drug'
-                    : candidate.category === 'diagnosis' ? proposal ? 'add-diagnosis' : 'find-diagnosis'
-                        : proposal ? 'add-exemption' : 'find-exemption';
-        const destination = CATEGORY_DESTINATION[candidate.category];
-        const note = state === 'accepted' ? 'nella bozza' : state === 'present' ? 'già nella scheda' : state === 'unreadable' ? candidate.category === 'drug' ? 'elenco delle terapie non letto' : 'scheda non leggibile'
-            : state === 'negated' ? 'esclusa nel testo' : state === 'suspected' ? 'sospetta nel testo' : `→ ${destination}`;
-        const verb = action === 'open-scale' ? 'apri la scala' : action === 'find-drug' ? 'scegli la confezione'
-            : action === 'none' ? note : action.startsWith('find') ? 'cerca nel catalogo' : `aggiungi a ${destination}`;
+        const { name, destination, propose, find } = chipCategories[candidate.category];
+        const known = knownCodes[candidate.category];
+        const state = accepted.has(key) ? 'accepted' : !known ? 'unreadable' : known.has(candidate.code) ? 'present' : mentionState(candidate);
+        const [action, note] = ({
+            accepted: ['none', 'nella bozza'], present: ['none', 'già nella scheda'],
+            unreadable: ['none', candidate.category === 'drug' ? 'elenco delle terapie non letto' : 'scheda non leggibile'],
+            negated: [find, 'esclusa nel testo'], suspected: [find, 'sospetta nel testo'], proposal: [propose, `→ ${destination}`],
+        } as const)[state];
+        const verb = {
+            'open-scale': 'apri la scala', 'find-drug': 'scegli la confezione', none: note,
+            'find-diagnosis': 'cerca nel catalogo', 'find-exemption': 'cerca nel catalogo',
+            'add-diagnosis': `aggiungi a ${destination}`, 'add-exemption': `aggiungi a ${destination}`,
+        }[action];
         push({ key, category: candidate.category, label: candidate.label, code: candidate.code, destination, note, state, action,
-            accessibleName: `Proposta: ${candidate.label}, ${CATEGORY_NAME[candidate.category]} ${candidate.code}, ${verb}`,
+            accessibleName: `Proposta: ${candidate.label}, ${name} ${candidate.code}, ${verb}`,
             start: candidate.span.start, candidates: [candidate] });
     }
     for (const [term, group] of prostheticGroups(matches.candidates.filter(candidate => candidate.category === 'prosthetic'), text)) {

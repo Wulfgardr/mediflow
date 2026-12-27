@@ -58,16 +58,75 @@ test('text recovers without freezing the default date; explicit date survives', 
     assert.equal(restoreEntryDraftDate(chosen!, '2026-10-30T10:00'), draft.entryDate);
 });
 
+test('le date UTC con e senza millisecondi restano invariate e non si accettano giorni inesistenti', () => {
+    const submitted = { ...draft, entryAttempt: crypto.randomUUID() };
+    for (const entryDate of ['2026-02-01T10:00:00Z', '2026-02-01T10:00:00.000Z', '2026-02-01T10:00:00.491Z']) {
+        const value = { ...submitted, entryDate };
+        assert.deepEqual(entryDraftToPersist(value), value);
+        assert.equal(restoreEntryDraftDate(value, '2026-02-02T10:00'), entryDate);
+    }
+    for (const entryDate of ['2026-02-29T10:00:00Z', '2026-04-31T10:00:00.000Z', '2026-02-01T24:00:00Z']) {
+        assert.equal(restoreEntryDraftDate({ ...submitted, entryDate }, '2026-02-02T10:00'), '');
+    }
+});
+
+test('the attempted date represents the same instant after travelling', async t => {
+    const tz = process.env.TZ;
+    t.after(() => { if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz; });
+    process.env.TZ = 'Europe/Rome';
+    const f = await fixture(), owner = f.create();
+    await owner.read();
+    await owner.save({ ...draft, entryDate: '2026-12-22T00:10', entryAttempt: crypto.randomUUID() });
+    process.env.TZ = 'America/New_York';
+    const value = restoreEntryDraftDate((await f.create().read())!, '2026-12-23T10:00');
+    assert.equal(new Date(value).toISOString(), '2026-12-21T23:10:00.000Z');
+});
+
+test('a submitted visit keeps its default date across a later reopening', async () => {
+    const f = await fixture(), owner = f.create(); await owner.read();
+    const submitted = { ...draft, dateSource: 'default' as const, entryAttempt: '3f1c2b4a-1d2e-4f30-9a1b-2c3d4e5f6a7b' };
+    await owner.save(submitted);
+    const reopened = f.create(), recovered = await reopened.read();
+    assert.equal(restoreEntryDraftDate(recovered!, '2026-10-30T10:00'), new Date(draft.entryDate).toISOString());
+    await reopened.save({ ...recovered!, entryDate: restoreEntryDraftDate(recovered!, '2026-10-30T10:00') });
+    assert.equal(restoreEntryDraftDate((await f.create().read())!, '2026-10-31T10:00'), new Date(draft.entryDate).toISOString());
+    assert.equal(restoreEntryDraftDate({ ...submitted, entryDate: '' }, '2026-10-30T10:00'), '');
+    assert.equal(restoreEntryDraftDate({ ...submitted, entryDate: 'incompleta' }, '2026-10-30T10:00'), '');
+});
+
+test('il cambio dell’ora non sposta un tentativo al salvataggio della bozza cifrata', async t => {
+    const tz = process.env.TZ;
+    t.after(() => { if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz; });
+    process.env.TZ = 'Europe/Rome';
+    const f = await fixture(), owner = f.create();
+    await owner.read();
+    const entryAttempt = crypto.randomUUID();
+    assert.equal(await owner.save({ ...draft, entryDate: '2026-03-29T02:30', entryAttempt }), true);
+    assert.deepEqual(await f.create().read(), { ...draft, entryDate: '', entryAttempt });
+});
+
+test('una bozza chiusa durante la cifratura non conferma la scrittura', async () => {
+    const f = await fixture(), owner = f.create();
+    const seal = f.cipher.sealLocalDraft;
+    f.cipher.sealLocalDraft = async value => {
+        const encrypted = await seal(value);
+        owner.dispose();
+        return encrypted;
+    };
+    assert.equal(await owner.save(draft), false);
+    assert.equal(await f.create().read(), null);
+});
+
 test('explicit discard drains pending saves and retires the owner before later writes can restore the draft', async () => {
     const f = await fixture(), owner = f.create(); await owner.read();
     const otherScope = f.create({ ...scope, patient: 'other' }); await otherScope.read(); await otherScope.save(draft);
     const pending = owner.save(draft);
     const discarded = owner.discard();
     const late = owner.save({ ...draft, content: 'Late autosave' });
-    await Promise.all([pending, discarded, late]);
+    assert.deepEqual(await Promise.all([pending, discarded, late]), [true, false, false]);
     assert.equal(await f.create().read(), null);
     assert.deepEqual(await f.create({ ...scope, patient: 'other' }).read(), draft);
-    await owner.save(draft);
+    assert.equal(await owner.save(draft), false);
     assert.equal(await f.create().read(), null);
 });
 

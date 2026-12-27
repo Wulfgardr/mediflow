@@ -38,7 +38,7 @@ export function useEntryDraftMarker(patient: string) {
     return useSyncExternalStore(subscribeToDrafts, read, absent);
 }
 
-const DRAFT_NOT_SAVED = 'Bozza non conservata. Non ricaricare la pagina finché la voce non è registrata: potresti perderla o registrarla due volte.';
+const DRAFT_NOT_SAVED = 'Bozza non conservata. Tieni aperta la pagina per non perdere il testo. Controlla le altre schede e lo spazio nel browser. Per evitare doppioni, rileggi il diario prima di registrare.';
 const absentText = () => null;
 const words = new Intl.Segmenter('it', { granularity: 'word' });
 
@@ -61,7 +61,7 @@ export function useEntryDraftWords(patient: string) {
 }
 
 export function useEntryLocalDraft(patient: string, value: EntryLocalDraft, restore: (value: EntryLocalDraft) => void) {
-    const { user } = useSecurity();
+    const user = useSecurity().user?.id;
     const [state, setState] = useState<'loading' | 'ready' | 'recovered' | 'failed'>('loading');
     const restoreRef = useRef(restore);
     useEffect(() => { restoreRef.current = restore; }, [restore]);
@@ -69,7 +69,7 @@ export function useEntryLocalDraft(patient: string, value: EntryLocalDraft, rest
     const revision = useRef(0);
     const [error, setError] = useState('');
     const owner = useMemo(() => typeof window === 'undefined' || !user ? null
-        : createEntryLocalDraft({ archive: clientArchiveGeneration(), user: user.id, patient }, window.localStorage, db, navigator.locks), [patient, user]);
+        : createEntryLocalDraft({ archive: clientArchiveGeneration(), user, patient }, window.localStorage, db, navigator.locks), [patient, user]);
     useEffect(() => {
         if (!owner) return;
         let current = true;
@@ -93,10 +93,13 @@ export function useEntryLocalDraft(patient: string, value: EntryLocalDraft, rest
     const preserveAttempt = async (entryAttempt: string) => {
         try {
             if (!owner || state !== 'ready' && state !== 'recovered') throw new Error('Bozza non disponibile.');
-            await owner.save({ ...value, entryAttempt });
+            if (!await owner.save({ ...value, entryAttempt })) throw new Error('Bozza non conservata.');
             window.dispatchEvent(new Event(draftChanged));
+            setError('');
+            return true;
         } catch {
             setError(DRAFT_NOT_SAVED);
+            return false;
         }
     };
     const clear = async () => {
