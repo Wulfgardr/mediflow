@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { copyToClipboard } from '@/lib/clipboard';
 import { usePatientHandoffRequest } from '@/lib/hooks/effects/use-patient-handoff-request';
 import { useToast } from '@/components/ui/toast-provider';
 import { db } from '@/lib/db';
@@ -29,6 +30,7 @@ export function useSissHandoff({ patientId }: { patientId: string | null | undef
     const [activeAction, setActiveAction] = useState<SissAction | null>(null);
     const [feedback, setFeedback] = useState<SissHandoffFeedback | null>(null);
     const pendingRef = usePatientHandoffRequest(patientId);
+    const copyingRef = usePatientHandoffRequest(patientId);
     const [previousId, setPreviousId] = useState(patientId);
     if (previousId !== patientId) {
         setPreviousId(patientId);
@@ -66,11 +68,11 @@ export function useSissHandoff({ patientId }: { patientId: string | null | undef
                 return report('error', 'Passaggio al portale non disponibile. Verifica i dati del paziente e riprova.');
             }
             const result = await completeSissPortalHandoff({ ...handoff, popupWindow, signal: controller.signal });
+            if (controller.signal.aborted) return;
             if (!result.opened) {
                 popupWindow.close();
                 return report('error', result.message);
             }
-            if (controller.signal.aborted) return;
             if (result.success) report('success', descriptor.handoffMessage);
             else report('warning', 'Copia negli appunti non riuscita: usa Copia CF dall’intestazione.');
             try {
@@ -92,5 +94,13 @@ export function useSissHandoff({ patientId }: { patientId: string | null | undef
         }
     }
 
-    return { launch, activeAction, feedback, clearFeedback: () => setFeedback(null) };
+    async function copyField({ label, value }: { label: string; value: string }) {
+        copyingRef.current?.abort();
+        const controller = new AbortController();
+        copyingRef.current = controller;
+        const copied = await copyToClipboard(value, controller.signal);
+        if (!controller.signal.aborted) showToast({ tone: copied ? 'success' : 'error', title: copied ? 'Copiato negli appunti' : 'Copia non riuscita', description: label });
+    }
+
+    return { launch, activeAction, feedback, copyField, clearFeedback: () => setFeedback(null) };
 }

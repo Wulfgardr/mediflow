@@ -147,7 +147,7 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
         else if (!registered) blockers.push('La scheda della visita non è nell’elenco dei pazienti.');
         else if (registered.deletedAt) blockers.push('La scheda della visita è stata eliminata.');
         else if (registered.isArchived) blockers.push('La scheda della visita è archiviata.');
-        else if (!unnamed && (!validCode(chartCode(registered)) || row.recipientCheck && !(row.recipientCodeKept ?? cf === chartCode(registered)))) blockers.push('Controlla il codice fiscale nella scheda della visita.');
+        else if (row.recipientCodeKept === false || !unnamed && (!validCode(chartCode(registered)) || row.recipientCheck && !row.recipientCodeKept && cf !== chartCode(registered))) blockers.push('Controlla il codice fiscale nella scheda della visita.');
         else if (row.recipientCheck && unnamed) {
             if (closed) recipient = unnamed;
             if (unnamed.block) blockers.push(unnamed.block);

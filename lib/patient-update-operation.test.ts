@@ -235,6 +235,42 @@ test('network scoped archived-to-active transition retains sealed fields and all
     assert.deepEqual(snapshot(), { firstName: 'Qax', version: 4, ambulatoryId: 'c03-a', memberships: ['c03-a', 'c03-b'] });
 });
 
+type StoredPatient = typeof patients.$inferInsert;
+const exactBirth: Partial<StoredPatient> = { birthDate: new Date('1950-01-02T00:00:00Z'), birthDatePrecision: 'exact', birthYear: null };
+const estimatedBirth: Partial<StoredPatient> = { birthDate: null, birthDatePrecision: 'estimated', birthYear: 1950 };
+const noIdentifier: Partial<StoredPatient> = { taxCode: '', identifierType: 'none' };
+const passport: Partial<StoredPatient> = { taxCode: 'SYNTHETIC-1', identifierType: 'passport' };
+async function recordedFields(stored: Partial<StoredPatient>, sent: Record<string, unknown>): Promise<unknown> {
+    reset();
+    dbServer.update(patients).set(stored).run();
+    const result = await updateNetworkScopedPatient(networkContext(), { version: 3, ...sent });
+    assert.equal(result.status, 200, JSON.stringify(result.value));
+    const event = sql.prepare<[], { metadata: string }>("SELECT redacted_metadata AS metadata FROM audit_events WHERE subject_ref='c03-patient' ORDER BY rowid DESC LIMIT 1").get();
+    return JSON.parse(event?.metadata ?? '{}').changedFields;
+}
+const phone = 'ENC:iv:synthetic';
+for (const [name, stored, sent, expected] of [
+    ['native form with only the phone changed', noIdentifier, { firstName: 'Qax', lastName: 'Sintetica', isAdi: false, phone }, ['phone', 'isAdi']],
+    ['every identity field resent as stored', { ...passport, ...exactBirth, isArchived: true }, { firstName: 'Qax', lastName: 'Sintetica', taxCode: 'SYNTHETIC-1', identifierType: 'passport',
+        birthDate: '1950-01-02T00:00:00.400Z', birthYear: null, birthDatePrecision: 'exact', isArchived: true, phone }, ['phone']],
+    ['archive state', noIdentifier, { firstName: 'Qax', isArchived: true }, ['isArchived']],
+    ['identifier equal after normalization', { taxCode: 'STP' + '1'.repeat(13), identifierType: 'stp', ...exactBirth }, { taxCode: ' stp' + '1'.repeat(13) + ' ', identifierType: 'stp', phone }, ['phone']],
+    ['first name', noIdentifier, { firstName: 'Qay', lastName: 'Sintetica', phone }, ['firstName', 'phone']],
+    ['last name', noIdentifier, { firstName: 'Qax', lastName: 'Esempio', phone }, ['lastName', 'phone']],
+    ['name differing only by case', noIdentifier, { firstName: 'QAX' }, ['firstName']],
+    ['identifier value', { ...passport, ...exactBirth }, { taxCode: 'SYNTHETIC-2', identifierType: 'passport' }, ['taxCode']],
+    ['identifier type', { ...passport, ...exactBirth }, { taxCode: 'SYNTHETIC-1', identifierType: 'other' }, ['identifierType']],
+    ['identifier type derived by the server', { ...passport, ...exactBirth }, { taxCode: 'STP' + '1'.repeat(13) }, ['taxCode', 'identifierType']],
+    ['birth day', { ...noIdentifier, ...exactBirth }, { birthDate: '1950-01-03T00:00:00Z' }, ['birthDate']],
+    ['birth year', { ...noIdentifier, ...estimatedBirth }, { birthYear: 1951 }, ['birthYear']],
+    ['precision derived for a stored date without one', { ...noIdentifier, ...exactBirth, birthDatePrecision: 'unknown' }, { birthDate: '1950-01-02T00:00:00Z', phone }, ['phone', 'birthDatePrecision']],
+    ['exact date replacing an estimated year', { ...noIdentifier, ...estimatedBirth }, { birthDate: '1950-01-02T00:00:00Z', birthYear: null }, ['birthYear', 'birthDate', 'birthDatePrecision']],
+] satisfies [string, Partial<StoredPatient>, Record<string, unknown>, string[]][]) {
+    test(`audit names the identity fields that differ once stored: ${name}`, async () => {
+        assert.deepEqual(await recordedFields(stored, sent), expected);
+    });
+}
+
 for (const [surface, route] of [['web', web]] as const) {
     test(`${surface}: allergies use real browser encryption, version CAS and atomic redacted audit`, async () => {
         reset();

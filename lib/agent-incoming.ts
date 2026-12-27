@@ -345,7 +345,10 @@ async function applyReviews(ids: string[], { confirmation, batch = false, choice
                 if (!agentVisitAwaitsReview(group, identity, decisions, choices)) throw new Error(clearVisitItems(group, decisions, choices).block ?? notApplied);
                 const reopened = await reopenForApplication(review, signal);
                 const known = patient && versions.get(patient.id);
-                if (known && known.reviewed === patient.version) reopened.patient = { ...patient, version: known.committed };
+                if (known && known.reviewed === patient.version) {
+                    reopened.patient = { ...patient, version: known.committed };
+                    if (reopened.recipientCheck === known.reviewed) reopened.recipientCheck = known.committed;
+                }
                 const receipt = await apply(reopened, signal, identity, decisions, choices, !batch);
                 if (patient?.version) versions.set(patient.id, { reviewed: patient.version, committed: receipt.patientVersion });
                 appliedCount++;
@@ -434,7 +437,7 @@ export async function decideAgentVisitItem(reviewed: AgentVisitReview, itemId: s
             if (decision !== 'discard') notifyDbChange();
             const patient = reopened.patient && receipt.patientVersion ? { ...reopened.patient, version: receipt.patientVersion } : reopened.patient;
             const marked = (ids: string[], add: boolean) => add ? [...new Set([...ids, itemId])] : ids;
-            const updated: AgentVisitReview = { ...review, patient, recipient: decision === 'discard' ? review.recipient : undefined, appliedItemIds: marked(reopened.appliedItemIds, decision !== 'discard'),
+            const updated: AgentVisitReview = { ...review, patient, ...(decision !== 'discard' && { recipient: undefined, recipientCheck: undefined }), appliedItemIds: marked(reopened.appliedItemIds, decision !== 'discard'),
                 discardedItemIds: marked(reopened.discardedItemIds, decision === 'discard'), correctedItemIds: marked(reopened.correctedItemIds, decision === 'correct') };
             publish({ ...snapshot, visits: snapshot.visits.map(value => value === review ? updated : value)
                 .filter(value => value !== updated || value.visit.items.some(item => !agentItemDecided(value, item.id))) });

@@ -1,5 +1,9 @@
 'use client';
 
+export function warnBrowserFailure(message: string, cause: unknown) {
+    console.warn(message, cause instanceof DOMException ? cause.code : 'error');
+}
+
 function canCopy(signal?: AbortSignal) {
     return !signal?.aborted && typeof document !== 'undefined'
         && (typeof document.hasFocus !== 'function' || document.hasFocus());
@@ -12,8 +16,8 @@ export async function copyToClipboard(text: string, signal?: AbortSignal): Promi
             await navigator.clipboard.writeText(text);
             return true;
         }
-    } catch {
-        console.warn('SISS clipboard write unavailable');
+    } catch (error) {
+        warnBrowserFailure('SISS clipboard write unavailable', error);
         if (!canCopy(signal)) return false;
     }
 
@@ -31,8 +35,8 @@ export async function copyToClipboard(text: string, signal?: AbortSignal): Promi
             field.value = '';
             field.remove();
         }
-    } catch {
-        console.warn('SISS fallback copy unavailable');
+    } catch (error) {
+        warnBrowserFailure('SISS fallback copy unavailable', error);
         return false;
     }
 }

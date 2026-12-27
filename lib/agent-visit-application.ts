@@ -25,7 +25,7 @@ import { createObservationOperationInTransaction } from './observation-write-ope
 import { createCheckupOperationInTransaction } from './checkup-write-operation';
 import { createWebAttachmentInTransaction } from './attachment-web-create';
 import { createHostServicePrescriptionInTransaction, createHostServicePrescriptionItemInTransaction } from './service-prescription-write';
-import { updatePatientOperationInTransaction } from './patient-update-operation';
+import { identityFields, updatePatientOperationInTransaction } from './patient-update-operation';
 import { PATIENT_PROFILE_UPDATE_OPERATION } from './patient-profile-update-contract';
 import { writeAuditEventInTransaction, type AuditRedactedMetadata, type RequiredAuditContext } from './security/audit';
 import { archiveGenerationForSession, currentArchiveGeneration } from './security/archive-session-generation';
@@ -71,7 +71,6 @@ export const agentAppliedItemIds = (visitId: string) => itemEventIds('agent.item
 export const agentDiscardedItemIds = (visitId: string) => itemEventIds('agent.item.discarded', visitId);
 export const agentCorrectedItemIds = (visitId: string) => itemEventIds('agent.item.applied', visitId, 'corrected');
 const identifierEdits = z.array(z.object({ version: z.number().int().positive(), previous: z.object({ type: z.string(), value: z.string() }) }));
-const identityFields = new Set(['firstName', 'lastName', 'taxCode', 'identifierType', 'birthDate', 'birthYear', 'birthDatePrecision', 'isArchived']);
 function visitRegistration(visitId: string, restored = false): { recipientIds: string[]; recipientCheck?: number; recipientCodeKept?: boolean } {
     const version = sql<number>`coalesce(json_extract(${auditEvents.redactedMetadata}, '$.resourceVersion'), 0)`;
     const updated = dbServer.select({ id: auditEvents.subjectRef, version, event: auditEvents.eventType }).from(auditEvents).where(and(or(eq(auditEvents.eventType, 'patient.updated'),
@@ -98,22 +97,25 @@ function visitRegistration(visitId: string, restored = false): { recipientIds: s
     const changes = later.flatMap(row => {
         const metadata: AuditRedactedMetadata = JSON.parse(row.metadata ?? '{}');
         if (metadata.flags?.includes('identifier-history:' + row.version)) firstChange ??= row.version;
-        const clinical = row.event === 'visit.committed' || row.event === 'patient.updated' && row.surface === 'agent';
-        return metadata.changedFields ?? (clinical ? [] : ['unknown']);
+        const tracked = ['visit.committed', 'patient.deleted', 'patient.restored'].includes(row.event)
+            || row.event === 'patient.updated' && (row.surface === 'agent' || metadata.flags?.includes('identity-unchanged'));
+        return metadata.changedFields ?? (tracked ? [] : ['unknown']);
     });
     const known = complete && !changes.includes('unknown');
-    if (known && !changes.some(field => identityFields.has(field))) return { recipientIds };
+    if (known && !identityFields.some(field => changes.includes(field))) return { recipientIds };
     const check = { recipientIds, recipientCheck: current.version };
-    if (!updated.some(row => row.event === 'patient.created')) return check;
+    const created = updated.some(row => row.event === 'patient.created');
     const history = parseJsonContent(current.history);
     const edits = identifierEdits.safeParse(history.ok && history.value);
     const original = edits.data?.find(edit => edit.version > seen);
-    const kept = original ? original.previous.type === current.type && original.previous.value === current.taxCode : true;
-    return { ...check, recipientCodeKept: known && edits.success && original?.version === firstChange && kept };
+    const consistent = edits.success && original?.version === firstChange;
+    if (consistent && (original?.previous.type ?? current.type) === 'none') return check;
+    const kept = known && consistent && (!original || original.previous.type === current.type && original.previous.value === current.taxCode);
+    return !created && kept ? check : { ...check, recipientCodeKept: kept };
 }
 function requireRegisteredRecipient({ visitId, patientId, recipientCheckedAt }: { visitId: string; patientId: string; recipientCheckedAt?: number | undefined }): void {
-    const { recipientIds, recipientCheck } = visitRegistration(visitId);
-    if (recipientCheck !== recipientCheckedAt || recipientIds.some(id => id !== patientId)
+    const { recipientIds, recipientCheck, recipientCodeKept } = visitRegistration(visitId);
+    if (recipientCodeKept === false || recipientCheck !== recipientCheckedAt || recipientIds.some(id => id !== patientId)
         || (!recipientIds.length && agentAppliedItemIds(visitId).length)) throw new AgentApplicationDenied(409);
 }
 export function incomingVisitDecisions(id: string) {

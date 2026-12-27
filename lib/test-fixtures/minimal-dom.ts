@@ -1,3 +1,5 @@
+import { isRecord } from '../is-record';
+
 export class SyntheticNode {
     nodeType: number;
     nodeName: string;
@@ -19,7 +21,7 @@ export class SyntheticNode {
     set nodeValue(text: string) { this.data = text; }
     get firstChild() { return this.childNodes[0] ?? null; }
     get lastChild(): SyntheticNode | null { return this.childNodes.at(-1) ?? null; }
-    get nextSibling() { const line = this.parentNode?.childNodes ?? []; return line[line.indexOf(this) + 1] ?? null; }
+    get nextSibling(): SyntheticNode | null { const line: SyntheticNode[] = this.parentNode?.childNodes ?? []; return line[line.indexOf(this) + 1] ?? null; }
     get isConnected() { return true; }
     get textContent(): string { return this.nodeType === 3 ? this.data : this.childNodes.map(node => node.textContent).join(''); }
     set textContent(text: string) { this.childNodes = []; if (text) this.appendChild(createText(this.ownerDocument, text)); }
@@ -63,10 +65,16 @@ export function syntheticDocument(browser: Record<string, unknown>) {
     document.defaultView = window;
     Object.defineProperty(globalThis, 'document', { configurable: true, value: document });
     Object.defineProperty(globalThis, 'window', { configurable: true, value: window });
-    return { document, container: create('div') };
+    const container = globalThis.document.createElement('div');
+    if (!(container instanceof SyntheticNode)) throw new Error('DOM sintetico non installato');
+    return { document, container };
 }
 
-export function handlers(node: SyntheticNode): Record<string, (event: unknown) => void> {
+const eventHandler = (fn: unknown) => typeof fn === 'function' ? (event: unknown) => fn(event) : undefined;
+
+export function handlers(node: SyntheticNode) {
     const key = Object.keys(node).find(name => name.startsWith('__reactProps$'));
-    return (key ? node[key] : {}) as Record<string, (event: unknown) => void>;
+    const props = key && node[key];
+    const { onClick, onChange, value, name, checked, type } = isRecord(props) ? props : {};
+    return { onClick: eventHandler(onClick), onChange: eventHandler(onChange), value, name, checked, type };
 }

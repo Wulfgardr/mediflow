@@ -30,7 +30,7 @@ function createPopupStub(): PopupStub {
 
 function replaceGlobal(name: 'window' | 'navigator' | 'document', value: unknown): () => void {
     const hadOwn = Object.prototype.hasOwnProperty.call(globalThis, name);
-    const previous = (globalThis as Record<string, unknown>)[name];
+    const previous = globalThis[name];
 
     Object.defineProperty(globalThis, name, {
         value,
@@ -48,7 +48,7 @@ function replaceGlobal(name: 'window' | 'navigator' | 'document', value: unknown
             return;
         }
 
-        delete (globalThis as Record<string, unknown>)[name];
+        Reflect.deleteProperty(globalThis, name);
     };
 }
 
@@ -224,6 +224,7 @@ test('SISS: the code stays out of clipboard errors and the fallback leaves no te
     const id = demoIdentifier(11);
     const warnings: unknown[][] = [];
     t.mock.method(console, 'warn', (...args: unknown[]) => { warnings.push(args); });
+    t.after(replaceGlobal('window', { open: createPopupStub, focus() {} }));
     const restoreNavigator = replaceGlobal('navigator', {
         clipboard: { writeText: async (text: string) => { throw new Error('Denied ' + text); } },
     });
@@ -238,9 +239,9 @@ test('SISS: the code stays out of clipboard errors and the fallback leaves no te
     try {
         const result = await completeSissPortalHandoff({
             handoffUrl: SISS_URLS.FSE, clipboardText: id,
-            popupWindow: createPopupStub() as unknown as Window,
         });
         assert.deepEqual([result.success, attached], [true, false]);
+        assert.deepEqual(warnings, [['SISS clipboard write unavailable', 'error']]);
         assert.doesNotMatch(warnings.flat().map(String).join(' '), new RegExp(id, 'i'));
     } finally {
         restoreDocument();
@@ -338,9 +339,10 @@ test('the SISS popup only ever navigates to a canonical page of the regional por
 for (const when of ['prima della richiesta', 'in attesa degli appunti']) test('SISS non tenta una nuova copia al cambio di persona ' + when, async t => {
     const controller = new AbortController();
     const popup = createPopupStub();
-    let writes = 0, fallback = 0;
+    let writes = 0, fallback = 0, opened = 0, closed = 0;
+    Object.assign(popup, { close() { closed++; } });
     const restore = [
-        replaceGlobal('window', { open: () => popup, focus() {} }),
+        replaceGlobal('window', { open: () => { opened++; return popup; }, focus() {} }),
         replaceGlobal('navigator', { clipboard: { writeText: async () => {
             writes++;
             controller.abort();
@@ -352,17 +354,19 @@ for (const when of ['prima della richiesta', 'in attesa degli appunti']) test('S
     t.mock.method(console, 'warn', () => {});
     if (when === 'prima della richiesta') controller.abort();
     const result = await completeSissPortalHandoff({ handoffUrl: SISS_URLS.FSE, clipboardText: demoIdentifier(11), signal: controller.signal });
+    assert.equal(opened, when === 'prima della richiesta' ? 0 : 1);
+    assert.equal(closed, opened);
     assert.deepEqual({ writes, fallback, opened: result.opened, url: popup.location.href },
         { writes: when === 'prima della richiesta' ? 0 : 1, fallback: 0, opened: false, url: '' });
 });
 
-test('SISS non riusa una finestra che non si può separare dalla scheda', t => {
+for (const ignored of [true, false]) test('SISS separa la finestra dalla scheda, operazione ' + (ignored ? 'ignorata' : 'negata'), t => {
     const popup = createPopupStub();
     let closed = false;
-    Object.defineProperty(popup, 'opener', { writable: false });
+    Object.defineProperty(popup, 'opener', ignored ? { get: () => ({}), set() {} } : { writable: false });
     Object.assign(popup, { close() { closed = true; } });
     t.after(replaceGlobal('window', { open: () => popup, focus() {} }));
-    t.mock.method(console, 'error', () => {});
+    t.mock.method(console, 'warn', () => {});
     assert.equal(prepareSissPortalWindow(), null);
     assert.equal(closed, true);
 });

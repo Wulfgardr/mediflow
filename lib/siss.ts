@@ -7,7 +7,7 @@
  * not implement a certified SISS backend integration.
  */
 import { SISS_ACTION_URLS } from './siss-urls';
-import { copyToClipboard } from './clipboard';
+import { copyToClipboard, warnBrowserFailure } from './clipboard';
 
 export interface OpenSissResult {
     success: boolean;
@@ -25,7 +25,7 @@ export interface SissPortalHandoffInput {
 }
 
 function closeBlankWindow(popup?: SissPortalWindow) {
-    try { popup?.close(); } catch { console.warn('SISS popup unavailable'); }
+    try { popup?.close(); } catch (error) { warnBrowserFailure('SISS popup unavailable', error); }
 }
 
 export function prepareSissPortalWindow(): SissPortalWindow {
@@ -33,15 +33,17 @@ export function prepareSissPortalWindow(): SissPortalWindow {
     if (!popup) return null;
     try {
         popup.opener = null;
-    } catch {
+        if (popup.opener !== null) throw new Error('Popup not detached');
+    } catch (error) {
+        warnBrowserFailure('SISS popup not detached', error);
         closeBlankWindow(popup);
         return null;
     }
     try {
         popup.blur();
         window.focus();
-    } catch {
-        console.warn('SISS focus unavailable');
+    } catch (error) {
+        warnBrowserFailure('SISS focus unavailable', error);
     }
     return popup;
 }
@@ -57,23 +59,25 @@ export function isAllowedSissHandoffUrl(handoffUrl: string): boolean {
     }
 }
 
-const notOpened = (message: string): OpenSissResult => ({ success: false, opened: false, message });
+function notOpened(message: string, popup?: SissPortalWindow): OpenSissResult {
+    closeBlankWindow(popup);
+    return { success: false, opened: false, message };
+}
 
 export async function completeSissPortalHandoff(input: SissPortalHandoffInput): Promise<OpenSissResult> {
-    if (!isAllowedSissHandoffUrl(input.handoffUrl)) {
-        closeBlankWindow(input.popupWindow);
-        return notOpened('Portale SISS non disponibile per questa operazione.');
-    }
+    if (input.signal?.aborted) return notOpened('Richiesta annullata.', input.popupWindow);
+    if (!isAllowedSissHandoffUrl(input.handoffUrl)) return notOpened('Portale SISS non disponibile per questa operazione.', input.popupWindow);
     const popup = input.popupWindow ?? prepareSissPortalWindow();
     if (!popup) return notOpened('Il browser ha bloccato l\'apertura del portale SISS. Consenti i popup e riprova.');
 
     const text = input.clipboardText?.trim().toUpperCase();
     const copied = !text || await copyToClipboard(text, input.signal);
-    if (input.signal?.aborted) return notOpened('Richiesta annullata.');
+    if (input.signal?.aborted) return notOpened('Richiesta annullata.', popup);
     try {
         popup.location.href = input.handoffUrl;
         popup.focus();
-    } catch {
+    } catch (error) {
+        warnBrowserFailure('SISS portal unavailable', error);
         return notOpened('Non sono riuscito ad aprire il portale SISS. Chiudi eventuali tab vuote e riprova.');
     }
     const message = !copied ? 'Portale SISS aperto, ma copia negli appunti non riuscita. Copia il codice fiscale dall’intestazione della scheda.'

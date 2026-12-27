@@ -46,7 +46,7 @@ const settled = () => new Promise(resolve => setTimeout(resolve, 25));
 
 const { useSissHandoff } = await import('../hooks/use-siss-handoff');
 const { createRoot } = await import('react-dom/client');
-const root = createRoot(container as unknown as HTMLElement);
+const root = createRoot(container);
 type Handoff = ReturnType<typeof useSissHandoff>;
 let current: Handoff;
 function Chart({ patientId, onHandoff }: { patientId: string; onHandoff(handoff: Handoff): void }) { onHandoff(useSissHandoff({ patientId })); return null; }
@@ -115,4 +115,21 @@ test('se la persona cambia mentre il codice va negli appunti il portale non si a
     await launch();
     await provider[1]!.answer();
     assert.deepEqual([visited(), copied.at(-1), diary.map(({ patientId }) => patientId)], [[SISS_URLS.ANAGRAFE], codes.due, ['due']]);
+});
+
+test('Copia dal pannello: al cambio di scheda nessun ripiego né messaggio per la persona precedente', async t => {
+    await show('uno');
+    const slow = Promise.withResolvers<void>();
+    clipboard = slow.promise;
+    const create = t.mock.method(document, 'createElement');
+    t.mock.method(console, 'warn', () => {});
+    const attempt = current.copyField({ label: 'Codice fiscale', value: demoIdentifier(7) });
+    await show('due');
+    slow.reject(new Error('Copia interrotta'));
+    await attempt;
+    assert.equal(create.mock.calls.some(call => call.arguments[0] === 'textarea'), false);
+    assert.deepEqual([copied, toasts], [[codes.uno], []]);
+    clipboard = undefined;
+    await current.copyField({ label: 'Codice fiscale', value: demoIdentifier(11) });
+    assert.deepEqual([copied.at(-1), toasts.map(toast => toast.tone)], [codes.due, ['success']]);
 });

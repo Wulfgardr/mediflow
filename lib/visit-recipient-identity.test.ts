@@ -367,6 +367,16 @@ test('una visita decisa in parte non chiede di nuovo la scheda per un nome corre
     assert.deepEqual(entries(chartId), visit.ids);
 });
 
+for (const field of ['telefono', 'solo dati già presenti']) test(`l’app reinvia nome e cognome uguali, ${field}: il resto non si ferma`, async () => {
+    const id = addChart(), visit = await partial(id);
+    const values = { firstName: 'Xdemo', lastName: 'Zcase', ...(field === 'telefono' && { phone: '000', isAdi: false }) };
+    edit(id, values);
+    await newSession();
+    assert.equal(stored(visit.visitId).recipientCheck, undefined);
+    assert.equal(await apply(visit), 1);
+    assert.deepEqual(entries(id), visit.ids);
+});
+
 test('dopo soli scarti il cambio di persona annulla la scelta e la voce scartata non rientra', async () => {
     const chartId = addChart(), visit = await threeItems();
     await choose(visit, chartId);
@@ -676,4 +686,79 @@ test('cambia soltanto il tipo di identificativo, a parità di valore: il resto s
     await newSession();
     assert.equal(shown(visit)?.patient, null);
     assert.equal(await apply(visit), 0);
+});
+
+for (const coded of [false, true]) {
+    async function reviewedPartials(count: number) {
+        emptyQueue();
+        dbServer.update(patients).set({ taxCode: '', identifierType: 'none', deletedAt: new Date() }).run();
+        const chartId = addChart(coded ? { taxCode: visitCode, identifierType: 'cf' } : {});
+        const visits: Deposited[] = [];
+        for (let i = 0; i < count; i++) {
+            const visit = await deposit([['note', 'Tosse.'], ['note', 'Febbre.'], ['note', 'Visita.']], coded ? { fiscalCode: visitCode } : undefined);
+            await incoming.refreshAgentIncoming();
+            if (!coded) await choose(visit, chartId);
+            assert.equal(await decide(visit, 0, 'keep'), true, failure(visit));
+            visits.push(visit);
+        }
+        edit(chartId, { lastName: 'Esempio' });
+        await newSession();
+        if (!coded) for (const visit of visits) await choose(visit, chartId);
+        return { chartId, visits };
+    }
+    const who = coded ? 'con codice' : 'senza codice';
+    test(`subito dopo la nuova scelta ${who}, le due voci passano senza aspettare il ricaricamento`, async () => {
+        const { chartId, visits } = await reviewedPartials(1);
+        const visit = visits[0] ?? assert.fail('Visita mancante');
+        assert.equal(await decide(visit, 1, 'keep'), true, failure(visit));
+        assert.equal(await decide(visit, 2, 'keep'), true, failure(visit));
+        assert.deepEqual(entries(chartId), visit.ids);
+    });
+    test(`un solo Applica tutte completa due visite ${who} già iniziate sulla stessa scheda`, async () => {
+        const { chartId, visits } = await reviewedPartials(2);
+        assert.equal(await incoming.applyAllReadyAgentVisits(), 2);
+        assert.deepEqual(entries(chartId).sort(), visits.flatMap(visit => visit.ids).sort());
+    });
+}
+
+test('dopo aver ripristinato la scheda creata con un codice corretto si può completare la visita', async () => {
+    const { deletePatientOperation } = await import('./patient-delete-operation.ts');
+    const { writeAuditEventInTransaction } = await import('./security/audit.ts');
+    const visit = await createdWithCorrectedCode(), id = visit.visitId, version = versionOf(id);
+    const audit: Parameters<typeof deletePatientOperation>[0]['audit'] = { actorType: 'user', actorRef: actor, sourceSurface: 'web', archiveGeneration: generation, flags: [] };
+    assert.equal(deletePatientOperation({ patientId: id, expectedVersion: version, deletionReason: 'prova', request: new Request('http://127.0.0.1/'), audit }).status, 200);
+    await newSession();
+    assert.equal(await correctRest(visit), false);
+    dbServer.transaction(tx => {
+        database.prepare('UPDATE patients SET deleted_at=NULL, deletion_reason=NULL, version=version+1 WHERE id=?').run(id);
+        writeAuditEventInTransaction(tx, { ...audit, eventType: 'patient.restored', outcome: 'success', subjectType: 'patient', subjectRef: id,
+            redactedMetadata: { changedFields: ['deletedAt', 'deletionReason'], resourceVersion: version + 2 } });
+    });
+    await newSession();
+    assert.equal(await correctRest(visit), true, failure(visit));
+});
+
+test('il server respinge un codice diverso da quello confermato alla creazione anche con la versione attuale', async () => {
+    const visit = await createdWithCorrectedCode(), id = visit.visitId;
+    const plan = await prepareAgentItemDecision(await planned(visit), visit.ids[1]!, 'correct', signal(), { drugName: 'Farmaco sintetico', dosage: '10 mg', status: 'unverified' });
+    assert.ok(plan && 'expectedVersion' in plan);
+    edit(id, { taxCode: otherCode });
+    assert.equal(stored(id).recipientCodeKept, false);
+    unchanged(() => item({ ...plan, expectedVersion: versionOf(id), recipientCheckedAt: versionOf(id) }));
+});
+
+for (const kind of ['voce', 'gruppo'] as const) test(`${kind}: il server verifica il codice anche per una scheda già esistente`, async () => {
+    emptyQueue();
+    dbServer.update(patients).set({ taxCode: '', identifierType: 'none', deletedAt: new Date() }).run();
+    const id = addChart({ taxCode: visitCode, identifierType: 'cf' }), visit = await threeItems({ fiscalCode: visitCode });
+    assert.equal(await decide(visit, 0, 'keep'), true);
+    const review = await planned(visit);
+    const plan = kind === 'voce' ? await prepareAgentItemDecision(review, visit.ids[1]!, 'keep', signal()) : await prepareAgentApplication(review, signal());
+    assert.ok(plan && 'expectedVersion' in plan);
+    edit(id, { taxCode: thirdCode });
+    const submit = kind === 'voce' ? item : post;
+    unchanged(() => submit({ ...plan, expectedVersion: versionOf(id), recipientCheckedAt: versionOf(id) }));
+    edit(id, { taxCode: visitCode });
+    await newSession();
+    assert.equal(await apply(visit), 1);
 });

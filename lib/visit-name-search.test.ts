@@ -18,7 +18,7 @@ registerHooks({ load: (url, context, next) => {
 const windows: string[] = [], copied: string[] = [], requests: { path: string; body: unknown }[] = [];
 const { container } = syntheticDocument({ open: (url: string) => { windows.push(url); return null; } });
 Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent: 'synthetic', clipboard: { writeText: async (text: string) => { copied.push(text); } } } });
-let preset: TerritorialPackPreset = 'core+it+lom', revision = 1;
+let preset: TerritorialPackPreset | 'illeggibile' = 'core+it+lom', revision = 1;
 mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     requests.push({ path: String(input), body: init?.body });
     return Response.json({ schemaVersion: 'mediflow.territorial-packs.v1', revision, preset, status: 'ready' });
@@ -27,7 +27,7 @@ mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: Request
 const { NewPatient } = await import('../app/da-decidere/new-patient');
 const { refreshTerritorialPacks } = await import('./territorial-pack-client');
 const { createRoot } = await import('react-dom/client');
-const root = createRoot(container as unknown as HTMLElement);
+const root = createRoot(container);
 
 const code = demoIdentifier(7), otherCode = demoIdentifier(11);
 const dictation = [{ document: null, text: 'Tosse da tre giorni.' }];
@@ -156,7 +156,7 @@ test('il passaggio ai portali continua a rifiutare chi non ha una scheda', async
 
 test('perdere e ritrovare il pacchetto regionale, o la sua lettura, richiede una nuova conferma', async () => {
     const read = async (next: TerritorialPackPreset | 'illeggibile') => {
-        preset = next as TerritorialPackPreset;
+        preset = next;
         await refreshTerritorialPacks();
         await settled();
     };

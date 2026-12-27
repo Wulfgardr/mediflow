@@ -107,7 +107,7 @@ const pairings = createAgentPairingStore(database), pairing = pairings.request('
 pairings.approve(pairing.request.id, pairing.request.code, mandate.id, actor, generation);
 const { token } = pairings.poll(pairing.request.id, pairing.claim).credential ?? assert.fail('missing credential');
 const principal = run(() => pairings.principal(token)!), cassettes = createAgentCassetteStore(database);
-const deposits = http.createServer(async (request, response) => {
+async function answerDeposit(request: http.IncomingMessage, response: http.ServerResponse) {
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk);
     const { operation, visitId, expectedRevision, anchor, replaces, item } = JSON.parse(Buffer.concat(chunks).toString() || '{}');
@@ -116,6 +116,9 @@ const deposits = http.createServer(async (request, response) => {
         : { receipt: run(() => operation === 'visita.apri' ? cassettes.open(principal, visitId, anchor, replaces)
             : operation === 'visita.chiudi' ? cassettes.close(principal, visitId, expectedRevision) : cassettes.add(principal, visitId, expectedRevision, item)) };
     response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(answer));
+}
+const deposits = http.createServer((request, response) => {
+    void answerDeposit(request, response).catch(error => response.destroy(error));
 });
 await new Promise<void>(resolve => deposits.listen(0, '127.0.0.1', resolve));
 const address = deposits.address();
@@ -143,7 +146,7 @@ export const outside = () => [unexpected, opened, copied];
 const { ConfirmProvider } = await import('../../components/ui/confirm-dialog.tsx');
 const { ToastProvider } = await import('../../components/ui/toast-provider.tsx');
 const { createRoot } = await import('react-dom/client');
-const root = createRoot(container as unknown as HTMLElement);
+const root = createRoot(container);
 export const mount = (page: ReactNode) => root.render(createElement(ToastProvider, null, createElement(ConfirmProvider, null, page)));
 export function lock() { db.setKey(null); }
 export async function unlock(operator = actor) {

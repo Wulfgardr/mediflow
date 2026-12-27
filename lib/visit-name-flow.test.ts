@@ -50,11 +50,13 @@ const search = (visitId: string) => !says(visitId, QUESTION) ? 'nessuna domanda'
     : [FSE, SGDT].find(portal => handlers(input(visitId, portal)).checked) ?? UNANSWERED;
 const searchNames = (node: SyntheticNode) => node.all().map(child => handlers(child).name).filter(name => String(name).endsWith('-ricerca'));
 
+async function arrive(first: string): Promise<[string]>;
+async function arrive(first: string, second: string): Promise<[string, string]>;
 async function arrive(...codes: string[]) {
     const visits: string[] = [];
     for (const taxCode of codes) visits.push(await deposit(dictated(taxCode)));
     for (const visitId of visits) await own(visitId);
-    return visits as [string, string];
+    return visits;
 }
 
 test.beforeEach(async () => {
