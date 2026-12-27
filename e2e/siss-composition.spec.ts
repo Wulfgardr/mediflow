@@ -54,8 +54,9 @@ test('SISS: diario locale, pre-controllo ed esportazione senza servizi regionali
         };
         const exportButton = pane.getByRole('button', { name: baseline ? 'Esporta' : 'Esporta FHIR', exact: true });
         await expect(exportButton).toBeVisible(); await capture('esportazione', exportButton);
-        await exportButton.click(); const exportDialog = page.getByRole('dialog'); await expect(exportDialog).toContainText('Esporta FHIR con controllo FSE');
+        await exportButton.click(); const exportDialog = page.getByRole('dialog'); await expect(exportDialog).toContainText('Esporta FHIR');
         if (!baseline) await expect(exportDialog).toContainText('locale');
+        if (!baseline) await expect(exportDialog).toContainText('Non sono inclusi: allergie, testo delle visite, note, checkup e allegati.');
         await capture('export-modal', exportDialog.getByRole('button', { name: 'Annulla', exact: true }));
         await exportDialog.getByRole('button', { name: 'Annulla', exact: true }).click();
         const requirements = pane.getByRole('button', { name: baseline ? 'Requisiti e controllo locale dei dati' : 'Controllo FSE locale', exact: true });
@@ -63,7 +64,7 @@ test('SISS: diario locale, pre-controllo ed esportazione senza servizi regionali
         for (const mode of ['warning', 'blocked', 'error']) {
             validationMode = mode;
             await pane.getByRole('button', { name: 'Aggiorna controllo FSE locale', exact: true }).click();
-            await expect(pane).toContainText(mode === 'error' ? 'Controllo FSE non disponibile al momento.' : mode === 'blocked' ? (baseline ? 'FSE: blocchi' : 'Dati da correggere per l’esportazione FSE.') : (baseline ? 'FSE: attenzioni' : 'Dati da verificare per l’esportazione FSE.'));
+            await expect(pane).toContainText(mode === 'error' ? 'Controllo FSE non disponibile al momento.' : mode === 'blocked' ? (baseline ? 'FSE: blocchi' : 'Dati da correggere prima di esportare.') : (baseline ? 'FSE: attenzioni' : 'Dati da verificare prima di esportare.'));
             await capture(`precheck-${mode}`, requirements);
         }
         validationMode = 'clean'; await pane.getByRole('button', { name: 'Aggiorna controllo FSE locale', exact: true }).click();

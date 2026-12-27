@@ -48,7 +48,7 @@ test('SISS: comandi esterni, stati leggibili, diario e disclosure', async ({ pag
         await expect(portals.getByText('L’atto regionale si svolge nel portale ufficiale.', { exact: true })).toBeVisible();
         await expect(pane.getByText('L’atto regionale si svolge nel portale ufficiale.', { exact: true })).toHaveCount(1);
         await expect(portals.getByText('Codice fiscale disponibile da copiare.', { exact: true })).toBeVisible();
-        const warning = exports.getByRole('alert').filter({ hasText: 'Dati da correggere per l’esportazione FSE.' });
+        const warning = exports.getByRole('alert').filter({ hasText: 'Dati da correggere prima di esportare.' });
         await expect(pane.getByText(/Puoi aprire i portali/)).toHaveCount(0);
         await expect(warning).toBeVisible();
         const order = await pane.evaluate(element => {
@@ -86,7 +86,7 @@ test('SISS: comandi esterni, stati leggibili, diario e disclosure', async ({ pag
     for (const state of ['warning', 'clean', 'unavailable']) {
         mode = state;
         await pane.getByRole('button', { name: 'Aggiorna controllo FSE locale', exact: true }).click();
-        await expect(pane.getByRole('region', { name: 'Esportazione locale', exact: true }).getByText(state === 'unavailable' ? 'Controllo dei dati per l’esportazione FSE non disponibile.' : state === 'warning' ? 'Dati da verificare per l’esportazione FSE.' : 'Dati pronti per l’esportazione FSE.', { exact: true })).toBeVisible();
+        await expect(pane.getByRole('region', { name: 'Esportazione locale', exact: true }).getByText(state === 'unavailable' ? 'Controllo locale dei dati non disponibile.' : state === 'warning' ? 'Dati da verificare prima di esportare.' : 'Controllo locale dei dati superato.', { exact: true })).toBeVisible();
     }
     await page.evaluate(async patientId => {
         const now = new Date().toISOString();
@@ -141,13 +141,13 @@ for (const first of ['validation', 'bundle'] as const) {
             await openUnlockedDocument(page, `/patients/${id}/modules`); await openPatientSection(page, 'siss');
             await completed;
             const exports = page.locator('#siss').getByRole('region', { name: 'Esportazione locale', exact: true });
-            await expect(exports.getByText('Controllo dei dati per l’esportazione FSE in corso.', { exact: true })).toBeVisible();
-            await expect(exports.getByText('Dati pronti per l’esportazione FSE.', { exact: true })).toHaveCount(0);
+            await expect(exports.getByText('Controllo locale dei dati in corso.', { exact: true })).toBeVisible();
+            await expect(exports.getByText('Controllo locale dei dati superato.', { exact: true })).toHaveCount(0);
             release();
-            const blocked = exports.getByRole('alert').filter({ hasText: 'Dati da correggere per l’esportazione FSE.' });
+            const blocked = exports.getByRole('alert').filter({ hasText: 'Dati da correggere prima di esportare.' });
             await expect(blocked).toBeVisible();
             await expect(blocked).toHaveClass(/mf-alert-critical/);
-            await expect(exports.getByText('Dati pronti per l’esportazione FSE.', { exact: true })).toHaveCount(0);
+            await expect(exports.getByText('Controllo locale dei dati superato.', { exact: true })).toHaveCount(0);
         } finally { release(); }
     });
 }
@@ -161,7 +161,7 @@ for (const failure of ['http', 'network'] as const) {
         await openUnlockedDocument(page, `/patients/${id}/modules`); await openPatientSection(page, 'siss');
         const pane = page.locator('#siss');
         const exports = pane.getByRole('region', { name: 'Esportazione locale', exact: true });
-        const alert = exports.getByRole('alert').filter({ hasText: 'Controllo dei dati per l’esportazione FSE non disponibile.' });
+        const alert = exports.getByRole('alert').filter({ hasText: 'Controllo locale dei dati non disponibile.' });
         await expect(alert).toBeVisible(); await expect(alert).toHaveClass(/mf-alert-critical/);
         const requirements = pane.getByRole('button', { name: 'Controllo FSE locale', exact: true });
         if (await requirements.getAttribute('aria-expanded') === 'true') await requirements.click();
@@ -185,8 +185,8 @@ for (const failure of ['http', 'network'] as const) {
         let downloads = 0;
         page.on('download', () => downloads++);
         await exports.getByRole('button', { name: 'Esporta FHIR', exact: true }).click();
-        await page.getByRole('dialog', { name: 'Esporta FHIR con controllo FSE', exact: true }).getByRole('button', { name: 'Scarica FHIR JSON', exact: true }).click();
-        await expect(page.getByRole('dialog', { name: 'Esporta FHIR con controllo FSE', exact: true })).toBeHidden();
+        await page.getByRole('dialog', { name: 'Esporta FHIR', exact: true }).getByRole('button', { name: 'Scarica FHIR JSON', exact: true }).click();
+        await expect(page.getByRole('dialog', { name: 'Esporta FHIR', exact: true })).toBeHidden();
         expect(await page.evaluate(() => (window as Window & { __hc10ExportUrls?: number }).__hc10ExportUrls)).toBe(0);
         expect(downloads).toBe(0);
         await expect(page.getByText("Errore durante l'esportazione.", { exact: true })).toBeVisible();

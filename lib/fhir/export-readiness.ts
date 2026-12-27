@@ -12,11 +12,11 @@ export type FhirExportChecks = {
 
 type ReadinessQuery = { loading: boolean; error: unknown; data: FhirExportChecks | undefined };
 const PRESENTATION = {
-    pending: { label: 'Controllo dei dati per l’esportazione FSE in corso.', tone: 'muted', role: 'status' },
-    unavailable: { label: 'Controllo dei dati per l’esportazione FSE non disponibile.', tone: 'critical', role: 'alert' },
-    blocked: { label: 'Dati da correggere per l’esportazione FSE.', tone: 'critical', role: 'alert' },
-    warning: { label: 'Dati da verificare per l’esportazione FSE.', tone: 'warning', role: 'alert' },
-    ready: { label: 'Dati pronti per l’esportazione FSE.', tone: 'success', role: 'status' },
+    pending: { label: 'Controllo locale dei dati in corso.', tone: 'muted', role: 'status' },
+    unavailable: { label: 'Controllo locale dei dati non disponibile.', tone: 'critical', role: 'alert' },
+    blocked: { label: 'Dati da correggere prima di esportare.', tone: 'critical', role: 'alert' },
+    warning: { label: 'Dati da verificare prima di esportare.', tone: 'warning', role: 'alert' },
+    ready: { label: 'Controllo locale dei dati superato.', tone: 'success', role: 'status' },
 } as const;
 
 export function describeFhirExportReadiness(query: ReadinessQuery, patientId: string) {
