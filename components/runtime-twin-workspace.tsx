@@ -374,7 +374,7 @@ export function RuntimeTwinPatientNavigation({ items, active, lastVisit, today }
   const secondary = items.filter(item => !patientPrimaryDestinations.includes(item.href));
   const activeSecondary = secondary.find(item => item.href === `#${active}`);
   const attentionCount = secondary.find(item => item.href === '#attenzione')?.meta?.match(/^\d+/)?.[0];
-  return <nav className={styles.patientNavigation} aria-label="Sezioni della vista">
+  return <nav className={styles.patientNavigation} aria-label="Sezioni della vista" data-tooltip-boundary>
     <div className={styles.segment}>
       {primary.map(item => {
         const count = item.meta?.match(/^\d+/)?.[0];
