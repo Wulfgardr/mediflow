@@ -9,6 +9,7 @@ import { anagrafica, schema, leggiRichiesta, documentiRichiesti, identita, conte
 import { leggiConfronto, riconcilia } from './recapiti';
 import { installaAmbienteOperatore, scriviFilePrivato } from './ambiente';
 import { avviaSeServe, revisioneInEsecuzione } from './avvio';
+import { nonLette, permessoAttese } from './attese';
 import {
     fermoPerRifiuto, leggiIngresso, validaCredenziali, leggiCredenzialiDalPortachiavi, rimuoviCredenzialiDalPortachiavi, salvaCredenzialiNelPortachiavi,
 } from './credenziali';
@@ -32,7 +33,7 @@ async function main(argv: string[]): Promise<number> {
     const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: {
         rif: { type: 'string', multiple: true }, lotto: { type: 'boolean' }, 'applica-verificate': { type: 'boolean' }, crea: { type: 'boolean' }, url: { type: 'string' }, 'credenziali-stdin': { type: 'boolean' }, avvia: { type: 'boolean' },
         cartella: { type: 'string' }, estrazione: { type: 'string' }, ricevuta: { type: 'string' },
-        'senza-creare': { type: 'boolean' }, 'senza-applicare': { type: 'boolean' }, aiuto: { type: 'boolean', short: 'h' },
+        'condividi-attese': { type: 'boolean' }, 'senza-creare': { type: 'boolean' }, 'senza-applicare': { type: 'boolean' }, aiuto: { type: 'boolean', short: 'h' },
     } });
     const [comando = ''] = positionals;
     if (!comando || values.aiuto) { process.stdout.write(USO); return comando ? 0 : 2; }
@@ -46,6 +47,12 @@ async function main(argv: string[]): Promise<number> {
     let attiva = false;
     let esito = 1;
     try {
+        if (comando === 'attese') {
+            if (positionals.length !== 1 || Object.keys(values).length) return esito = 2;
+            esito = await esegui().catch(() => 4);
+            if (esito) stampa(nonLette(esito === 3 ? 'denied' : 'unavailable'));
+            return 0;
+        }
         esito = await esegui();
         return esito;
     } finally {
@@ -64,6 +71,7 @@ async function main(argv: string[]): Promise<number> {
     }
     async function esegui() {
         const consentite = ['url', 'avvia', 'rif', 'credenziali-stdin'];
+        if (comando === 'configura') consentite.push('condividi-attese');
         if (comando === 'anagrafica') consentite.push('crea');
         if (comando === 'dossier') consentite.push('lotto', 'applica-verificate', 'cartella', 'estrazione', 'ricevuta', 'senza-creare', 'senza-applicare');
         if (positionals.length !== 1 || Object.keys(values).some(k => !consentite.includes(k))) return 2;
@@ -71,7 +79,10 @@ async function main(argv: string[]): Promise<number> {
         const installazione = process.env.MEDIFLOW_OPERATORE_INSTALLAZIONE || path.resolve(import.meta.dirname ?? process.cwd(), '..', '..');
         const fermo = fermoPerRifiuto(CARTELLA_STATO);
 
+        const permesso = permessoAttese(CARTELLA_STATO, comando === 'attese');
+        if (comando === 'attese' && !permesso.presente) return 3;
         if (comando === 'spegni') {
+            permesso.revoca();
             await rimuoviCredenzialiDalPortachiavi();
             stampa({ operatore: 'spento' });
             return 0;
@@ -133,9 +144,17 @@ async function main(argv: string[]): Promise<number> {
         }
         const versione = { revisione: await revisioneInEsecuzione(origin), generazione: sessione.archivio };
         if (configurazione) {
+            permesso.revoca();
             await salvaCredenzialiNelPortachiavi(credenziali);
+            if (values['condividi-attese']) await permesso.usa(sessione, ambiente.fissaSede, true);
             fermo.togli();
-            stampa({ operatore: 'acceso', agentiRinnovati: sessione.agentiRinnovati });
+            stampa({ operatore: 'acceso', agentiRinnovati: sessione.agentiRinnovati, attese: Boolean(values['condividi-attese']) });
+            return 0;
+        }
+        if (comando === 'attese') {
+            const risposta = await permesso.usa(sessione, ambiente.fissaSede);
+            if (risposta?.status !== 'ok') return risposta?.status === 'denied' ? 3 : 4;
+            stampa(risposta);
             return 0;
         }
         if (comando === 'accedi') { stampa({ accesso: 'riuscito', ruolo: sessione.utente.role, agentiRinnovati: sessione.agentiRinnovati }); return 0; }

@@ -68,9 +68,10 @@ export type OpenLoopServicePrescriptionItem = {
     patientId: string;
     prescriptionId: string;
     status: string;
-    codeSystem?: string;
-    serviceCode?: string;
+    codeSystem?: string | null;
+    serviceCode?: string | null;
     scheduledAt?: Date | string | null;
+    performedAt?: Date | string | null;
     reportReceivedAt?: Date | string | null;
     createdAt?: Date | string | null;
     serviceName: string;
@@ -83,6 +84,7 @@ export type OpenLoopServicePrescription = {
     serviceName?: string;
     status?: string;
     scheduledAt?: Date | string | null;
+    performedAt?: Date | string | null;
     reportReceivedAt?: Date | string | null;
 };
 
@@ -104,10 +106,8 @@ function validDate(value: Date | string | null | undefined): Date | null {
 
 function median(values: number[]): number {
     const sorted = [...values].sort((left, right) => left - right);
-    const middle = Math.floor(sorted.length / 2);
-    return sorted.length % 2 === 0
-        ? (sorted[middle - 1] + sorted[middle]) / 2
-        : sorted[middle];
+    const center = sorted.slice(Math.floor((sorted.length - 1) / 2), Math.floor(sorted.length / 2) + 1);
+    return center.reduce((sum, value) => sum + value, 0) / center.length;
 }
 
 /* Una giornata clinica contribuisce una sola volta alla cadenza. */
@@ -115,31 +115,34 @@ function utcDayIndex(date: Date): number {
     return Math.floor(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()) / DAY_MS);
 }
 
+type ReportLink = Pick<OpenLoopObservation, 'patientId' | 'deletedAt' | 'servicePrescriptionItemId'>;
+
+export function waitsForReport(observations: readonly ReportLink[]) {
+    const linked = new Set(observations.filter(row => !row.deletedAt && row.servicePrescriptionItemId)
+        .map(row => JSON.stringify([row.patientId, row.servicePrescriptionItemId])));
+    return (item: OpenLoopServicePrescriptionItem, legacy = false) => REPORT_AWAITED_STATUSES.has(item.status)
+        && !(legacy ? validDate(item.reportReceivedAt) : linked.has(JSON.stringify([item.patientId, item.id])));
+}
+
 /**
  * Proietta attese locali dai record gia presenti. Le soglie descrivono solo il
  * calendario dei record, non una priorita o raccomandazione clinica.
  */
-export function deriveOpenLoops(input: {
+export function pendingReports(input: {
     items: OpenLoopServicePrescriptionItem[];
     prescriptions?: OpenLoopServicePrescription[];
-    observations: OpenLoopObservation[];
+    observations: ReportLink[];
     now: Date;
-}): OpenLoop[] {
-    const linkedItemIds = new Set(
-        input.observations
-            .filter((observation) => !observation.deletedAt)
-            .map((observation) => observation.servicePrescriptionItemId)
-            .filter((itemId): itemId is string => typeof itemId === 'string' && itemId.length > 0),
-    );
-    const loops: OpenLoop[] = [];
-
+}) {
+    const waiting = waitsForReport(input.observations);
+    const loops: ResultsPendingOpenLoop[] = [];
+    let recent = 0, complete = true;
     const parents = new Map(input.prescriptions?.map(row => [row.id, row]));
     const withItems = new Set(input.items.map(item => item.prescriptionId));
     const items = [...input.items];
     for (const row of parents.values()) {
         if (withItems.has(row.id) || !row.serviceName || !row.patientId || !row.status) continue;
-        items.push({ id: row.id, prescriptionId: row.id, patientId: row.patientId, serviceName: row.serviceName,
-            status: row.status, reportReceivedAt: row.reportReceivedAt ?? null });
+        items.push({ ...row, prescriptionId: row.id, patientId: row.patientId, serviceName: row.serviceName, status: row.status });
     }
     for (const item of items) {
         /*
@@ -149,14 +152,16 @@ export function deriveOpenLoops(input: {
          * (components/service-prescription-manager.tsx, openCount). Decisione del
          * 1/11/2026, WUL-799.
          */
-        if (!REPORT_AWAITED_STATUSES.has(item.status)) continue;
         const parent = parents.get(item.prescriptionId);
         const readOnly = !withItems.has(item.prescriptionId);
-        if (readOnly ? validDate(item.reportReceivedAt) : linkedItemIds.has(item.id)) continue;
-        const referenceDate = validDate(item.scheduledAt) ?? validDate(parent?.scheduledAt) ?? validDate(parent?.prescribedAt) ?? validDate(item.createdAt);
-        if (!referenceDate) continue;
+        if (!waiting(item, readOnly)) continue;
+        const performed = item.status === 'performed';
+        const referenceDate = [performed ? item.performedAt : null, item.scheduledAt, parent?.scheduledAt, parent?.prescribedAt, item.createdAt]
+            .map(validDate).find(date => date && (!performed || date <= input.now));
+        if (!referenceDate) { complete = false; continue; }
         const elapsedDays = Math.floor((input.now.getTime() - referenceDate.getTime()) / DAY_MS);
-        if (elapsedDays < RESULTS_PENDING_AFTER_DAYS) continue;
+        if (elapsedDays < 0) continue;
+        if (elapsedDays < RESULTS_PENDING_AFTER_DAYS) { recent++; continue; }
         const terminology = item.codeSystem?.trim().toUpperCase() === 'LOINC' && item.serviceCode
             ? resolveStaticTerminology('LOINC', item.serviceCode)
             : null;
@@ -177,34 +182,34 @@ export function deriveOpenLoops(input: {
         });
     }
 
-    const observationsBySeries = new Map<string, Array<OpenLoopObservation & { observedDate: Date }>>();
-    for (const observation of input.observations) {
-        if (observation.deletedAt) continue;
-        const observedDate = validDate(observation.observedAt);
-        if (!observedDate) continue;
-        const key = `${observation.codeSystem}\u0000${observation.code}`;
-        const series = observationsBySeries.get(key) ?? [];
-        series.push({ ...observation, observedDate });
-        observationsBySeries.set(key, series);
-    }
+    return { loops, recent, complete };
+}
 
-    for (const series of observationsBySeries.values()) {
-        const chronological = [...series].sort((left, right) => left.observedDate.getTime() - right.observedDate.getTime());
-        const observationsByDay = new Map<number, OpenLoopObservation & { observedDate: Date }>();
-        for (const observation of chronological) {
-            observationsByDay.set(utcDayIndex(observation.observedDate), observation);
-        }
-        const distinctDates = [...observationsByDay.entries()].sort(([left], [right]) => left - right);
-        if (distinctDates.length < MIN_POINTS) continue;
-        const intervals = distinctDates
-            .slice(1)
-            .map(([day], index) => day - distinctDates[index][0])
-            .filter((interval) => interval > 0);
-        if (intervals.length < MIN_POINTS - 1) continue;
+export function deriveOpenLoops(input: {
+    items: OpenLoopServicePrescriptionItem[];
+    prescriptions?: OpenLoopServicePrescription[];
+    observations: OpenLoopObservation[];
+    now: Date;
+}): OpenLoop[] {
+    const loops: OpenLoop[] = pendingReports(input).loops;
+    const observations = input.observations.filter(row => !row.deletedAt).flatMap(row => {
+        const observedDate = validDate(row.observedAt);
+        return observedDate ? [{ ...row, observedDate }] : [];
+    });
+    const seriesByPerson = Map.groupBy(observations, row => JSON.stringify([row.patientId, row.codeSystem, row.code]));
+    for (const series of seriesByPerson.values()) {
+        series.sort((left, right) => left.observedDate.getTime() - right.observedDate.getTime());
+        const days = [...new Set(series.map(row => utcDayIndex(row.observedDate)))];
+        const latest = series.at(-1);
+        if (!latest || days.length < MIN_POINTS) continue;
+        const intervals: number[] = [];
+        days.reduce((previous, day) => {
+            intervals.push(day - previous);
+            return day;
+        });
         const typicalIntervalDays = median(intervals);
         if (typicalIntervalDays < MIN_TYPICAL_INTERVAL_DAYS || typicalIntervalDays > MAX_TYPICAL_INTERVAL_DAYS) continue;
 
-        const latest = distinctDates[distinctDates.length - 1][1];
         const thresholdDays = typicalIntervalDays * STALL_FACTOR;
         const elapsedDays = (input.now.getTime() - latest.observedDate.getTime()) / DAY_MS;
         if (elapsedDays <= thresholdDays) continue;
@@ -238,18 +243,9 @@ export function deriveOpenLoopProjection(input: {
     now: Date;
 }): OpenLoopProjection {
     const loops = deriveOpenLoops(input);
-    const pendingByPrescription = new Map<string, ResultsPendingOpenLoop[]>();
-    const standaloneLoops: OpenLoop[] = [];
-
-    for (const loop of loops) {
-        if (loop.kind === 'series_stalled') {
-            standaloneLoops.push(loop);
-            continue;
-        }
-        const groupLoops = pendingByPrescription.get(loop.sourceRef.prescriptionId) ?? [];
-        groupLoops.push(loop);
-        pendingByPrescription.set(loop.sourceRef.prescriptionId, groupLoops);
-    }
+    const pending = loops.filter(loop => loop.kind === 'results_pending');
+    const pendingByPrescription = Map.groupBy(pending, loop => loop.sourceRef.prescriptionId);
+    const standaloneLoops: OpenLoop[] = loops.filter(loop => loop.kind === 'series_stalled');
 
     const groups = input.prescriptions
         .map((prescription): OpenLoopGroup | null => {
@@ -262,9 +258,5 @@ export function deriveOpenLoopProjection(input: {
         .filter((group): group is OpenLoopGroup => group !== null)
         .sort((left, right) => left.prescribedAt.getTime() - right.prescribedAt.getTime());
 
-    for (const orphanedLoops of pendingByPrescription.values()) {
-        standaloneLoops.push(...orphanedLoops);
-    }
-
-    return { groups, standaloneLoops };
+    return { groups, standaloneLoops: standaloneLoops.concat(...pendingByPrescription.values()) };
 }
