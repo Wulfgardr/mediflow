@@ -27,7 +27,8 @@ function surface(t: TestContext, options: { therapies?: object; patientUnread?: 
     let { recovered } = options;
     const corrections: unknown[] = [];
     const toasts: { title: string }[] = [];
-    const net = { blockStorage: false, checkups: new Array<object>(), checkupsUnread: false, dropWrite: false, sent: new Array<Draft>(), saved: null as localDraft.EntryLocalDraft | null, loseWrite: false, loseRead: false, loseCorrection: false, documentsChanged: false, confirmed: true, voiceOpen: false, reading: Promise.resolve(), draftAnswer: Promise.resolve(Response.json({})), draft: '', toasts, writes: 0, uploads: 0, attempts: new Array<string>(), documents: new Array<object>(), cleared: 0, corrections, patientVersion: 1 };
+    let saved: localDraft.EntryLocalDraft | null = null;
+    const net = { blockStorage: false, checkups: new Array<object>(), checkupsUnread: false, dropWrite: false, sent: new Array<Draft>(), get saved() { assert.ok(saved); return saved; }, loseWrite: false, loseRead: false, loseCorrection: false, documentsChanged: false, confirmed: true, voiceOpen: false, reading: Promise.resolve(), draftAnswer: Promise.resolve(Response.json({})), draft: '', toasts, writes: 0, uploads: 0, attempts: new Array<string>(), documents: new Array<object>(), cleared: 0, corrections, patientVersion: 1 };
     const drawn: { existing?: draftItems.ExistingRecords } = {};
     const store = (row: Row) => {
         net.writes++;
@@ -70,7 +71,7 @@ function surface(t: TestContext, options: { therapies?: object; patientUnread?: 
     const mounted = mountContract('components/patient-entry-composer.tsx', 'PatientEntryComposer', {
         imports: {
             '@/lib/patient-identity': identity, '@/lib/entry-local-draft': localDraft, '@/components/entry-surface/seed': seed,
-            '@/hooks/use-entry-local-draft': { useEntryLocalDraft: (_patient: string, value: localDraft.EntryLocalDraft, restore: (draft: localDraft.EntryLocalDraft) => void) => (recovered && restore({ ...value, ...recovered }), recovered = undefined, net.draft = value.content, net.saved = localDraft.entryDraftToPersist(value), { state: 'ready', saved: true, error: '', hasDraft: true,
+            '@/hooks/use-entry-local-draft': { useEntryLocalDraft: (_patient: string, value: localDraft.EntryLocalDraft, restore: (draft: localDraft.EntryLocalDraft) => void) => (recovered && restore({ ...value, ...recovered }), recovered = undefined, net.draft = value.content, saved = localDraft.entryDraftToPersist(value), { state: 'ready', saved: true, error: '', hasDraft: true,
                 clear: async () => { net.cleared++; }, preserveAttempt: async (attempt: string) => { net.attempts.push(attempt); assert.equal(net.writes, 0); return !net.blockStorage; } }) },
             'next/navigation': { useParams: () => ({ id: PATIENT }) },
             'react-dropzone': { useDropzone: ({ onDrop }: { onDrop: unknown }) => ({ isDragActive: false, getRootProps: () => ({ 'data-drop': onDrop }), getInputProps: () => ({}) }) },
@@ -447,7 +448,7 @@ test('dopo la risposta persa la ricevuta verifica anche il richiamo ' + state, a
     await first.register();
     first.shown();
     assert.equal(first.rows.size, 1);
-    const next = surface(t, { recovered: first.net.saved!, rows: first.rows });
+    const next = surface(t, { recovered: first.net.saved, rows: first.rows });
     const checkup = { ...first.net.sent[0]!.items[0], patientId: PATIENT, status: 'pending' };
     if (state === 'cancelled') checkup.status = 'cancelled';
     if (state !== 'missing') next.net.checkups.push(state === 'changed' ? { ...checkup, date: new Date(0) } : checkup);
@@ -473,7 +474,7 @@ for (const instant of ['2026-10-25T00:30:00.000Z', '2026-10-25T01:30:00.000Z']) 
         first.shown();
         t.mock.timers.setTime(Date.parse('2026-10-26T08:10:00.000Z'));
         assert.equal(first.net.sent[0]!.entry.date, instant);
-        const next = surface(t, { recovered: first.net.saved! });
+        const next = surface(t, { recovered: first.net.saved });
         next.shown();
         assert.match(next.shown(), /02:30/u);
         await next.submit();
@@ -505,7 +506,7 @@ test('una vaccinazione non arrivata e ripresa il giorno dopo conserva la data de
     before.shown();
     assert.equal(before.rows.size, 0);
     t.mock.timers.setTime(new Date('2026-12-23T10:00:00Z').getTime());
-    const after = surface(t, { rows: before.rows, recovered: before.net.saved! });
+    const after = surface(t, { rows: before.rows, recovered: before.net.saved });
     after.shown();
     await after.submit();
     assert.equal(after.rows.size, 1);
