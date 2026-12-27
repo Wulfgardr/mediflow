@@ -104,7 +104,7 @@ test('quattro schermate senza internet: cerca persona, apre PDF, scrive nota e r
   await expect(help).toBeHidden();
   await page.keyboard.press('Escape');
   await expect(more).toBeFocused();
-  await larger.evaluate(node => node.remove());
+  await larger.evaluate(node => { node.parentNode?.removeChild(node); });
   await page.setViewportSize({ width: 1440, height: 960 });
 
   await openPatientSection(page, 'documenti');
