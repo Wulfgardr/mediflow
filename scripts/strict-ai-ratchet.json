@@ -758,8 +758,7 @@
     "catch-discards-error": 2,
     "exact-optional-property-types": 3,
     "no-misused-promises": 1,
-    "no-unchecked-indexed-access": 2,
-    "type-assertion": 3
+    "no-unchecked-indexed-access": 2
   },
   "components/settings/ai-model-selector.test.ts": {
     "type-assertion": 1
@@ -4027,9 +4026,6 @@
   "lib/patient-open-loops.test.ts": {
     "no-unchecked-indexed-access": 24
   },
-  "lib/patient-open-loops.ts": {
-    "no-unchecked-indexed-access": 5
-  },
   "lib/patient-profile-mcp-pseudonymization.test.ts": {
     "exact-optional-property-types": 1,
     "no-unchecked-indexed-access": 2,
@@ -4795,7 +4791,6 @@
   },
   "lib/security/patient-open-loops-read-production.ts": {
     "catch-discards-error": 4,
-    "exact-optional-property-types": 1,
     "type-assertion": 7
   },
   "lib/security/patient-profile-notes-commit-journal.ts": {
@@ -5170,7 +5165,7 @@
   },
   "lib/service-prescription-write.ts": {
     "await-thenable": 4,
-    "exact-optional-property-types": 3,
+    "exact-optional-property-types": 2,
     "type-assertion": 16
   },
   "lib/settings-navigation.ts": {
