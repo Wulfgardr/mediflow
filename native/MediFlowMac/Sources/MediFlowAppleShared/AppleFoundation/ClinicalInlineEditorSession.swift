@@ -44,6 +44,7 @@ protocol ClinicalInlineEditingSurface: AnyObject {
     var typingStyle: [NSAttributedString.Key: Any] { get set }
     var isEditable: Bool { get set }
     var isComposing: Bool { get }
+    var composingRange: NSRange? { get }
     var inlineUndoManager: UndoManager { get }
     func focusEditor()
     var isEditorFocused: Bool { get }
@@ -134,11 +135,24 @@ final class ClinicalInlineEditorSession {
     private var kind: ClinicalRichTextEditorBlock.EditableKind = .paragraph
     private var applying = false
     private var publishing = false
-    private var editingEnabled = true
+    private var inputDuringPublish: [ClinicalRichTextTextRun]?
+    private var paused: (selection: NSRange, style: [NSAttributedString.Key: Any])?
+    private var editingEnabled: Bool { paused == nil }
     private var disabling = false
 
     private func setEditing(_ enabled: Bool, on surface: any ClinicalInlineEditingSurface) {
-        editingEnabled = enabled
+        if enabled { paused = nil }
+        else if editingEnabled {
+            var selection = surface.selection
+            if let marked = surface.composingRange, let snapshot = inputDuringPublish ?? snapshot {
+                let original = ClinicalInlineEditing.plainText(snapshot)
+                let content = surface.attributedContent
+                if content.string != original {
+                    selection = NSRange(location: marked.location, length: max(0, original.utf16.count + marked.length - content.length))
+                }
+            }
+            paused = (selection, surface.typingStyle)
+        }
         guard surface.isEditable != enabled else { return }
         if !enabled, disabling || surface.isEditorFocused {
             guard !disabling else { return }
@@ -169,9 +183,12 @@ final class ClinicalInlineEditorSession {
     }
 
     func synchronize(document: Binding<ClinicalRichTextEditorDocument>, enabled: Bool) {
-        guard !publishing else { return }
+        guard let surface else { self.document = document; return }
+        if publishing, let accepted = inputDuringPublish ?? snapshot {
+            display(accepted, changed: false, enabled: enabled, on: surface)
+            return
+        }
         self.document = document
-        guard let surface else { return }
         guard let block = document.wrappedValue.blocks.first(where: { $0.id == blockID }),
               let blockRuns = block.runs, let currentKind = block.editableKind else {
             applying = true
@@ -183,20 +200,27 @@ final class ClinicalInlineEditorSession {
             snapshot = nil
             return
         }
-        setEditing(enabled, on: surface)
         let current = ClinicalInlineEditing.coalesced(blockRuns)
-        if current != snapshot || kind != currentKind {
+        let changed = current != snapshot || kind != currentKind
+        snapshot = current
+        kind = currentKind
+        display(current, changed: changed, enabled: enabled, on: surface)
+    }
+
+    private func display(_ current: [ClinicalRichTextTextRun], changed: Bool, enabled: Bool, on surface: any ClinicalInlineEditingSurface) {
+        let resume = paused
+        setEditing(enabled, on: surface)
+        if changed || (resume != nil && ClinicalInlineAttributedText.runs(surface.attributedContent) != current) {
             applying = true
-            let range = surface.selection
+            let range = resume?.selection ?? surface.selection
             surface.finishComposition()
-            surface.attributedContent = ClinicalInlineAttributedText.string(current, kind: currentKind)
+            surface.attributedContent = ClinicalInlineAttributedText.string(current, kind: kind)
             surface.selection = ClinicalInlineEditing.valid(range, in: current) ? range : NSRange(location: 0, length: 0)
-            surface.typingStyle = ClinicalInlineAttributedText.attributes(current.first ?? ClinicalRichTextTextRun(text: ""), kind: currentKind)
+            surface.typingStyle = (changed ? nil : resume?.style) ?? ClinicalInlineAttributedText.attributes(current.first ?? ClinicalRichTextTextRun(text: ""), kind: kind)
+            if !enabled { paused = (surface.selection, surface.typingStyle) }
             surface.inlineUndoManager.removeAllActions()
             surface.invalidateEditorSize()
             applying = false
-            snapshot = current
-            kind = currentKind
         }
     }
 
@@ -218,13 +242,14 @@ final class ClinicalInlineEditorSession {
     }
 
     func textChanged() {
-        guard editingEnabled, !applying, let surface, surface.isEditable else { return }
-        let runs = ClinicalInlineAttributedText.runs(surface.attributedContent)
-        // A removed/replaced document or external edit wins over a retained delegate.
-        guard publish(runs) else {
-            synchronize(document: document, enabled: surface.isEditable)
+        guard !applying, let surface else { return }
+        guard editingEnabled, surface.isEditable else {
+            synchronize(document: document, enabled: false)
             return
         }
+        let runs = ClinicalInlineAttributedText.runs(surface.attributedContent)
+        if publishing { inputDuringPublish = runs; return }
+        guard publish(runs) else { synchronize(document: document, enabled: editingEnabled); return }
         // Publishing marked text does not rewrite the native text storage. Echo
         // updates see the same snapshot, preserving IME/dictation composition.
         surface.invalidateEditorSize()
@@ -249,12 +274,7 @@ final class ClinicalInlineEditorSession {
     }
 
     private func replace(_ runs: [ClinicalRichTextTextRun], undo: [ClinicalRichTextTextRun], selection: NSRange) {
-        guard let surface, publish(runs) else { return }
-        applying = true
-        surface.attributedContent = ClinicalInlineAttributedText.string(runs, kind: kind)
-        surface.selection = selection
-        surface.invalidateEditorSize()
-        applying = false
+        guard let surface, publish(runs, selection: selection) else { return }
         surface.inlineUndoManager.registerUndo(withTarget: self) { target in
             MainActor.assumeIsolated {
                 guard target.currentRuns() == ClinicalInlineEditing.coalesced(runs) else { return }
@@ -268,15 +288,28 @@ final class ClinicalInlineEditorSession {
         document.wrappedValue.blocks.first(where: { $0.id == blockID })?.runs.map(ClinicalInlineEditing.coalesced)
     }
 
-    private func publish(_ runs: [ClinicalRichTextTextRun]) -> Bool {
-        guard editingEnabled, let snapshot else { return false }
+    private func publish(_ runs: [ClinicalRichTextTextRun], selection: NSRange? = nil) -> Bool {
+        guard editingEnabled, !publishing, let snapshot, let surface else { return false }
         var current = document.wrappedValue
         guard current.updateRuns(id: blockID, runs: runs, expecting: snapshot) else { return false }
+        if let selection {
+            applying = true
+            surface.attributedContent = ClinicalInlineAttributedText.string(runs, kind: kind)
+            surface.selection = selection
+            surface.invalidateEditorSize()
+            applying = false
+        }
         self.snapshot = ClinicalInlineEditing.coalesced(runs)
         publishing = true
-        defer { publishing = false }
-        document.wrappedValue = current
-        return true
+        defer { publishing = false; inputDuringPublish = nil }
+        while true {
+            inputDuringPublish = nil
+            document.wrappedValue = current
+            guard let accepted = inputDuringPublish, accepted != self.snapshot else { return true }
+            current = document.wrappedValue
+            guard self.surface === surface, current.updateRuns(id: blockID, runs: accepted, expecting: self.snapshot) else { return false }
+            self.snapshot = accepted
+        }
     }
 
     func detach() {
