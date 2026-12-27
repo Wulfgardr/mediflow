@@ -59,15 +59,15 @@ test('SISS: diario locale, pre-controllo ed esportazione senza servizi regionali
         if (!baseline) await expect(exportDialog).toContainText('Non sono inclusi: allergie, testo delle visite, note, checkup e allegati.');
         await capture('export-modal', exportDialog.getByRole('button', { name: 'Annulla', exact: true }));
         await exportDialog.getByRole('button', { name: 'Annulla', exact: true }).click();
-        const requirements = pane.getByRole('button', { name: baseline ? 'Requisiti e controllo locale dei dati' : 'Controllo FSE locale', exact: true });
+        const requirements = pane.getByRole('button', { name: baseline ? 'Requisiti e controllo locale dei dati' : 'Controllo locale dei dati', exact: true });
         if (await requirements.getAttribute('aria-expanded') !== 'true') await requirements.click();
         for (const mode of ['warning', 'blocked', 'error']) {
             validationMode = mode;
-            await pane.getByRole('button', { name: 'Aggiorna controllo FSE locale', exact: true }).click();
-            await expect(pane).toContainText(mode === 'error' ? 'Controllo FSE non disponibile al momento.' : mode === 'blocked' ? (baseline ? 'FSE: blocchi' : 'Dati da correggere prima di esportare.') : (baseline ? 'FSE: attenzioni' : 'Dati da verificare prima di esportare.'));
+            await pane.getByRole('button', { name: 'Aggiorna controllo locale dei dati', exact: true }).click();
+            await expect(pane).toContainText(mode === 'error' ? 'Controllo non disponibile al momento.' : mode === 'blocked' ? (baseline ? 'FSE: blocchi' : 'Dati da correggere prima di esportare.') : (baseline ? 'FSE: attenzioni' : 'Dati da verificare prima di esportare.'));
             await capture(`precheck-${mode}`, requirements);
         }
-        validationMode = 'clean'; await pane.getByRole('button', { name: 'Aggiorna controllo FSE locale', exact: true }).click();
+        validationMode = 'clean'; await pane.getByRole('button', { name: 'Aggiorna controllo locale dei dati', exact: true }).click();
         const diaryToggle = pane.getByRole('button', { name: baseline ? 'Diario dei passaggi' : /^Diario locale dei passaggi/u });
         if (await diaryToggle.getAttribute('aria-expanded') !== 'true') await diaryToggle.click();
         const create = pane.getByRole('button', { name: baseline ? 'Registra' : 'Registra passaggio', exact: true });

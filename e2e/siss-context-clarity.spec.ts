@@ -21,7 +21,7 @@ test('SISS: comandi esterni, stati leggibili, diario e disclosure', async ({ pag
     await openUnlockedDocument(page, `/patients/${patientId}/modules`);
     await openPatientSection(page, 'siss');
     const pane = page.locator('#siss');
-    await expect(pane.getByRole('button', { name: 'Controllo FSE locale', exact: true })).toHaveAttribute('aria-expanded', 'true');
+    await expect(pane.getByRole('button', { name: 'Controllo locale dei dati', exact: true })).toHaveAttribute('aria-expanded', 'true');
     await expect(pane.getByRole('heading', { name: /^SISS e FSE/i }).getByText(/0 passaggi/)).toHaveCount(0);
     for (const name of ['Prescrizione', 'Consultazione e territorio', 'Certificati e segnalazioni', 'Dati pronti da copiare nel portale']) {
         await expect(pane.getByRole('heading', { name, exact: true })).toBeVisible();
@@ -64,7 +64,7 @@ test('SISS: comandi esterni, stati leggibili, diario e disclosure', async ({ pag
         });
         expect(order).toEqual([true, true, true, true]);
         await expect(pane.getByText('Codice fiscale disponibile da copiare.', { exact: true })).toBeVisible();
-        const requirements = pane.getByRole('button', { name: 'Controllo FSE locale', exact: true });
+        const requirements = pane.getByRole('button', { name: 'Controllo locale dei dati', exact: true });
         if (await requirements.getAttribute('aria-expanded') === 'true') await requirements.click();
         await expect(warning).toBeVisible();
         const disclosure = pane.getByRole('button', { name: 'Altri servizi del Menu SISS', exact: true });
@@ -81,11 +81,11 @@ test('SISS: comandi esterni, stati leggibili, diario e disclosure', async ({ pag
         await disclosure.click();
         await expect(content).toBeHidden();
     }
-    const requirements = pane.getByRole('button', { name: 'Controllo FSE locale', exact: true });
+    const requirements = pane.getByRole('button', { name: 'Controllo locale dei dati', exact: true });
     await requirements.click();
     for (const state of ['warning', 'clean', 'unavailable']) {
         mode = state;
-        await pane.getByRole('button', { name: 'Aggiorna controllo FSE locale', exact: true }).click();
+        await pane.getByRole('button', { name: 'Aggiorna controllo locale dei dati', exact: true }).click();
         await expect(pane.getByRole('region', { name: 'Esportazione locale', exact: true }).getByText(state === 'unavailable' ? 'Controllo locale dei dati non disponibile.' : state === 'warning' ? 'Dati da verificare prima di esportare.' : 'Controllo locale dei dati superato.', { exact: true })).toBeVisible();
     }
     await page.evaluate(async patientId => {
@@ -163,7 +163,7 @@ for (const failure of ['http', 'network'] as const) {
         const exports = pane.getByRole('region', { name: 'Esportazione locale', exact: true });
         const alert = exports.getByRole('alert').filter({ hasText: 'Controllo locale dei dati non disponibile.' });
         await expect(alert).toBeVisible(); await expect(alert).toHaveClass(/mf-alert-critical/);
-        const requirements = pane.getByRole('button', { name: 'Controllo FSE locale', exact: true });
+        const requirements = pane.getByRole('button', { name: 'Controllo locale dei dati', exact: true });
         if (await requirements.getAttribute('aria-expanded') === 'true') await requirements.click();
         await expect(alert).toBeVisible();
         if (failure === 'http' && process.env.SISS_READINESS_SCREENSHOTS) {
