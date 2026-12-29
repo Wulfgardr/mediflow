@@ -102,6 +102,8 @@ const CODEX_REFUSALS = new Map([
     ['LOCAL_KIT_RECONNECT', 'Impossibile scrivere nella cartella del kit di Codex.'],
 ]);
 
+const summarySection = <T,>(data: T, error: unknown) => error ? null : data;
+
 const countWhenRead = (count: number | undefined, singular: string, plural: string) =>
     count === undefined ? undefined : formatCountLabel(count, singular, plural);
 
@@ -227,10 +229,13 @@ function PatientDetail({ id, entryParam, documentId }: { id: string; entryParam:
     );
     const entries = diarySnapshot?.entries;
     const loadingSource = openSource?.kind === 'entry' && !entriesError && (entriesLoading || entries === undefined);
-    const [visitReference, setVisitReference] = useState<ReturnType<typeof projectVisitReference>>();
-    if (!visitReference && diarySnapshot && !entriesLoading && !entriesError) {
-        setVisitReference(projectVisitReference(id, diarySnapshot.entries, diarySnapshot.readAt));
+    const [opening, setOpening] = useState<{ visits: ReadonlySet<string>; readAt: Date }>();
+    if (!opening && diarySnapshot && !entriesLoading && !entriesError) {
+        const visits = diarySnapshot.entries.filter(entry => entry.type === 'visit').map(entry => entry.id);
+        setOpening({ visits: new Set(visits), readAt: diarySnapshot.readAt });
     }
+    const visitReference = useMemo(() => opening && entries && !entriesError
+        ? projectVisitReference(id, entries, opening.readAt, opening.visits) : undefined, [id, opening, entries, entriesError]);
 
     /* WUL-UIUX Fase 7: stesso filtro del builder (ne completati ne
        annullati): cosi nextCheckup, la sezione Follow-up e i conteggi condivisi
@@ -305,14 +310,14 @@ function PatientDetail({ id, entryParam, documentId }: { id: string; entryParam:
 
     const patientSummary = useMemo(() => {
         const reference = visitReference ?? (entriesError ? { latest: null, undated: false } : undefined);
-        const services = serviceError ? null : servicePrescriptions, serviceItems = serviceError ? null : servicePrescriptionItems;
+        const services = summarySection(servicePrescriptions, serviceError), serviceItems = summarySection(servicePrescriptionItems, serviceError);
         if (!patient || !reference || services === undefined || serviceItems === undefined) return;
-        const summaryEntries = entriesError ? null : entries;
-        const summaryTherapies = therapiesError ? null : therapies;
-        const summaryObservations = observationsError ? null : observations;
-        const summaryCheckups = checkupsError ? null : checkups;
-        const summaryAttachments = attachmentsError ? null : attachments;
-        const devices = prostheticPrescriptionsError ? null : prostheticPrescriptions;
+        const summaryEntries = summarySection(entries, entriesError);
+        const summaryTherapies = summarySection(therapies, therapiesError);
+        const summaryObservations = summarySection(observations, observationsError);
+        const summaryCheckups = summarySection(checkups, checkupsError);
+        const summaryAttachments = summarySection(attachments, attachmentsError);
+        const devices = summarySection(prostheticPrescriptions, prostheticPrescriptionsError);
         if (summaryEntries === undefined || summaryTherapies === undefined || summaryObservations === undefined
             || summaryCheckups === undefined || summaryAttachments === undefined || devices === undefined) return;
         return projectPatientSummary({

@@ -1,8 +1,10 @@
 import { expect, test } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { openBrowserZoomFixture } from './fixtures/browser-zoom';
-import { bootstrapUnlockedSession, openPatientSection, assertNoHorizontalOverflow, openUnlockedDocument, unlockIfNeeded } from './utils';
-import { diaryEntrySealer, sealDiaryEntry } from './fixtures/sealed-diary-entry';
+import { openPatientSection, assertNoHorizontalOverflow, openUnlockedDocument, unlockIfNeeded } from './utils';
+import { unlockSyntheticSheet } from './fixtures/synthetic-sheet';
+import { documentRequests } from './fixtures/trusted-web-request';
 
 test('Timeline paziente: indice cronologico e accessi allo storico senza duplicare il Diario', async ({ baseURL }) => {
     test.setTimeout(180_000);
@@ -21,26 +23,21 @@ test('Timeline paziente: indice cronologico e accessi allo storico senza duplica
     await page.route('**/api/siss/session-status', route => route.fulfill({ json: { status: 'unavailable', source: 'atlas-history', checkedAt: '2026-10-26T10:00:00Z', browserProfile: null, warning: 'Fixture sintetica: nessuna osservazione reale.', sessionHealth: 'none', lastModule: null, lastModuleLabel: null, lastModuleAt: null, checkpoints: [] } }));
     const surfaces: unknown[] = [];
     try {
-        await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
-        const fixture = await page.evaluate(async seal => {
-            const post = async (path: string, body: Record<string, unknown>) => {
-                const response = await fetch(`/api/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(path === 'entries' ? await seal(body) : body) });
-                if (!response.ok) throw new Error(`${path}: ${response.status}`); return response.json();
-            };
-            const empty = await post('patients', { firstName: 'Timeline', lastName: 'Vuota sintetica', taxCode: `T15${crypto.randomUUID().replaceAll('-', '').slice(0, 13).toUpperCase()}`, birthDate: '1980-01-01', diagnoses: [] });
-            const patient = await post('patients', { firstName: 'Timeline', lastName: 'Sintetica', taxCode: `T15${crypto.randomUUID().replaceAll('-', '').slice(0, 13).toUpperCase()}`, birthDate: '1980-01-01', diagnoses: [] });
-            const entries: string[] = [];
-            for (let n = 0; n < 6; n++) {
-                const entry = await post('entries', { patientId: patient.id, type: n === 0 ? 'legacy-local-note' : 'visit', date: `2026-10-${26 - n}T10:00:00Z`, title: `Voce storica sintetica ${n + 1}`, content: `<p>Prosa originale del Diario ${n + 1}, da leggere integralmente nella sua sezione.</p>`, metadata: { authorName: 'Qax Sintetica', sourceLabel: 'Fonte inventata W15b', workflowStatus: 'signed' } }); entries.push(entry.id);
-            }
-            await post('entries', { patientId: patient.id, type: 'scale', date: '2026-10-31T10:00:00Z', title: 'Scala separata W15b', content: 'Storico della scala separato.', metadata: { title: 'Scala separata W15b', score: 1 } });
-            for (let n = 0; n < 3; n++) await post('checkups', { patientId: patient.id, title: `Controllo sintetico ${n + 1}`, date: `2026-10-${28 - n}T12:00:00Z`, notes: `Nota originale controllo ${n + 1}`, status: 'pending' });
-            const insights = Array.from({ length: 3 }, (_, n) => ({ id: `source-${n}`, fileName: `Fonte archiviata ${n + 1}.txt`, date: `2026-10-${30 - n}T10:00:00Z`, summary: `Sintesi storica inventata ${n + 1}, da rivedere sulla fonte.`, rawMarkdown: `Testo sorgente archiviato originale ${n + 1}.` }));
-            const current = await (await fetch(`/api/patients/${patient.id}`)).json();
-            const update = await fetch(`/api/patients/${patient.id}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ version: current.version, documentInsights: JSON.stringify(insights) }) });
-            if (!update.ok) throw new Error(`Archive seed: ${update.status}`);
-            return { patientId: patient.id as string, emptyId: empty.id as string, entries };
-        }, await diaryEntrySealer(page));
+        const { post, seal } = await unlockSyntheticSheet(page, baseURL);
+        const emptyId = await post('patients', { firstName: 'Timeline', lastName: 'Vuota sintetica', taxCode: `T15${randomUUID().replaceAll('-', '').slice(0, 13).toUpperCase()}`, birthDate: '1980-01-01', diagnoses: [] });
+        const patientId = await post('patients', { firstName: 'Timeline', lastName: 'Sintetica', taxCode: `T15${randomUUID().replaceAll('-', '').slice(0, 13).toUpperCase()}`, birthDate: '1980-01-01', diagnoses: [] });
+        const entries: string[] = [];
+        for (let n = 0; n < 6; n++) {
+            entries.push(await post('entries', { patientId, type: n === 0 ? 'legacy-local-note' : 'visit', date: `2026-10-${26 - n}T10:00:00Z`, title: await seal(`Voce storica sintetica ${n + 1}`), content: await seal(`<p>Prosa originale del Diario ${n + 1}, da leggere integralmente nella sua sezione.</p>`), metadata: await seal({ authorName: 'Qax Sintetica', sourceLabel: 'Fonte inventata W15b', workflowStatus: 'signed' }) }));
+        }
+        await post('entries', { patientId, type: 'scale', date: '2026-10-31T10:00:00Z', title: await seal('Scala separata W15b'), content: await seal('Storico della scala separato.'), metadata: await seal({ title: 'Scala separata W15b', score: 1 }) });
+        for (let n = 0; n < 3; n++) await post('checkups', { patientId, title: `Controllo sintetico ${n + 1}`, date: `2026-10-${28 - n}T12:00:00Z`, notes: `Nota originale controllo ${n + 1}`, status: 'pending' });
+        const insights = Array.from({ length: 3 }, (_, n) => ({ id: `source-${n}`, fileName: `Fonte archiviata ${n + 1}.txt`, date: `2026-10-${30 - n}T10:00:00Z`, summary: `Sintesi storica inventata ${n + 1}, da rivedere sulla fonte.`, rawMarkdown: `Testo sorgente archiviato originale ${n + 1}.` }));
+        const requests = documentRequests(page);
+        const current = await (await requests.get(`/api/patients/${patientId}`)).json();
+        const update = await requests.put(`/api/patients/${patientId}`, { data: { version: current.version, documentInsights: JSON.stringify(insights) } });
+        expect(update.ok(), `Archive seed: ${update.status()}`).toBe(true);
+        const fixture = { patientId, emptyId, entries };
         if (directory) await mkdir(directory, { recursive: true });
         const capture = async (state: string) => {
             if (causal) return;
@@ -63,11 +60,8 @@ test('Timeline paziente: indice cronologico e accessi allo storico senza duplica
         };
         await openUnlockedDocument(page, `/patients/${fixture.emptyId}/modules`); await openPatientSection(page, 'timeline');
         await expect(page.locator('#timeline')).toContainText('Nessun evento recente'); await capture('vuota');
-        const single = await sealDiaryEntry(page, { patientId: fixture.emptyId, type: 'note', date: '2026-10-26', title: 'Voce unica sintetica', content: 'Testo della voce unica, conservato nel Diario.' });
-        await page.evaluate(async body => {
-            const response = await fetch('/api/entries', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-            if (!response.ok) throw new Error(`Single fixture: ${response.status}`);
-        }, single);
+        await post('entries', { patientId: fixture.emptyId, type: 'note', date: '2026-10-26',
+            title: await seal('Voce unica sintetica'), content: await seal('Testo della voce unica, conservato nel Diario.') });
         await page.reload();
         await unlockIfNeeded(page, process.env.E2E_PIN || '1234');
         await openPatientSection(page, 'timeline');

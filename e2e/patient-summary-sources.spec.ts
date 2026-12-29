@@ -1,9 +1,9 @@
-import { diaryEntrySealer } from './fixtures/sealed-diary-entry';
 import Database from 'better-sqlite3';
-import { createHash } from 'node:crypto';
-import { join } from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
-import { assertSummaryLabelColumn, bootstrapUnlockedSession, unlockIfNeeded } from './utils';
+import { unlockSyntheticSheet } from './fixtures/synthetic-sheet';
+import { switchPreset } from './fixtures/territorial-preset';
+import { assertSummaryLabelColumn, unlockIfNeeded } from './utils';
 
 test.describe.configure({ retries: 0 });
 
@@ -18,8 +18,8 @@ const sourceName = 'referto-sintetico-s.txt';
 const derivedDrug = 'Farmaco dal referto sintetico';
 const derivedValue = 'Valore dal referto sintetico';
 
-function updateSyntheticArchive(update: (database: Database.Database) => void) {
-    const database = new Database(join(process.env.MEDIFLOW_DATA_DIR!, 'medical.db'), { fileMustExist: true });
+function updateSyntheticArchive(archivePath: string, update: (database: Database.Database) => void) {
+    const database = new Database(archivePath, { fileMustExist: true });
     try { database.transaction(update)(database); }
     finally { database.close(); }
 }
@@ -47,53 +47,47 @@ function dossierSnapshot(therapyId: string, observationId: string) {
     } });
 }
 
-async function seed(page: Page) {
-    const fixture = await page.evaluate(async ({ original, sourceName, derivedDrug, derivedValue, seal }) => {
-        async function post(entity: string, body: Record<string, unknown>) {
-            const response = await fetch(`/api/${entity}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(entity === 'entries' ? await seal(body) : body) });
-            if (!response.ok) throw new Error(`Fixture ${entity}: ${response.status}`);
-            return response.json() as Promise<{ id: string }>;
-        }
-        const suffix = crypto.randomUUID().slice(0, 6);
-        const sourceEntryId = crypto.randomUUID(), diagnosisId = crypto.randomUUID();
-        const person = { firstName: 'Sintesi', lastName: `Sintetica S ${suffix}`, identifierType: 'none', taxCode: '', birthDatePrecision: 'estimated', birthYear: 1950,
-            diagnoses: [{ id: diagnosisId, sourceEntryId, code: 'I10', description: 'Problema sintetico noto', system: 'ICD-10', date: '2025-06-01' }], exemptions: ['048'] };
-        const patient = await post('patients', person);
-        const visit = await post('entries', { id: sourceEntryId, metadata: {
-            visitItems: [{ kind: 'diagnosis', id: diagnosisId, sourceEntryId }],
-            assessment: { mode: 'per_atti', portals: [{ itemId: diagnosisId, portale: 'FSE', consultazione: '2026-02-05', riferimento: 'riferimento sintetico' }] },
-        }, patientId: patient.id, type: 'visit', date: '2026-02-05T10:00:00Z', title: 'Visita sintetica di riferimento', content: 'Resoconto sintetico.' });
-        const older = await post('therapies', { patientId: patient.id, drugName: 'Terapia sintetica di lungo corso', atc: 'C09AA05', dosage: '1 al mattino', status: 'active', startDate: '2025-06-01T12:00:00Z' });
-        await post('prosthetic-prescriptions', { id: crypto.randomUUID(), patientId: patient.id, prescribedAt: '2026-02-10T12:00:00Z', status: 'delivered', description: 'Deambulatore sintetico' });
-        const derived = await post('therapies', { patientId: patient.id, drugName: derivedDrug, dosage: '1 la sera', status: 'active', startDate: '2026-02-18T12:00:00Z' });
-        const fromDocument = await post('observations', { patientId: patient.id, codeSystem: 'LOINC', code: '99990-1', display: derivedValue,
-            unitSystem: 'UCUM', unitCode: 'mg/dL', value: 4, refLow: '1', refHigh: '6', observedAt: '2026-02-18T12:00:00Z', source: 'manual' });
-        const high = await post('observations', { patientId: patient.id, codeSystem: 'LOINC', code: '99990-2', display: 'Valore sintetico alto',
-            unitSystem: 'UCUM', unitCode: 'mmol/L', value: 7.2, refHigh: '5', observedAt: '2026-02-19T12:00:00Z', source: 'manual' });
-        const document = { id: crypto.randomUUID(), patientId: patient.id, name: sourceName, type: 'text/plain', size: original.length,
-            path: `uploads/${sourceName}`, data: `data:text/plain;base64,${btoa(original)}` };
-        await post('attachments', document);
-        await post('service-prescriptions', { patientId: patient.id, prescribedAt: '2026-02-18T12:00:00Z', status: 'booked', category: 'lab',
-            serviceName: 'Esame sintetico in attesa', source: 'document_review', documentRefs: JSON.stringify([{ attachmentId: document.id, factId: 'f-esame', unit: 1 }]) });
-        await post('service-prescriptions', { patientId: patient.id, prescribedAt: '2026-02-01T12:00:00Z', performedAt: '2026-02-12T12:00:00Z', reportReceivedAt: '2026-02-22T12:00:00Z',
-            status: 'report_received', category: 'imaging', serviceName: 'Esame sintetico refertato', outcomeNote: 'Esito sintetico da ricontrollare', source: 'manual' });
-        const partial = await post('service-prescriptions', { patientId: patient.id, prescribedAt: '2026-02-01T12:00:00Z', status: 'performed', category: 'imaging', serviceName: 'Esami sintetici in parte', source: 'manual' });
-        for (const [ordinal, item] of [{ serviceName: 'Voce sintetica refertata', status: 'report_received', reportReceivedAt: '2026-02-06T09:00:00Z' }, { serviceName: 'Voce sintetica in attesa', status: 'performed' }].entries()) {
-            await post('service-prescription-items', { patientId: patient.id, prescriptionId: partial.id, ordinal, matchStatus: 'manual', ...item });
-        }
-        return { patient, person, visit, older, derived, fromDocument, high, documentId: document.id };
-    }, { original, sourceName, derivedDrug, derivedValue, seal: await diaryEntrySealer(page) });
+async function seed(page: Page, baseURL: string | undefined) {
+    const { archivePath, post, seal } = await unlockSyntheticSheet(page, baseURL);
+    await switchPreset(page, 'core+it+lom');
+    const suffix = randomUUID().slice(0, 6);
+    const sourceEntryId = randomUUID(), diagnosisId = randomUUID();
+    const person = { firstName: 'Sintesi', lastName: `Sintetica S ${suffix}`, identifierType: 'none', taxCode: '', birthDatePrecision: 'estimated', birthYear: 1950,
+        diagnoses: [{ id: diagnosisId, sourceEntryId, code: 'I10', description: 'Problema sintetico noto', system: 'ICD-10', date: '2025-06-01' }], exemptions: ['048'] };
+    const patient = { id: await post('patients', person) };
+    const visit = { id: await post('entries', { id: sourceEntryId, metadata: await seal({
+        visitItems: [{ kind: 'diagnosis', id: diagnosisId, sourceEntryId }],
+        assessment: { mode: 'per_atti', portals: [{ itemId: diagnosisId, portale: 'FSE', consultazione: '2026-02-05', riferimento: 'riferimento sintetico' }] },
+    }), patientId: patient.id, type: 'visit', date: '2026-02-05T10:00:00Z', title: await seal('Visita sintetica di riferimento'), content: await seal('Resoconto sintetico.') }) };
+    const older = { id: await post('therapies', { patientId: patient.id, drugName: 'Terapia sintetica di lungo corso', atc: 'C09AA05', dosage: '1 al mattino', status: 'active', startDate: '2025-06-01T12:00:00Z' }) };
+    await post('prosthetic-prescriptions', { id: randomUUID(), patientId: patient.id, prescribedAt: '2026-02-10T12:00:00Z', status: 'delivered', description: 'Deambulatore sintetico' });
+    const derived = { id: await post('therapies', { patientId: patient.id, drugName: derivedDrug, dosage: '1 la sera', status: 'active', startDate: '2026-02-18T12:00:00Z' }) };
+    const fromDocument = { id: await post('observations', { patientId: patient.id, codeSystem: 'LOINC', code: '99990-1', display: derivedValue,
+        unitSystem: 'UCUM', unitCode: 'mg/dL', value: 4, refLow: '1', refHigh: '6', observedAt: '2026-02-18T12:00:00Z', source: 'manual' }) };
+    const high = { id: await post('observations', { patientId: patient.id, codeSystem: 'LOINC', code: '99990-2', display: 'Valore sintetico alto',
+        unitSystem: 'UCUM', unitCode: 'mmol/L', value: 7.2, refHigh: '5', observedAt: '2026-02-19T12:00:00Z', source: 'manual' }) };
+    const document = { id: randomUUID(), patientId: patient.id, name: sourceName, type: 'text/plain', size: original.length,
+        path: `uploads/${sourceName}`, data: `data:text/plain;base64,${Buffer.from(original).toString('base64')}` };
+    await post('attachments', document);
+    await post('service-prescriptions', { patientId: patient.id, prescribedAt: '2026-02-18T12:00:00Z', status: 'booked', category: 'lab',
+        serviceName: 'Esame sintetico in attesa', source: 'document_review', documentRefs: JSON.stringify([{ attachmentId: document.id, factId: 'f-esame', unit: 1 }]) });
+    await post('service-prescriptions', { patientId: patient.id, prescribedAt: '2026-02-01T12:00:00Z', performedAt: '2026-02-12T12:00:00Z', reportReceivedAt: '2026-02-22T12:00:00Z',
+        status: 'report_received', category: 'imaging', serviceName: 'Esame sintetico refertato', outcomeNote: 'Esito sintetico da ricontrollare', source: 'manual' });
+    const partial = { id: await post('service-prescriptions', { patientId: patient.id, prescribedAt: '2026-02-01T12:00:00Z', status: 'performed', category: 'imaging', serviceName: 'Esami sintetici in parte', source: 'manual' }) };
+    for (const [ordinal, item] of [{ serviceName: 'Voce sintetica refertata', status: 'report_received', reportReceivedAt: '2026-02-06T09:00:00Z' }, { serviceName: 'Voce sintetica in attesa', status: 'performed' }].entries()) {
+        await post('service-prescription-items', { patientId: patient.id, prescriptionId: partial.id, ordinal, matchStatus: 'manual', ...item });
+    }
     const at = (day: number) => Date.UTC(2026, 1, day, 12) / 1000;
-    updateSyntheticArchive(database => {
-        database.prepare('UPDATE entries SET created_at = ? WHERE id = ?').run(at(6), fixture.visit.id);
-        database.prepare('UPDATE therapies SET created_at = ?, updated_at = ? WHERE id = ?').run(at(1) - 86_400 * 200, at(1) - 86_400 * 200, fixture.older.id);
-        database.prepare('UPDATE therapies SET created_at = ?, updated_at = ? WHERE id = ?').run(at(20), at(20), fixture.derived.id);
-        database.prepare('UPDATE observations SET created_at = ? WHERE id = ?').run(at(20), fixture.fromDocument.id);
-        database.prepare('UPDATE observations SET created_at = ? WHERE id = ?').run(at(21), fixture.high.id);
+    updateSyntheticArchive(archivePath, database => {
+        database.prepare('UPDATE entries SET created_at = ? WHERE id = ?').run(at(6), visit.id);
+        database.prepare('UPDATE therapies SET created_at = ?, updated_at = ? WHERE id = ?').run(at(1) - 86_400 * 200, at(1) - 86_400 * 200, older.id);
+        database.prepare('UPDATE therapies SET created_at = ?, updated_at = ? WHERE id = ?').run(at(20), at(20), derived.id);
+        database.prepare('UPDATE observations SET created_at = ? WHERE id = ?').run(at(20), fromDocument.id);
+        database.prepare('UPDATE observations SET created_at = ? WHERE id = ?').run(at(21), high.id);
         database.prepare('UPDATE attachments SET created_at = ?, parse_evidence_artifact_snapshot = ? WHERE id = ?')
-            .run(at(20), dossierSnapshot(fixture.derived.id, fixture.fromDocument.id), fixture.documentId);
+            .run(at(20), dossierSnapshot(derived.id, fromDocument.id), document.id);
     });
-    return fixture;
+    return { patient, person, documentId: document.id };
 }
 
 async function openSheet(page: Page, lastName: string, firstName: string, id: string) {
@@ -108,10 +102,9 @@ async function shot(page: Page, name: string) {
     if (directory) await page.screenshot({ path: `${directory}/${name}.png`, animations: 'disabled', fullPage: true });
 }
 
-test('S: riepilogo con fonti, documento arrivato dopo la visita e visita nuova che azzera i cambiamenti', async ({ page }) => {
+test('S: riepilogo con fonti, documento arrivato dopo la visita e visita nuova che azzera i cambiamenti', async ({ page, baseURL }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
-    const { patient, person, documentId } = await seed(page);
+    const { patient, person, documentId } = await seed(page, baseURL);
     await page.reload();
     await unlockIfNeeded(page, process.env.E2E_PIN || '1234');
     await openSheet(page, person.lastName, person.firstName, patient.id);

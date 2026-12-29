@@ -4,7 +4,7 @@ import { statusLabels, attestationLabel, therapyLabel } from '@/lib/clinical-att
 import { DiagnosisCodeChoice } from '@/components/diagnosis-code-choice';
 import { VisitCoverage } from '@/components/visit-coverage';
 import { patientDisplayName } from '@/lib/patient-identity';
-import { useRef, useState, type ReactNode } from 'react';
+import { useCallback, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { CircleDashed, FileText, Inbox, NotebookPen } from 'lucide-react';
 import { AGENT_UNANSWERED, refreshAgentIncoming, applyReviewedAgentVisitAndCreatePatient, applyReviewedAgentVisits, canDiscardIncomingAgentVisit, chooseAgentRecipient, currentDecisions, decideAgentVisitItem, discardIncomingAgentVisit, keepNewPatientIdentity, readIncomingAgentPdf, stageNewAgentVisitItem, type agentIncomingSnapshot } from '@/lib/agent-incoming';
@@ -157,10 +157,11 @@ export function ItemGestures({ choices, review, item, label, busy, missing, chos
     </div>;
 }
 
-function focusNextDecision(section: Element | null | undefined) {
-    if (document.activeElement && document.activeElement !== document.body && document.activeElement.isConnected) return;
-    const next = section?.querySelector<HTMLElement>('[data-decision-group] button:not(:disabled)') ?? document.querySelector<HTMLElement>('[data-decision-group] button:not(:disabled)');
-    next?.focus();
+function focusNextDecision(section: Element | null | undefined, notice: HTMLElement | null) {
+    if (!notice?.isConnected || document.activeElement !== document.body) return;
+    const button = '[data-decision-group] button:not(:disabled)';
+    const next = section?.isConnected ? section.querySelector<HTMLElement>(button) : null;
+    (next ?? document.querySelector<HTMLElement>(button) ?? notice).focus();
 }
 
 export const useVisitLabels = () => useState<Record<string, string>>({});
@@ -174,13 +175,15 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
     const [codeChoices, setCodeChoices] = useState<Record<string, { code: string; system: string; selection?: string | undefined }>>({});
     const [correcting, setCorrecting] = useState<{ key: string; values: Record<string, string> } | null>(null);
     const [feedback, setFeedback] = useState<DecisionFeedback | null>(null);
-    const liveStatus = useRef<HTMLSpanElement>(null);
-    const [notice, setNotice] = useState<{ role: 'status' | 'alert'; text: string } | null>(null);
-    const focusNotice = useRef(false);
+    const liveStatus = useRef<HTMLParagraphElement>(null);
     useExpiry(feedback?.phase === 'committed' ? feedback : null, setFeedback, clinicalInkMs, acknowledgeClinicalWrite);
     const busy = decisionBusy(storeBusy, feedback);
     const [confirmed, setConfirmed] = useState(new Set<string>());
-    const [latest, setLatest] = useState<{ visitId: string; itemId: string } | null>(null);
+    const [latest, setLatest] = useState<{ visitId: string; itemId: string | null; notice: string | null } | null>(null);
+    const announce = useCallback((node: HTMLParagraphElement | null) => {
+        liveStatus.current = node;
+        if (latest?.itemId === null && document.activeElement === document.body) node?.focus();
+    }, [latest]);
     const localLabels = useVisitLabels();
     const [labels, setLabels] = labelState ?? localLabels;
     const [chosenStatus, setChosenStatus] = useState<Record<string, string>>({});
@@ -203,7 +206,6 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
         const saving: DecisionFeedback = { review, itemId, decision, current: () => !signal.aborted && authorized(),
             index: visits.indexOf(review), phase: 'saving', complete: false };
         const section = document.activeElement?.closest('[data-record-tray]');
-        setNotice(null);
         setLatest(null);
         setFeedback(saving);
         const decided = await decideAgentVisitItem(review, itemId, decision, correction, receipt => {
@@ -211,23 +213,21 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
             const complete = ['applied', 'decided'].includes(receipt.visitState);
             setFeedback({ ...saving, correction, phase: 'committed', complete });
             if (correction?.attribution === 'patient') setConfirmed(previous => new Set(previous).add(id + ':' + itemId));
-            setLatest({ visitId: id, itemId });
+            setLatest({ visitId: id, itemId, notice: complete ? 'Visita completata e tolta dalla coda.' : null });
             setCorrecting(null);
-            if (complete) setNotice({ role: 'status', text: 'Visita completata e tolta dalla coda.' });
         }).catch(() => null);
         if (decided === null) showToast('La voce non è stata salvata. Riprova.', 'error');
         if (!decided || !saving.current()) setFeedback(current => current === saving ? null : current);
-        else requestAnimationFrame(() => focusNextDecision(section));
+        else requestAnimationFrame(() => focusNextDecision(section, liveStatus.current));
     };
     const applyVisit = async (review: AgentVisitReview, identity: AgentPatientIdentity | undefined, choices: AgentPhysicianChoices) => {
         const { id: visitId, revision } = review.visit.cassette;
-        setNotice(null);
         setLatest(null);
         setApplying(visitId);
         const applied = await (identity ? applyReviewedAgentVisitAndCreatePatient({ visitId, revision, identity }, choices) : applyReviewedAgentVisits([visitId], choices)).catch(() => 0);
         setApplying(null);
-        focusNotice.current = Boolean(applied);
-        setNotice(applied ? { role: 'status', text: clearVisitItems(review, drafts[visitId]?.decisions, choices).deferredItemIds.length ? 'Voci registrate. La visita resta aperta.' : 'Visita applicata e tolta dalla coda.' } : null);
+        if (applied) setLatest({ visitId, itemId: null, notice: clearVisitItems(review, drafts[visitId]?.decisions, choices).deferredItemIds.length
+                ? 'Voci registrate. La visita resta aperta.' : 'Visita applicata e tolta dalla coda.' });
     };
     const discardVisit = async (cassette: AgentCassetteIndexEntry, partlyApplied = false) => {
         const { confirmed } = await confirm({
@@ -244,10 +244,9 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
     const chartVisit = openVisit === undefined ? displayed.find(review => review.patient)?.visit.cassette.id : openVisit;
 
     return <>
-        <span hidden ref={liveStatus} />
-        {notice && <p ref={node => { if (focusNotice.current) node?.focus(); focusNotice.current = false; }} tabIndex={-1} role={notice.role} className={css.notice}>
-            <InkState state="dry">{notice.text}</InkState>
-        </p>}
+        <p ref={announce} hidden={!latest?.notice} tabIndex={-1} role="status" className={css.notice}>
+            {latest?.notice && <InkState state="dry">{latest.notice}</InkState>}
+        </p>
         {Array.from(applicationErrors, ([id, { message, registered }]) => listedIds.has(id) ? null : registered
             ? <p key={id} role="status" className={css.notice}><InkState state="dry">{message}</InkState></p>
             : <Alert key={id}>{message}</Alert>)}

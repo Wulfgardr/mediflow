@@ -6,11 +6,11 @@ export function recordDate(value: Date | null | undefined): Date | null {
     return Number.isFinite(date.getTime()) ? date : null;
 }
 
-export function projectVisitReference(patientId: string, entries: readonly ClinicalEntry[], readAt: Date) {
+export function projectVisitReference(patientId: string, entries: readonly ClinicalEntry[], readAt: Date, opening?: ReadonlySet<string>) {
     let latest: { id: string; date: Date; author?: string } | null = null;
     let undated = false, seen = new Date(0);
     for (const entry of entries) {
-        if (entry.patientId !== patientId || entry.type !== 'visit' || entry.deletedAt) continue;
+        if (entry.patientId !== patientId || entry.type !== 'visit' || entry.deletedAt || (opening && !opening.has(entry.id))) continue;
         const date = recordDate(entry.createdAt);
         if (!date || date > readAt) {
             undated = true;

@@ -308,3 +308,19 @@ test('la sintesi distingue voci riferite, sospetti e dati storici', () => {
         assert.equal(row.detail, detail);
     }
 });
+
+test('il confronto tiene le visite note all’apertura, scarta quelle ritirate e recupera le ripristinate', () => {
+    const prior = entry('prima', 'visit', 3);
+    const last = entry('ultima', 'visit', 10);
+    const withdrawn = { ...last, deletedAt: day(16) };
+    const imported = entry('importata-dopo', 'visit', 12);
+    const opening = new Set([prior.id, last.id]);
+    const compare = (entries: ClinicalEntry[]) => projectVisitReference(P, entries, readAt, opening).latest;
+    assert.deepEqual(compare([prior, last, imported]), { id: last.id, date: day(10), seen: day(10), author: undefined });
+    assert.deepEqual(compare([prior, withdrawn, imported]), { id: prior.id, date: day(3), seen: day(3), author: undefined });
+    assert.equal(compare([withdrawn, imported]), null);
+    assert.equal(compare([prior, imported])?.id, prior.id);
+    assert.equal(compare([last, imported])?.id, last.id);
+    assert.equal(compare([{ ...last, patientId: 'altro' }, imported]), null);
+    assert.equal(projectVisitReference(P, [prior, last, imported], readAt).latest?.id, imported.id);
+});
