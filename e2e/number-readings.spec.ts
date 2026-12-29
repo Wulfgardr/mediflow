@@ -96,7 +96,7 @@ test('un numero con due letture resta visibile e da verificare in quadro, novitÃ
         expect(edges.left).toBeGreaterThanOrEqual(-1);
         expect(edges.right).toBeLessThanOrEqual(391);
         await assertNoHorizontalOverflow(page, [{ label: 'Riepilogo al 200%', selector: '#quadro' }]);
-    } finally { await larger.evaluate(node => node.remove()); }
+    } finally { await larger.evaluate(node => { node.parentNode?.removeChild(node); }); }
     await shot(page, 'quadro');
     await coveredShot(page, 'quadro', page.locator('main'), '4.853');
 
