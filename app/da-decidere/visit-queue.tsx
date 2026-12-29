@@ -157,10 +157,11 @@ export function ItemGestures({ choices, review, item, label, busy, missing, chos
     </div>;
 }
 
-function focusNextDecision(section: Element | null | undefined) {
+function focusNextDecision(section: Element | null | undefined, notice: HTMLElement | null) {
     if (document.activeElement && document.activeElement !== document.body && document.activeElement.isConnected) return;
-    const next = section?.querySelector<HTMLElement>('[data-decision-group] button:not(:disabled)') ?? document.querySelector<HTMLElement>('[data-decision-group] button:not(:disabled)');
-    next?.focus();
+    const button = '[data-decision-group] button:not(:disabled)';
+    const next = section?.isConnected ? section.querySelector<HTMLElement>(button) : null;
+    (next ?? document.querySelector<HTMLElement>(button) ?? notice)?.focus();
 }
 
 export const useVisitLabels = () => useState<Record<string, string>>({});
@@ -174,9 +175,8 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
     const [codeChoices, setCodeChoices] = useState<Record<string, { code: string; system: string; selection?: string | undefined }>>({});
     const [correcting, setCorrecting] = useState<{ key: string; values: Record<string, string> } | null>(null);
     const [feedback, setFeedback] = useState<DecisionFeedback | null>(null);
-    const liveStatus = useRef<HTMLSpanElement>(null);
+    const liveStatus = useRef<HTMLParagraphElement>(null);
     const [notice, setNotice] = useState<{ role: 'status' | 'alert'; text: string } | null>(null);
-    const focusNotice = useRef(false);
     useExpiry(feedback?.phase === 'committed' ? feedback : null, setFeedback, clinicalInkMs, acknowledgeClinicalWrite);
     const busy = decisionBusy(storeBusy, feedback);
     const [confirmed, setConfirmed] = useState(new Set<string>());
@@ -217,7 +217,7 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
         }).catch(() => null);
         if (decided === null) showToast('La voce non è stata salvata. Riprova.', 'error');
         if (!decided || !saving.current()) setFeedback(current => current === saving ? null : current);
-        else requestAnimationFrame(() => focusNextDecision(section));
+        else requestAnimationFrame(() => focusNextDecision(section, liveStatus.current));
     };
     const applyVisit = async (review: AgentVisitReview, identity: AgentPatientIdentity | undefined, choices: AgentPhysicianChoices) => {
         const { id: visitId, revision } = review.visit.cassette;
@@ -226,7 +226,7 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
         setApplying(visitId);
         const applied = await (identity ? applyReviewedAgentVisitAndCreatePatient({ visitId, revision, identity }, choices) : applyReviewedAgentVisits([visitId], choices)).catch(() => 0);
         setApplying(null);
-        focusNotice.current = Boolean(applied);
+        if (applied) requestAnimationFrame(() => liveStatus.current?.focus());
         setNotice(applied ? { role: 'status', text: clearVisitItems(review, drafts[visitId]?.decisions, choices).deferredItemIds.length ? 'Voci registrate. La visita resta aperta.' : 'Visita applicata e tolta dalla coda.' } : null);
     };
     const discardVisit = async (cassette: AgentCassetteIndexEntry, partlyApplied = false) => {
@@ -244,10 +244,9 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
     const chartVisit = openVisit === undefined ? displayed.find(review => review.patient)?.visit.cassette.id : openVisit;
 
     return <>
-        <span hidden ref={liveStatus} />
-        {notice && <p ref={node => { if (focusNotice.current) node?.focus(); focusNotice.current = false; }} tabIndex={-1} role={notice.role} className={css.notice}>
-            <InkState state="dry">{notice.text}</InkState>
-        </p>}
+        <p ref={liveStatus} hidden={!notice} tabIndex={-1} role={notice?.role} className={css.notice}>
+            {notice && <InkState state="dry">{notice.text}</InkState>}
+        </p>
         {Array.from(applicationErrors, ([id, { message, registered }]) => listedIds.has(id) ? null : registered
             ? <p key={id} role="status" className={css.notice}><InkState state="dry">{message}</InkState></p>
             : <Alert key={id}>{message}</Alert>)}
