@@ -317,6 +317,13 @@
         overflow-y: auto;
     }
 }
+@container record-sheet (width < 20rem) {
+    .overview .measures tr { grid-template-columns: minmax(0, 1fr); }
+    .overview .measures td:nth-child(2) { grid-column: 1; grid-row: 3; justify-self: start; white-space: normal; text-align: start; }
+    .overview .measures td.trendCell { grid-column: 1; grid-row: 4; }
+    .fact { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+    .changeDetails summary, .changeGroup { flex-wrap: wrap; }
+}
 @container record-sheet (width < 44rem) {
     :global([data-folder-section='quadro']) .overview :is(.middle, .side, .context) { display: contents; }
     .overviewIndex { order: -5; }
