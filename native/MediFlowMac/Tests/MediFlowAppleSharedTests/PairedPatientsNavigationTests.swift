@@ -107,6 +107,23 @@ final class PairedPatientsNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testForegroundSessionCheckDuringTheReadDoesNotCancelTheLink() async throws {
+        let (model, transport) = try harness()
+        let started = transport.holdNextPatient()
+        let read = Task { await model.openNavigationPatient(id: "patient-b", section: .overview, isCurrent: { true }) }
+        await fulfillment(of: [started], timeout: 3)
+        let confirmed = await model.checkNetworkRevisionOnForeground()
+        XCTAssertTrue(confirmed)
+        XCTAssertTrue(model.patientDataRefreshPending)
+        assertOriginalChart(model)
+        transport.releasePatient()
+        let outcome = await read.value
+        XCTAssertEqual(outcome, .opened)
+        XCTAssertEqual(model.selectedPatient?.id, "patient-b")
+        XCTAssertTrue(model.patientDataRefreshPending)
+    }
+
+    @MainActor
     func testDraftTypedWhileReadIsPendingKeepsItsContentAndStopsSubresourceReads() async throws {
         let (model, transport) = try harness()
         let started = transport.holdNextPatient()

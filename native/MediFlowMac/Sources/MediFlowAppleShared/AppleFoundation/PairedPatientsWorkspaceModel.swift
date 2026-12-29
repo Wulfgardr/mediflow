@@ -495,6 +495,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         didSet { chartAwaitsPatientData = patientDataRefreshPending }
     }
     @Published private(set) var chartAwaitsPatientData = false
+    private var isMarkingPatientDataRefresh = false
     private var patientDataRefreshID: UUID?
     private(set) var patientListIncludesDeleted = false
     @Published private(set) var isRefreshingPatientData = false
@@ -1597,7 +1598,9 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         // includes draft A -> B -> A, a new operation, conflict or manual section
         // change; comparing only the final draft text/selection would miss them.
         var interveningMutation = false
-        let observation = objectWillChange.sink { interveningMutation = true }
+        let observation = objectWillChange.sink { [unowned self] in
+            if !isMarkingPatientDataRefresh { interveningMutation = true }
+        }
         defer {
             observation.cancel()
             if navigationLoadRequestID == requestID { navigationLoadRequestID = nil }
@@ -5559,6 +5562,12 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             || (selectedPatientID != nil && selectedPatient?.id != selectedPatientID)
     }
 
+    private func markPatientDataRefreshPending() {
+        isMarkingPatientDataRefresh = true
+        defer { isMarkingPatientDataRefresh = false }
+        patientDataRefreshPending = true
+    }
+
     private func verifyPatientSession() async -> Bool {
         for _ in 0..<2 {
             guard let key = patientDataRevisionKey?.list else { return true }
@@ -5576,7 +5585,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                 guard !Task.isCancelled else { return false }
                 guard patientDataRevisionKey?.list == key else { continue }
                 if revision == nil { patientDataRevisionUnsupported = key }
-                patientDataRefreshPending = true
+                markPatientDataRefreshPending()
                 return true
             } catch {
                 guard !Task.isCancelled else { return false }
@@ -5605,7 +5614,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         let outcome = await readPatientData(trigger == .automatic && patientDataRefreshPending ? .foreground : trigger)
         switch outcome {
         case .unchanged, .refreshed: if patientDataRefreshPending { patientDataRefreshPending = false }
-        case .interrupted: patientDataRefreshPending = true
+        case .interrupted: markPatientDataRefreshPending()
         default: break
         }
         return outcome
