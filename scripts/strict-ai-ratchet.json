@@ -1349,17 +1349,13 @@
     "no-unchecked-indexed-access": 9,
     "type-assertion": 3
   },
-  "e2e/patient-summary-sources.spec.ts": {
-    "type-assertion": 1
-  },
   "e2e/patient-tabs-header.spec.ts": {
     "exact-optional-property-types": 1,
     "no-unchecked-indexed-access": 21,
     "type-assertion": 1
   },
   "e2e/patient-timeline-composition.spec.ts": {
-    "no-unchecked-indexed-access": 41,
-    "type-assertion": 2
+    "no-unchecked-indexed-access": 38
   },
   "e2e/patient-trash-reads.spec.ts": {
     "type-assertion": 1
