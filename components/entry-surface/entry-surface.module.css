@@ -142,7 +142,7 @@
 .addRow .sub { margin-right: 4px; }
 
 .addButton {
-    min-height: 32px;
+    min-height: var(--twin-touch-size, 32px);
     padding: 4px 10px;
     border: 1px solid var(--lume-rule-strong);
     border-radius: var(--lume-radius-control);

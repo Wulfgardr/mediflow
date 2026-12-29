@@ -120,12 +120,12 @@
   }
   .patientCanvas .readingPane { max-width: none; }
   .patientCanvas .actions { position: relative; margin-top: -31px; }
-  .patientCanvas .actions :is(a, button):not([role='menuitem']) { min-height: 36px; height: 36px; }
+  .patientCanvas .actions :is(a, button):not([role='menuitem']) { min-height: var(--lume-header-command-height); height: var(--lume-header-command-height); }
   .patientCanvas .actions :is(a,button):not([role='menuitem'],[aria-label='Azioni']) { padding-inline: 14px; }
-  .patientCanvas .actions button[aria-label='Azioni'] { padding: 0; width: 36px; }
+  .patientCanvas .actions button[aria-label='Azioni'] { padding: 0; width: var(--lume-header-command-height); }
 }
 
-@media (min-width: 1001px) and (max-height: 700px) {
+@media (min-width: 1001px) and (max-height: 700px) and (pointer: fine) {
   .patientCanvas { --record-column-reserve: 192px; }
   .patientCanvas .patientHeader, :global(html[data-twin-composition='stream']) .patientCanvas .patientHeader { padding-block: 39px 4px; }
   .patientCanvas .actions { margin-top: -20px; }
