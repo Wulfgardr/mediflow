@@ -98,3 +98,67 @@ test('visit transcript exposes bounded drug search terms for the route catalog l
     assert.ok(terms.some((term) => /ramipril/i.test(term)));
     assert.ok(terms.length <= 12);
 });
+
+test('la bozza distingue una terapia interrotta, negata o da verificare da una in corso', () => {
+    for (const [transcript, state] of [
+        ['Sospende Zeprova 10 mg.', 'inactive'],
+        ['Interrompe Zeprova 10 mg.', 'inactive'],
+        ['Non prende più Zeprova 10 mg.', 'inactive'],
+        ['Non assume Zeprova 10 mg.', 'inactive'],
+        ['Non è in terapia con Zeprova 10 mg.', 'inactive'],
+        ['Non sospende Zeprova 10 mg.', 'uncertain'],
+        ['Non è chiaro se assume Zeprova 10 mg.', 'uncertain'],
+        ['Valutare se sospende Zeprova 10 mg.', 'uncertain'],
+        ['Prende Zeprova 10 mg al bisogno.', 'uncertain'],
+        ['Assume Zeprova 10 mg, senza variazioni.', 'active'],
+        ['Nega febbre, assume Zeprova 10 mg.', 'active'],
+    ]) {
+        const result = buildVisitTranscriptDraft({ transcript });
+        assert.deepEqual(result.medications.map(m => m.therapyState), [state], transcript);
+        assert.equal(result.medications[0].canApply, false);
+        assert.equal(result.medications[0].evidence, transcript);
+    }
+});
+
+test('nella stessa frase ogni farmaco conserva la propria azione e la propria dose', () => {
+    for (const [transcript, first, second] of [
+        ['Sospende Zeprova 10 mg e inizia Telfinto 20 mg.', 'inactive', 'active'],
+        ['Prende Zeprova 10 mg, sospende Telfinto 20 mg.', 'active', 'inactive'],
+        ['Assume Zeprova 10 mg ma non assume Telfinto 20 mg.', 'active', 'inactive'],
+        ['Sospende Zeprova 10 mg e Telfinto 20 mg.', 'inactive', 'inactive'],
+        ['Continua Zeprova 10 mg e Telfinto 20 mg.', 'active', 'active'],
+        ['Sospende Zeprova 10 mg, poi prosegue Telfinto 20 mg.', 'inactive', 'active'],
+    ]) {
+        const { medications } = buildVisitTranscriptDraft({ transcript });
+        assert.deepEqual(medications.map(m => [m.drugQuery, m.dosage, m.therapyState]), [
+            ['Zeprova', '10 mg', first], ['Telfinto', '20 mg', second],
+        ], transcript);
+        assert.ok(medications.every(m => !m.canApply && m.evidence === transcript));
+    }
+});
+
+test('la dose conserva il decimale della fonte e la negazione non si estende al farmaco successivo', () => {
+    for (const amount of ['2,5', '2.5', '0,25', '0.25']) {
+        const transcript = 'Non assume più Zeprova ' + amount + ' mg, prende Telfinto 5 mg.';
+        const { medications } = buildVisitTranscriptDraft({ transcript });
+        assert.deepEqual(medications.map(m => [m.drugQuery, m.dosage, m.therapyState]), [
+            ['Zeprova', amount + ' mg', 'inactive'], ['Telfinto', '5 mg', 'active'],
+        ], transcript);
+    }
+});
+
+test('il nome generico della terapia non riapre una frase già negata o sospesa', () => {
+    for (const [verb, state] of [
+        ['Non prosegue', 'inactive'], ['Non inizia', 'inactive'], ['Non continua', 'inactive'],
+        ['Non interrompe', 'uncertain'], ['Valuta se inizia', 'uncertain'],
+        ['Sospende il farmaco', 'inactive'], ['Interrompe la terapia con', 'inactive'],
+        ['Non ha ancora iniziato la terapia con', 'uncertain'],
+        ['Nega di assumere il farmaco', 'uncertain'],
+        ['Assume solo al bisogno il farmaco', 'uncertain'],
+        ['Prosegue il farmaco', 'active'], ['Continua la terapia con', 'active'],
+    ]) {
+        const transcript = verb + ' Zeprova 0,25 mg.';
+        assert.deepEqual(buildVisitTranscriptDraft({ transcript }).medications.map(m =>
+            [m.drugQuery, m.dosage, m.therapyState]), [['Zeprova', '0,25 mg', state]], transcript);
+    }
+});
