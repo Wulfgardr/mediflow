@@ -1117,7 +1117,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
     /// satisfied by the very clipping it is meant to catch.
     func testWorklistLastRowClearsTheFloatingTabBarAtAX5() throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "compact-only layout contract")
-        app.launchEnvironment["MEDIFLOW_APPLE_UITEST_LONG_WORKLIST"] = "1"
+        app.launchEnvironment["MEDIFLOW_APPLE_UITEST_LONG_WORKLIST"] = "8"
         launch(seedPatients: true, section: "patients", dynamicTypeSize: "accessibility5")
         XCTAssertTrue(sectionView("clinical-workspace-patients-view").waitForExistence(timeout: 20))
         let readingFrame = app.worklistReadingFrame()
@@ -1132,9 +1132,8 @@ final class MediFlowMobileAppUITests: XCTestCase {
         // The final row must start out of reach, otherwise this gate proves
         // nothing about scrolling.
         let lastRow = app.buttons["patient-cell-uitest-scroll-8"]
-        XCTAssertTrue(lastRow.waitForExistence(timeout: 15))
         XCTAssertFalse(
-            lastRow.isHittable && readingFrame.contains(lastRow.frame),
+            lastRow.exists && lastRow.isHittable && readingFrame.contains(lastRow.frame),
             "precondition: at AX5 the last row must require scrolling; if it is already clear, "
                 + "this gate cannot detect the defect"
         )
@@ -1142,7 +1141,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
         let anchorBefore = anchor.frame
         attachScreenshot(named: "ax5-worklist-at-rest")
         app.swipeUp()
-        let anchorAfter = anchor.frame
+        let anchorAfter = anchor.exists ? anchor.frame : .zero
         attachScreenshot(named: "ax5-worklist-after-swipe")
 
         let geometry = """
@@ -1164,13 +1163,9 @@ final class MediFlowMobileAppUITests: XCTestCase {
 
         // And the final row must end up genuinely usable: hittable and wholly
         // above the floating tab bar.
-        var previous = anchorAfter.minY
         for _ in 0..<12 {
-            if lastRow.isHittable && readingFrame.contains(lastRow.frame) { break }
+            if lastRow.exists && lastRow.isHittable && readingFrame.contains(lastRow.frame) { break }
             app.swipeUp()
-            let current = anchor.frame.minY
-            if abs(current - previous) < 0.5 { break }
-            previous = current
         }
         attachScreenshot(named: "ax5-worklist-at-end")
         XCTAssertTrue(lastRow.isHittable, "the last patient row must become hittable at AX5")
@@ -1882,8 +1877,19 @@ final class MediFlowMobileAppUITests: XCTestCase {
                       "Detail should show the AI insight summary when present")
     }
 
+    func testLargeWorklistBuildsOnlyTheRowsNearTheScreen() {
+        app.launchEnvironment["MEDIFLOW_APPLE_UITEST_LONG_WORKLIST"] = "1500"
+        launch(seedPatients: true, section: "patients")
+        XCTAssertTrue(app.buttons["patient-cell-uitest-1"].waitForExistence(timeout: 60))
+        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "patient-cell-"))
+        XCTAssertLessThan(rows.count, 100, "rows far below the screen must not be built")
+        app.swipeUp()
+        XCTAssertTrue(rows.firstMatch.exists)
+        XCTAssertLessThan(rows.count, 100, "scrolling must not build the whole archive")
+    }
+
     func testPatientSortMenuUsesReadableLabelAndChangesOrder() {
-        app.launchEnvironment["MEDIFLOW_APPLE_UITEST_LONG_WORKLIST"] = "1"
+        app.launchEnvironment["MEDIFLOW_APPLE_UITEST_LONG_WORKLIST"] = "8"
         launch(seedPatients: true, section: "patients")
         XCTAssertTrue(sectionView("clinical-workspace-patients-view").waitForExistence(timeout: 20))
 
