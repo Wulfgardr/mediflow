@@ -470,7 +470,7 @@ struct PairedPatientsWorklistView: View {
                     )
                 )
                 #else
-                VStack(alignment: .leading, spacing: 0) { rows }
+                LazyVStack(alignment: .leading, spacing: 0) { rows }
                     .mobileChartIsland()
                 #endif
             }
