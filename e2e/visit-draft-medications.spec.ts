@@ -32,5 +32,10 @@ test('la bozza distingue sospensione e inizio, conserva i decimali e non importa
     await expect(rows.filter({ has: page.getByText('Telfinto 10 mg', { exact: true }) })).toContainText('Assunzione da confermare');
     await first.getByText('Leggi la frase', { exact: true }).click();
     await expect(first.getByText(sentence, { exact: true })).toBeVisible();
+    await page.locator('#dictated-draft').fill('Assume Zeprova 0, 25 mg.');
+    await expect(rows).toHaveCount(0);
+    await page.getByRole('button', { name: 'Elabora bozza', exact: true }).click();
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toContainText(['Dose da verificare nella frase originale.']);
     await expect(editor).toHaveValue('');
 });

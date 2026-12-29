@@ -76,7 +76,7 @@ export interface VisitTranscriptDraftResult {
 
 const MAX_TRANSCRIPT_CHARS = 12_000;
 const DRUG_CONTEXT_REGEX = /\b(?:(non)\s+(?:[èe]\s+)?)?(?:(assume|prende|continua|prosegue|inizia|introdurre|sospende|interrompe)|assunzione|(?:in\s+)?terapia\s+con|farmac[oi])\s+(?:pi[ùu]\s+)?/giu;
-const DOSAGE_REGEX = /\b\d+(?:[,.]\d+)?\s*(?:mg|mcg|g|ml|ui|u|cp|cpr|cps|gtt|fiale?|spruzzi?)\b/gi;
+const DOSAGE_REGEX = /(?<![.,/])\b\d+(?:[,.]\d+)?\s*(?:mg|mcg|g|ml|ui|u|cp|cpr|cps|gtt|fiale?|spruzzi?)\b/gi;
 const SECTION_PREFIX_REGEX = /^\s*([SOAP])\s*[:\-]\s*(.+)$/i;
 
 function normalizeText(value: string): string {
@@ -107,12 +107,8 @@ function normalizeTranscript(input: VisitTranscriptDraftInput): string {
         .slice(0, MAX_TRANSCRIPT_CHARS);
 }
 
-function splitClinicalSentences(value: string): string[] {
-    return value
-        .split(/(?<=[.!?])\s+|\n+/)
-        .map(compactLine)
-        .filter((item) => item.length > 0);
-}
+const splitClinicalSentences = (value: string, separator = /(?<=[.!?])\s+|\n+/) =>
+    value.split(separator).map(compactLine).filter(Boolean);
 
 function addSectionLine(sections: VisitDraftSections, key: keyof VisitDraftSections, value: string) {
     const line = compactLine(value);
@@ -121,19 +117,16 @@ function addSectionLine(sections: VisitDraftSections, key: keyof VisitDraftSecti
     }
 }
 
-function classifySentence(sentence: string): keyof VisitDraftSections {
+function classify<Label extends string>(sentence: string, rules: readonly (readonly [Label, RegExp])[], fallback: Label): Label {
     const normalized = normalizeText(sentence);
-    if (/\b(pa|pressione|fc|fr|sat|spo2|temperatura|febbre|auscult|edem|obiettiv|mmhg|bpm|kg|esame)\b/.test(normalized)) {
-        return 'objective';
-    }
-    if (/\b(valut\w*|compatibil\w*|probabil\w*|diagnos\w*|riacut\w*|scompens\w*|infezion\w*|dolore|quadro)\b/.test(normalized)) {
-        return 'assessment';
-    }
-    if (/\b(piano|prosegu\w*|continua\w*|inizia\w*|sospend\w*|controll\w*|follow|richied\w*|prescriv\w*|rived\w*|monitor\w*|terapia)\b/.test(normalized)) {
-        return 'plan';
-    }
-    return 'subjective';
+    return rules.find(([, pattern]) => pattern.test(normalized))?.[0] ?? fallback;
 }
+
+const sectionRules = [
+    ['objective', /\b(pa|pressione|fc|fr|sat|spo2|temperatura|febbre|auscult|edem|obiettiv|mmhg|bpm|kg|esame)\b/],
+    ['assessment', /\b(valut\w*|compatibil\w*|probabil\w*|diagnos\w*|riacut\w*|scompens\w*|infezion\w*|dolore|quadro)\b/],
+    ['plan', /\b(piano|prosegu\w*|continua\w*|inizia\w*|sospend\w*|controll\w*|follow|richied\w*|prescriv\w*|rived\w*|monitor\w*|terapia)\b/],
+] as const;
 
 export function buildVisitDraftSections(transcript: string): VisitDraftSections {
     const sections: VisitDraftSections = {
@@ -162,7 +155,7 @@ export function buildVisitDraftSections(transcript: string): VisitDraftSections 
     }
 
     for (const sentence of splitClinicalSentences(transcript)) {
-        addSectionLine(sections, classifySentence(sentence), sentence);
+        addSectionLine(sections, classify<keyof VisitDraftSections>(sentence, sectionRules, 'subjective'), sentence);
     }
 
     return sections;
@@ -182,45 +175,32 @@ export function formatVisitDraftText(sections: VisitDraftSections): string {
 }
 
 function cleanDrugMention(value: string): string {
-    return value
+    return compactLine(value
         .replace(/\b(?:(?:solo\s+)?al\s+bisogno|se\s+necessario|farmac[oi]|(?:in\s+)?terapia\s+con)\b/giu, ' ')
         .replace(/\b(?:la|il|lo|gli|le|un|una|del|della|dei|degli|delle|al|alla|alle|ai)\b/gi, ' ')
         .replace(/\b(?:come da|senza variazioni|domiciliare|abituale|attuale)\b/gi, ' ')
         .replace(/\b(?:due|tre|quattro|cinque|sei|volte?|giorno|giorni|mattino|sera|pranzo|colazione|ogni|ore)\b/gi, ' ')
-        .replace(/:|,(?!\d)/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim();
+        .replace(/:|,(?!\d)/g, ' '));
 }
 
-function splitDrugMentions(value: string): string[] {
-    const mention = cleanDrugMention(value);
-    if (!mention) return [];
+const medicationSeparator = /\s+(?:ed?|(?<!\bterapia\s)con|pi[ùu])\s+|,(?=\s*\p{L}[\p{L}'’-]+(?:\s+\p{L}+){0,2}\s+\d)|(?<!\d)[/+](?!\s*\d)/iu;
+const medicationSentenceEnd = /(?<=[.!?])(?!(?<=\d\.)\s+\d)\s+|\n+/u;
 
-    const parts = mention
-        .split(/\s+(?:e|ed|con|piu|più)\s+|,(?!\d)|[;/+]+/i)
-        .map(cleanDrugMention)
-        .filter((part) => part.length >= 3);
-
-    return parts.length > 1 ? parts : [mention];
-}
-
-function classifyTherapyState(clause: string): TherapySuggestionState {
-    const text = normalizeText(clause);
-    if (/\?|\b(?:valuta(?:re)?|eventual\w*|se necessario|al bisogno|da verificare|da confermare|incert\w*)\b/.test(text)) return 'uncertain';
-    if (/\bnon (?:assume|prende|continua|prosegue|inizia|(?:e )?(?:in )?terapia con)\b/.test(text)) return 'inactive';
-    if (/\b(?:non|nega)\b/.test(text)) return 'uncertain';
-    if (/\b(?:sospend\w*|sospes[ao]|interromp\w*|interrott[ao]|stop|terminat[ao]|conclus[ao])\b/.test(text)) return 'inactive';
-    if (/\b(?:sostit\w*|switch|passa a|passare a|scalare|titolare)\b/.test(text)) return 'transition';
-    return 'active';
-}
+const therapyRules = [
+    ['uncertain', /\?|\b(?:valuta(?:re)?|eventual\w*|se necessario|al bisogno|da verificare|da confermare|incert\w*)\b/],
+    ['inactive', /\bnon (?:assume|prende|continua|prosegue|inizia|(?:e )?(?:in )?terapia con)\b/],
+    ['uncertain', /\b(?:non|nega)\b/],
+    ['inactive', /\b(?:sospend\w*|sospes[ao]|interromp\w*|interrott[ao]|stop|terminat[ao]|conclus[ao])\b/],
+    ['transition', /\b(?:sostit\w*|switch|passa a|passare a|scalare|titolare)\b/],
+] as const;
 
 function* drugInstructions(sentence: string) {
-    for (const part of sentence.split(/;|\.(?!\d)/u)) {
+    for (const part of sentence.split(/;|\.(?!\s*\d)/u)) {
         const actions = [...part.matchAll(DRUG_CONTEXT_REGEX)].filter(([, negative, verb], i) => !i || negative || verb);
         for (const [index, action] of actions.entries()) {
             const end = actions[index + 1]?.index;
             const start = index ? action.index : part.lastIndexOf(',', action.index) + 1;
-            const state = classifyTherapyState(part.slice(start, end));
+            const state = classify<TherapySuggestionState>(part.slice(start, end), therapyRules, 'active');
             const phrase = part.slice(action.index + action[0].length, end).replace(/\b(?:ed?|ma|poi|quindi|invece)(?:\s+(?:poi|quindi|invece))?\s*$/iu, '');
             yield { phrase, state };
         }
@@ -234,27 +214,32 @@ export function extractVisitMedicationCandidates(
     const seen = new Set<string>();
     const candidates: VisitMedicationCandidate[] = [];
 
-    for (const sentence of splitClinicalSentences(transcript)) {
+    for (const sentence of splitClinicalSentences(transcript, medicationSentenceEnd)) {
         for (const { phrase, state } of drugInstructions(sentence)) {
-            for (const mention of splitDrugMentions(phrase)) {
-                const dosage = mention.match(DOSAGE_REGEX)?.[0]?.replace(/\s+/g, ' ');
+            for (const value of phrase.split(medicationSeparator)) {
+                const mention = cleanDrugMention(value);
+                const quantities = mention.match(DOSAGE_REGEX) ?? [];
                 const drugQuery = cleanDrugMention(mention.replace(DOSAGE_REGEX, ' '));
+                const ambiguous = quantities.length > 1 || /(?<![\p{L}\d])\d/u.test(drugQuery);
+                const dosage = ambiguous ? undefined : quantities[0];
                 const key = normalizeText(`${drugQuery}|${dosage || ''}|${state}|${sentence}`);
                 if (!drugQuery || seen.has(key)) continue;
                 seen.add(key);
 
                 const baseCandidate: VisitMedicationCandidate = {
-                    drugMention: mention,
+                    drugMention: ambiguous ? value.trim() : mention,
                     drugQuery,
                     dosage,
                     therapyState: state,
-                    confidence: dosage ? 'high' : 'medium',
+                    confidence: ambiguous ? 'low' : dosage ? 'high' : 'medium',
                     evidence: sentence,
                     matchType: 'none',
                     canApply: false,
-                    blockedReason: 'Candidato derivato da transcript: richiede revisione manuale prima di qualunque import terapia.',
+                    blockedReason: ambiguous ? 'Dose da verificare nella frase originale.'
+                        : 'Proposta tratta dalla trascrizione, richiede revisione manuale.',
                 };
 
+                if (ambiguous) { candidates.push(baseCandidate); continue; }
                 const terms = buildDrugSearchTerms(baseCandidate).map(normalizeText);
                 const scopedCatalog = terms.length === 0 ? drugCatalog : drugCatalog.filter(drug => {
                     const haystack = normalizeText([drug.name, drug.activePrinciple, drug.packaging, drug.aic, drug.atc].join(' '));
@@ -341,7 +326,7 @@ export function buildVisitSessionSummary(events: VisitSessionEvent[] = []): Visi
 export function collectVisitTranscriptDrugSearchTerms(input: VisitTranscriptDraftInput): string[] {
     const transcript = normalizeTranscript(input);
     const candidates = extractVisitMedicationCandidates(transcript);
-    return [...new Set(candidates.flatMap(buildDrugSearchTerms))].slice(0, 12);
+    return [...new Set(candidates.filter(item => item.confidence !== 'low').flatMap(buildDrugSearchTerms))].slice(0, 12);
 }
 
 export function buildVisitTranscriptDraft(input: VisitTranscriptDraftInput): VisitTranscriptDraftResult {

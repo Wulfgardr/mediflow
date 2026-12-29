@@ -163,7 +163,7 @@ test('il nome generico della terapia non riapre una frase già negata o sospesa'
     }
 });
 
-test('la dose decimale non seleziona dal catalogo un prodotto cento volte più concentrato', () => {
+test('la dose decimale non seleziona dal catalogo un prodotto con una dose cento volte maggiore', () => {
     const integer = { name: 'Zeprova 25 mg', aic: '000000085' };
     const decimal = { name: 'Zeprova 0,25 mg', aic: '000000086' };
     for (const amount of ['0,25', '0.25']) {
@@ -175,4 +175,28 @@ test('la dose decimale non seleziona dal catalogo un prodotto cento volte più c
         assert.equal(found.match?.aic, decimal.aic);
         assert.equal(found.canApply, false);
     }
+});
+
+test('una quantità ambigua resta nella frase, senza proporre il prodotto del numero finale', () => {
+    const drugCatalog = ['25', '5', '2'].map((amount, i) => ({ name: 'Zeprova ' + amount + ' mg', aic: '00000000' + i }));
+    for (const amount of ['0, 25', '0 ,25', '0 , 25', '0. 25', ',25', '.25', '0,2 5', '1/2', '0,25/5', '2,5-5', '1 o 2', '2 mg o 5']) {
+        const transcript = 'Assume Zeprova ' + amount + ' mg.';
+        const { medications } = buildVisitTranscriptDraft({ transcript, drugCatalog });
+        assert.equal(medications.length, 1, transcript);
+        const [proposal] = medications;
+        assert.equal(proposal.matchType, 'none', transcript);
+        assert.equal(proposal.match, undefined, transcript);
+        assert.equal(proposal.dosage, undefined, transcript);
+        assert.equal(proposal.confidence, 'low', transcript);
+        assert.equal(proposal.canApply, false);
+        assert.equal(proposal.evidence, transcript);
+        assert.deepEqual(collectVisitTranscriptDrugSearchTerms({ transcript }), []);
+    }
+});
+
+test('una lista separata da virgole non fonde due farmaci né scambia le dosi con le quantità decimali', () => {
+    const transcript = 'Assume Zeprova 0,25 mg, Telfinto 2,5 mg e Bluvento 5 mg.';
+    assert.deepEqual(buildVisitTranscriptDraft({ transcript }).medications.map(m => [m.drugQuery, m.dosage]), [
+        ['Zeprova', '0,25 mg'], ['Telfinto', '2,5 mg'], ['Bluvento', '5 mg'],
+    ]);
 });

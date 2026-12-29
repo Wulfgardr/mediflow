@@ -799,7 +799,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                                         <p className="mt-1 text-xs leading-5 text-[color:var(--lume-ink-muted)]">
                                             <PrivacyBlur>{candidate.match
                                                 ? `${candidate.match.name}${candidate.match.atc ? ` · ATC ${candidate.match.atc}` : ''}`
-                                                : 'Non trovato nel catalogo'}</PrivacyBlur>
+                                                : candidate.confidence === 'low' ? candidate.blockedReason : 'Nessuna corrispondenza proposta'}</PrivacyBlur>
                                         </p>
                                         <details>
                                             <summary>Leggi la frase</summary>
