@@ -132,12 +132,7 @@ const sectionRules = [
 ] as const;
 
 export function buildVisitDraftSections(transcript: string): VisitDraftSections {
-    const sections: VisitDraftSections = {
-        subjective: [],
-        objective: [],
-        assessment: [],
-        plan: [],
-    };
+    const sections: VisitDraftSections = { subjective: [], objective: [], assessment: [], plan: [] };
 
     for (const line of transcript.split(/\n+/)) {
         const match = line.match(SECTION_PREFIX_REGEX);
@@ -180,7 +175,11 @@ function cleanDrugMention(value: string): string {
         .replace(/:\s*|,(?!\d)|\/\s*(?:die|giorno|ora)\b/gi, ' '));
 }
 
-const medicationSeparator = /\s+(?:ed?|ma anche|ma(?=\s+non\b)|(?<!\bterapia\s)con|(?<!\bnon\s)pi[ùu])\s+|,(?!\s*(?:poi|quindi|dopo|per|tra|fra|ogni|da|alle)\b)(?=\s*\p{L}[\p{L}'’-]+(?:\s+\p{L}+){0,2}\s+\d)|(?<!\d)[/+](?!\s*(?:\d|(?:ml|g|l|die|giorno|ora)\b))/iu;
+const medicationJoin = /\s+(?:ed?|ma anche|ma(?=\s+non\b)|(?<!\bterapia\s)con|(?<!\bnon\s)pi[ùu])\s+|(?<!\d)[/+](?!\s*(?:\d|(?:ml|g|l|die|giorno|ora)\b))/;
+const medicationQualifier = /(?:poi|quindi|dopo|per|tra|fra|ogni|da|alle|al|alla|in|se|solo|come|forse|eventualmente|senza|fino|a|oppure|invece|un[oa]?|due|tre|mezzo|zero|punto|virgola)\b/;
+const namedWithDose = /\p{L}[\p{L}'’-]+(?:\s+\p{L}+){0,2}\s+\d/;
+const bareName = /(?!(?:sospes[ao]|interrott[ao]|terminat[ao]|conclus[ao]|stop|va|era|è|non(?!\s+pi[ùu])|sospendere|interrompere|di)(?!\p{L}))\p{L}[\p{L}'’-]+/;
+const medicationSeparator = new RegExp(String.raw`${medicationJoin.source}|,(?=\s*(?!${medicationQualifier.source})(?:${namedWithDose.source}|${bareName.source}))`, 'iu');
 const medicationSentenceEnd = /(?<=[.!?])(?!(?<=\d\.)\s+\d)\s+|\n+/u;
 
 const uncertainPrefix = /\?|\b(?:forse|mai|bensi|se|non (?:assume|prende) (?:regolarmente|correttamente|solo)|valuta(?:re)?|eventual\w*|al bisogno|da verificare|da confermare|incert\w*)\b/;
@@ -196,7 +195,7 @@ const therapyRules = [
 ] as const;
 
 const conditionalAside = /\b(?:se\s+[^,]{1,100}|eventualmente|forse|da verificare|da confermare)\s*,\s*$/iu;
-const perVolume = /\/\s*(?:\d+(?:[.,]\d+)?\s*)?(?:ml|g|l)\b/iu;
+const ambiguousStrength = /\/\s*(?:ml|g|l)\b|[/+:]\s*\d|\d\s*[-–—]\s*\d|(?<!\d)[.,]\d|[.,]\s+\d/iu;
 const clauseBreak = /,(?!\s*\d)|\b(?:ed?|ma|però|poi|quindi|invece)(?!\p{L})/giu;
 
 function* drugInstructions(sentence: string) {
@@ -235,7 +234,7 @@ export function extractVisitMedicationCandidates(
             const mention = cleanDrugMention(value);
             const quantities = mention.match(DOSAGE_REGEX) ?? [];
             const drugQuery = cleanDrugMention(mention.replace(DOSAGE_REGEX, ' '));
-            const ambiguous = quantities.length > 1 || perVolume.test(value) || /\b(?:punto|virgola|zero)\b|(?<![\p{L}\d])\d/iu.test(drugQuery);
+            const ambiguous = quantities.length > 1 || ambiguousStrength.test(value) || /\b(?:punto|virgola|zero)\b|(?<![\p{L}\d])\d/iu.test(drugQuery);
             const dosage = ambiguous ? undefined : quantities[0];
             const key = normalizeText([drugQuery, dosage, state, sentence].join('|'));
             if (!drugQuery || seen.has(key)) continue;
@@ -258,7 +257,7 @@ export function extractVisitMedicationCandidates(
             if (!strength) { candidates.push(baseCandidate); continue; }
             const scopedCatalog = drugCatalog.filter(drug => {
                 const label = [drug.name, drug.packaging].join(' ');
-                return !perVolume.test(label) && extractClinicalDosageNeedles(label).join() === strength;
+                return !ambiguousStrength.test(label) && extractClinicalDosageNeedles(label).join() === strength;
             });
             const match = selectTherapyCatalogMatch(baseCandidate, scopedCatalog);
             if (match) {

@@ -261,7 +261,7 @@ test('un cambio di terapia o una quantità successiva non cambia il primo farmac
         assert.deepEqual(states(verb + ' Zeprova 10 mg.'), ['inactive'], verb);
     }
     assert.deepEqual(states('Non assume Zeprova 10 mg, bensì Telfinto 5 mg.'), ['inactive', 'uncertain']);
-    assert.deepEqual(states('Continua Zeprova 10 mg, Telfinto sospeso ieri.'), ['uncertain']);
+    assert.deepEqual(states('Continua Zeprova 10 mg, Telfinto sospeso ieri.'), ['active', 'uncertain']);
     assert.deepEqual(states('Se assume Zeprova 10 mg.'), ['uncertain']);
     const transcript = 'Assume Zeprova 5 mg per 7 giorni, poi 10 mg.';
     const proposal = onlyMedication(transcript);
@@ -379,5 +379,54 @@ test('senza dosaggio la bozza ignora anche un catalogo già caricato', () => {
         const proposal = onlyMedication(transcript, drugCatalog);
         assert.equal(proposal.match, undefined);
         assert.deepEqual(collectVisitTranscriptDrugSearchTerms({ transcript }), []);
+    }
+});
+test('la virgola separa i farmaci anche quando una o più dosi non sono dette', () => {
+    const catalog = ['Zeprova 5 mg', 'Telfinto 5 mg', 'Bluvento 20 mg'].map((name, i) => ({ name, aic: '00000000' + i }));
+    for (const [lead, state] of [['Assume', 'active'], ['Sospende', 'inactive'], ['Forse prende', 'uncertain']]) {
+        for (const dose of ['', '5 mg', '0,25 mg']) {
+            for (const tail of ['', ', Bluvento 20 mg', ' e Bluvento 20 mg']) {
+                const transcript = lead + ' Zeprova' + (dose && ' ' + dose) + ', Telfinto' + tail + '.';
+                const { medications } = buildVisitTranscriptDraft({ transcript, drugCatalog: catalog });
+                assert.deepEqual(medications.map(m => [m.drugQuery, m.dosage, m.therapyState]), [
+                    ['Zeprova', dose || undefined, state], ['Telfinto', undefined, state],
+                    ...(tail ? [['Bluvento', '20 mg', state]] : []),
+                ], transcript);
+                assert.equal(medications[1]?.match, undefined);
+                assert.ok(medications.every(m => !m.canApply));
+            }
+        }
+    }
+});
+
+test('le precisazioni tra virgole restano legate al medicinale', () => {
+    for (const suffix of ['se necessario', 'al bisogno', 'da verificare', 'forse', 'eventualmente', 'sospeso ieri', 'va sospeso', 'è stato sospeso', 'interrotta', 'non sospendere']) {
+        const proposal = onlyMedication('Assume Zeprova 5 mg, ' + suffix + '.');
+        assert.equal(proposal.therapyState, 'uncertain', suffix);
+    }
+    for (const suffix of ['poi 10 mg', 'quindi 10 mg', 'dopo 7 giorni 10 mg', 'per 5 giorni 10 mg', 'fino a 10 mg', 'oppure 10 mg']) {
+        const proposal = onlyMedication('Assume Zeprova 5 mg, ' + suffix + '.');
+        assert.equal(proposal.dosage, undefined, suffix);
+        assert.equal(proposal.confidence, 'low', suffix);
+    }
+});
+
+test('anche un nome composto senza dose resta distinto, in mezzo o alla fine della lista', () => {
+    const transcript = 'Assume Zeprova 0,25 mg,acido folico, Telfinto, ferro solfato, con Bluvento.';
+    assert.deepEqual(states(transcript).map(m => [m.drugQuery, m.dosage]), [
+        ['Zeprova', '0,25 mg'], ['acido folico', undefined], ['Telfinto', undefined], ['ferro solfato', undefined], ['Bluvento', undefined],
+    ]);
+});
+
+test('una virgola spezzata o una frazione sulla confezione non vale come dose intera', () => {
+    for (const [dose, packaging] of [
+        ['5 mg', '62, 5 MG COMPRESSE'], ['75 mg', '8, 75 MG PASTIGLIE'],
+        ['25 mg', '0 ,25 mg'], ['25 mg', '0. 25 mg'], ['5 mg', '1/5 mg'], ['5 mg', '2,5-5 mg'],
+    ] as const) {
+        const transcript = 'Assume Zeprova ' + dose + '.';
+        const wrong = { name: 'Zeprova', packaging, aic: '000000091' };
+        const exact = { name: 'Zeprova', packaging: dose, aic: '000000092' };
+        assert.equal(onlyMedication(transcript, [wrong]).match, undefined, packaging);
+        assert.equal(onlyMedication(transcript, [wrong, exact]).match?.aic, exact.aic, packaging);
     }
 });

@@ -39,6 +39,13 @@ test('la bozza distingue sospensione e inizio, conserva i decimali e non importa
     expect(await masked.evaluateAll(items => items.every(item =>
         getComputedStyle(item).filter.includes('blur') && item.querySelector('[aria-hidden="true"][inert]')))).toBe(true);
     await page.getByRole('button', { name: 'Disattiva modalità riservata', exact: true }).click();
+    await page.locator('#dictated-draft').fill('Assume Zeprova 0,25 mg, Telfinto.');
+    await expect(rows).toHaveCount(0);
+    await page.getByRole('button', { name: 'Elabora bozza', exact: true }).click();
+    await expect(rows).toHaveCount(2);
+    await expect(rows.first().getByText('Zeprova 0,25 mg', { exact: true })).toBeVisible();
+    await expect(rows.last().getByText('Telfinto', { exact: true })).toBeVisible();
+    await expect(rows.last()).toContainText('Nessuna corrispondenza proposta');
     await page.locator('#dictated-draft').fill('Assume Zeprova 0, 25 mg.');
     await expect(rows).toHaveCount(0);
     await page.getByRole('button', { name: 'Elabora bozza', exact: true }).click();
