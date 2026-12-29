@@ -6,6 +6,8 @@ import {
     selectTherapyCatalogMatch,
 } from './domain/documents/patient-smart-import-matching';
 
+import { extractClinicalDosageNeedles } from './domain/documents/clinical-text-normalization';
+
 export const VISIT_TRANSCRIPT_DRAFT_SCHEMA_VERSION = 'mediflow.visit_transcript_draft.v1';
 
 export type VisitSessionEventType = 'start' | 'pause' | 'resume' | 'stop';
@@ -122,6 +124,7 @@ function classify<Label extends string>(sentence: string, rules: readonly (reado
     return rules.find(([, pattern]) => pattern.test(normalized))?.[0] ?? fallback;
 }
 
+const sectionKeys: Record<string, keyof VisitDraftSections> = { S: 'subjective', O: 'objective', A: 'assessment', P: 'plan' };
 const sectionRules = [
     ['objective', /\b(pa|pressione|fc|fr|sat|spo2|temperatura|febbre|auscult|edem|obiettiv|mmhg|bpm|kg|esame)\b/],
     ['assessment', /\b(valut\w*|compatibil\w*|probabil\w*|diagnos\w*|riacut\w*|scompens\w*|infezion\w*|dolore|quadro)\b/],
@@ -140,13 +143,7 @@ export function buildVisitDraftSections(transcript: string): VisitDraftSections 
         const match = line.match(SECTION_PREFIX_REGEX);
         if (!match) continue;
         const [, prefix, text] = match;
-        const key = prefix.toUpperCase() === 'S'
-            ? 'subjective'
-            : prefix.toUpperCase() === 'O'
-                ? 'objective'
-                : prefix.toUpperCase() === 'A'
-                    ? 'assessment'
-                    : 'plan';
+        const key = sectionKeys[prefix.toUpperCase()];
         addSectionLine(sections, key, text);
     }
 
@@ -176,26 +173,30 @@ export function formatVisitDraftText(sections: VisitDraftSections): string {
 
 function cleanDrugMention(value: string): string {
     return compactLine(value
-        .replace(/\b(?:(?:solo\s+)?al\s+bisogno|se\s+necessario|farmac[oi]|(?:in\s+)?terapia\s+con)\b/giu, ' ')
+        .replace(/\b(?:(?:solo\s+)?al\s+bisogno|se\s+necessario|non\s+pi[ùu]\s+|farmac[oi]|(?:in\s+)?terapia\s+con)\b/giu, ' ')
         .replace(/\b(?:la|il|lo|gli|le|un|una|del|della|dei|degli|delle|al|alla|alle|ai)\b/gi, ' ')
         .replace(/\b(?:come da|senza variazioni|domiciliare|abituale|attuale)\b/gi, ' ')
         .replace(/\b(?:due|tre|quattro|cinque|sei|volte?|giorno|giorni|mattino|sera|pranzo|colazione|ogni|ore)\b/gi, ' ')
-        .replace(/:|,(?!\d)/g, ' '));
+        .replace(/:\s*|,(?!\d)|\/\s*(?:die|giorno|ora)\b/gi, ' '));
 }
 
-const medicationSeparator = /\s+(?:ed?|ma anche|(?<!\bterapia\s)con|pi[ùu])\s+|,(?!\s*(?:poi|quindi|dopo|per|tra|fra|ogni|da|alle)\b)(?=\s*\p{L}[\p{L}'’-]+(?:\s+\p{L}+){0,2}\s+\d)|(?<!\d)[/+](?!\s*\d)/iu;
+const medicationSeparator = /\s+(?:ed?|ma anche|ma(?=\s+non\b)|(?<!\bterapia\s)con|(?<!\bnon\s)pi[ùu])\s+|,(?!\s*(?:poi|quindi|dopo|per|tra|fra|ogni|da|alle)\b)(?=\s*\p{L}[\p{L}'’-]+(?:\s+\p{L}+){0,2}\s+\d)|(?<!\d)[/+](?!\s*(?:\d|(?:ml|g|l|die|giorno|ora)\b))/iu;
 const medicationSentenceEnd = /(?<=[.!?])(?!(?<=\d\.)\s+\d)\s+|\n+/u;
 
 const uncertainPrefix = /\?|\b(?:forse|mai|bensi|se|non (?:assume|prende) (?:regolarmente|correttamente|solo)|valuta(?:re)?|eventual\w*|al bisogno|da verificare|da confermare|incert\w*)\b/;
+const taking = String.raw`\b(?:assume|riprende|prende|inizia|continua|prosegue|in terapia)\b`;
+const stopping = String.raw`\b(?:sospend\w*|sospes[ao]|interromp\w*|interrott[ao]|stop|conclus[ao]|terminat[ao])\b`;
 const therapyRules = [
-    ['uncertain', /\b(?:assume|riprende|prende|inizia|continua|prosegue|in terapia)\b.*\b(?:sospes[ao]|interrott[ao]|conclus[ao]|terminat[ao])\b/],
+    ['uncertain', new RegExp(`${taking}.*${stopping}|${stopping}.*${taking}`)],
     ['uncertain', uncertainPrefix],
     ['inactive', /\bnon (?:assume|riprende|prende|continua|prosegue|inizia|(?:e['’]? )?(?:in )?terapia con)\b/],
     ['uncertain', /\b(?:non|nega)\b/],
-    ['inactive', /\b(?:sospend\w*|sospes[ao]|interromp\w*|interrott[ao]|stop|terminat[ao]|conclus[ao])\b/],
-    ['transition', /\b(?:sostit\w*|switch|passa a|passare a|scalare|titolare)\b/],
+    ['transition', /\b(?:sostit\w*|switch|passa a|passare a|al suo posto|scalare|titolare)\b/],
+    ['inactive', new RegExp(stopping)],
 ] as const;
 
+const conditionalAside = /\b(?:se\s+[^,]{1,100}|eventualmente|forse|da verificare|da confermare)\s*,\s*$/iu;
+const perVolume = /\/\s*(?:\d+(?:[.,]\d+)?\s*)?(?:ml|g|l)\b/iu;
 const clauseBreak = /,(?!\s*\d)|\b(?:ed?|ma|però|poi|quindi|invece)(?!\p{L})/giu;
 
 function* drugInstructions(sentence: string) {
@@ -205,7 +206,7 @@ function* drugInstructions(sentence: string) {
         for (const match of part.matchAll(DRUG_CONTEXT_REGEX)) {
             if (from && match[1]) continue;
             const before = part.slice(from, match.index);
-            const gap = [...before.matchAll(clauseBreak)].at(-1);
+            const gap = [...before.matchAll(clauseBreak)].at(conditionalAside.test(before) ? -2 : -1);
             const start = gap ? from + gap.index : from ? match.index : 0;
             const after = match.index + match[0].length;
             const keepPrefix = !from && uncertainPrefix.test(normalizeText(before));
@@ -234,7 +235,7 @@ export function extractVisitMedicationCandidates(
             const mention = cleanDrugMention(value);
             const quantities = mention.match(DOSAGE_REGEX) ?? [];
             const drugQuery = cleanDrugMention(mention.replace(DOSAGE_REGEX, ' '));
-            const ambiguous = quantities.length > 1 || /(?<![\p{L}\d])\d/u.test(drugQuery);
+            const ambiguous = quantities.length > 1 || perVolume.test(value) || /\b(?:punto|virgola|zero)\b|(?<![\p{L}\d])\d/iu.test(drugQuery);
             const dosage = ambiguous ? undefined : quantities[0];
             const key = normalizeText([drugQuery, dosage, state, sentence].join('|'));
             if (!drugQuery || seen.has(key)) continue;
@@ -253,11 +254,11 @@ export function extractVisitMedicationCandidates(
                     : 'Proposta tratta dalla trascrizione, richiede revisione manuale.',
             };
 
-            if (!dosage) { candidates.push(baseCandidate); continue; }
-            const terms = buildDrugSearchTerms(baseCandidate).map(normalizeText);
+            const [strength] = extractClinicalDosageNeedles(dosage);
+            if (!strength) { candidates.push(baseCandidate); continue; }
             const scopedCatalog = drugCatalog.filter(drug => {
-                const haystack = normalizeText([drug.name, drug.activePrinciple, drug.packaging, drug.aic, drug.atc].join(' '));
-                return terms.some(term => haystack.includes(term));
+                const label = [drug.name, drug.packaging].join(' ');
+                return !perVolume.test(label) && extractClinicalDosageNeedles(label).join() === strength;
             });
             const match = selectTherapyCatalogMatch(baseCandidate, scopedCatalog);
             if (match) {
@@ -339,7 +340,7 @@ export function buildVisitSessionSummary(events: VisitSessionEvent[] = []): Visi
 export function collectVisitTranscriptDrugSearchTerms(input: VisitTranscriptDraftInput): string[] {
     const transcript = normalizeTranscript(input);
     const candidates = extractVisitMedicationCandidates(transcript);
-    return [...new Set(candidates.filter(item => item.dosage).flatMap(buildDrugSearchTerms))].slice(0, 12);
+    return [...new Set(candidates.filter(item => extractClinicalDosageNeedles(item.dosage).length).flatMap(buildDrugSearchTerms))].slice(0, 12);
 }
 
 export function buildVisitTranscriptDraft(input: VisitTranscriptDraftInput): VisitTranscriptDraftResult {
