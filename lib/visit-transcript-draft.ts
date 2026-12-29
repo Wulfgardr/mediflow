@@ -1,5 +1,5 @@
 /* WUL-421 */
-import type { SmartImportTherapyExtraction, TherapySuggestionState } from './ai-task-contracts';
+import type { TherapySuggestionState } from './ai-task-contracts';
 import type { AifaDrug } from './db';
 import {
     buildDrugSearchTerms,
@@ -227,27 +227,14 @@ function* drugInstructions(sentence: string) {
     }
 }
 
-function toTherapyExtraction(candidate: VisitMedicationCandidate): SmartImportTherapyExtraction {
-    return {
-        drugMention: candidate.drugMention,
-        drugQuery: candidate.drugQuery,
-        activePrinciple: candidate.activePrinciple,
-        dosage: candidate.dosage,
-        therapyState: candidate.therapyState,
-        confidence: candidate.confidence,
-        evidence: candidate.evidence,
-    };
-}
-
 export function extractVisitMedicationCandidates(
     transcript: string,
     drugCatalog: AifaDrug[] = [],
 ): VisitMedicationCandidate[] {
-    const sentences = splitClinicalSentences(transcript);
     const seen = new Set<string>();
     const candidates: VisitMedicationCandidate[] = [];
 
-    for (const sentence of sentences) {
+    for (const sentence of splitClinicalSentences(transcript)) {
         for (const { phrase, state } of drugInstructions(sentence)) {
             for (const mention of splitDrugMentions(phrase)) {
                 const dosage = mention.match(DOSAGE_REGEX)?.[0]?.replace(/\s+/g, ' ');
@@ -262,32 +249,22 @@ export function extractVisitMedicationCandidates(
                     dosage,
                     therapyState: state,
                     confidence: dosage ? 'high' : 'medium',
-                    evidence: compactLine(sentence),
+                    evidence: sentence,
                     matchType: 'none',
                     canApply: false,
                     blockedReason: 'Candidato derivato da transcript: richiede revisione manuale prima di qualunque import terapia.',
                 };
 
-                const terms = buildDrugSearchTerms(toTherapyExtraction(baseCandidate));
-                const scopedCatalog = terms.length > 0
-                    ? drugCatalog.filter((drug) => {
-                        const haystack = normalizeText(`${drug.name} ${drug.activePrinciple || ''} ${drug.packaging || ''} ${drug.aic || ''} ${drug.atc || ''}`);
-                        return terms.some((term) => haystack.includes(normalizeText(term)));
-                    })
-                    : drugCatalog;
-                const matchCandidate = selectTherapyCatalogMatch(toTherapyExtraction(baseCandidate), scopedCatalog);
-
-                candidates.push(matchCandidate ? {
-                    ...baseCandidate,
-                    activePrinciple: matchCandidate.activePrinciple,
-                    matchType: 'catalog',
-                    match: {
-                        aic: matchCandidate.aic,
-                        name: matchCandidate.name,
-                        activePrinciple: matchCandidate.activePrinciple,
-                        atc: matchCandidate.atc,
-                    },
-                } : baseCandidate);
+                const terms = buildDrugSearchTerms(baseCandidate).map(normalizeText);
+                const scopedCatalog = terms.length === 0 ? drugCatalog : drugCatalog.filter(drug => {
+                    const haystack = normalizeText([drug.name, drug.activePrinciple, drug.packaging, drug.aic, drug.atc].join(' '));
+                    return terms.some(term => haystack.includes(term));
+                });
+                const match = selectTherapyCatalogMatch(baseCandidate, scopedCatalog);
+                if (match) {
+                    const { aic, name, activePrinciple, atc } = match;
+                    candidates.push({ ...baseCandidate, activePrinciple, matchType: 'catalog', match: { aic, name, activePrinciple, atc } });
+                } else candidates.push(baseCandidate);
             }
         }
     }
@@ -363,20 +340,14 @@ export function buildVisitSessionSummary(events: VisitSessionEvent[] = []): Visi
 
 export function collectVisitTranscriptDrugSearchTerms(input: VisitTranscriptDraftInput): string[] {
     const transcript = normalizeTranscript(input);
-    const candidates = extractVisitMedicationCandidates(transcript, []);
-    const terms = new Set<string>();
-    for (const candidate of candidates) {
-        for (const term of buildDrugSearchTerms(toTherapyExtraction(candidate))) {
-            terms.add(term);
-        }
-    }
-    return Array.from(terms).slice(0, 12);
+    const candidates = extractVisitMedicationCandidates(transcript);
+    return [...new Set(candidates.flatMap(buildDrugSearchTerms))].slice(0, 12);
 }
 
 export function buildVisitTranscriptDraft(input: VisitTranscriptDraftInput): VisitTranscriptDraftResult {
     const transcript = normalizeTranscript(input);
     const sections = buildVisitDraftSections(transcript);
-    const medications = extractVisitMedicationCandidates(transcript, input.drugCatalog || []);
+    const medications = extractVisitMedicationCandidates(transcript, input.drugCatalog);
 
     return {
         schemaVersion: VISIT_TRANSCRIPT_DRAFT_SCHEMA_VERSION,

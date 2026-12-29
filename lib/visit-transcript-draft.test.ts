@@ -162,3 +162,17 @@ test('il nome generico della terapia non riapre una frase già negata o sospesa'
             [m.drugQuery, m.dosage, m.therapyState]), [['Zeprova', '0,25 mg', state]], transcript);
     }
 });
+
+test('la dose decimale non seleziona dal catalogo un prodotto cento volte più concentrato', () => {
+    const integer = { name: 'Zeprova 25 mg', aic: '000000085' };
+    const decimal = { name: 'Zeprova 0,25 mg', aic: '000000086' };
+    for (const amount of ['0,25', '0.25']) {
+        const transcript = 'Assume Zeprova ' + amount + ' mg.';
+        const [absent] = buildVisitTranscriptDraft({ transcript, drugCatalog: [integer] }).medications;
+        assert.equal(absent.matchType, 'none');
+        assert.equal(absent.match, undefined);
+        const [found] = buildVisitTranscriptDraft({ transcript, drugCatalog: [integer, decimal] }).medications;
+        assert.equal(found.match?.aic, decimal.aic);
+        assert.equal(found.canApply, false);
+    }
+});
