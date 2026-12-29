@@ -92,6 +92,9 @@ test('quattro schermate senza internet: cerca persona, apre PDF, scrive nota e r
     const [first, last] = await Promise.all([sections.getByRole('link', { name: 'Riepilogo', exact: true }).boundingBox(), more.boundingBox()]);
     return first && last && last.y > first.y + first.height / 2;
   }).toBe(true);
+  await more.evaluate(button => button.addEventListener('pointermove', () => {
+    button.dispatchEvent(new Event('scroll'));
+  }, { once: true }));
   await more.hover();
   await expect(help).toHaveText('Apri le altre sezioni della cartella');
   await expect.poll(async () => {

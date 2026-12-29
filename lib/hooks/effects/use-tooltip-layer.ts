@@ -65,8 +65,7 @@ export function useTooltipLayer(tipRef: RefObject<HTMLDivElement | null>): Activ
       clearTimeout(closeTimerRef.current);
     };
 
-    const hideNow = () => {
-      clearTimers();
+    const hideVisible = () => {
       observerRef.current?.disconnect();
       observerRef.current = null;
       restoreAriaRef.current?.();
@@ -74,6 +73,11 @@ export function useTooltipLayer(tipRef: RefObject<HTMLDivElement | null>): Activ
       if (anchorRef.current) lastClosedAtRef.current = Date.now();
       anchorRef.current = null;
       setActive(null);
+    };
+
+    const hideNow = () => {
+      clearTimers();
+      hideVisible();
     };
 
     const showFor = (trigger: HTMLElement) => {
@@ -98,12 +102,9 @@ export function useTooltipLayer(tipRef: RefObject<HTMLDivElement | null>): Activ
     const scheduleShow = (trigger: HTMLElement, immediate: boolean) => {
       clearTimers();
       if (anchorRef.current === trigger) return;
-      if (immediate) {
-        showFor(trigger);
-        return;
-      }
+      if (immediate) return showFor(trigger);
       const warm = Date.now() - lastClosedAtRef.current < 400 || anchorRef.current !== null;
-      openTimerRef.current = setTimeout(() => showFor(trigger), warm ? 60 : 220);
+      openTimerRef.current = setTimeout(() => trigger.matches(':hover') && showFor(trigger), warm ? 60 : 220);
     };
 
     const scheduleHide = () => {
@@ -144,7 +145,7 @@ export function useTooltipLayer(tipRef: RefObject<HTMLDivElement | null>): Activ
     };
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && anchorRef.current) hideNow();
+      if (event.key === 'Escape') hideNow();
     };
 
     document.addEventListener('pointerover', onPointerOver);
@@ -153,7 +154,7 @@ export function useTooltipLayer(tipRef: RefObject<HTMLDivElement | null>): Activ
     document.addEventListener('focusout', onFocusOut);
     document.addEventListener('keydown', onKeyDown, true);
     document.addEventListener('pointerdown', hideNow, true);
-    window.addEventListener('scroll', hideNow, true);
+    window.addEventListener('scroll', hideVisible, true);
     window.addEventListener('resize', hideNow);
     return () => {
       hideNow();
@@ -163,7 +164,7 @@ export function useTooltipLayer(tipRef: RefObject<HTMLDivElement | null>): Activ
       document.removeEventListener('focusout', onFocusOut);
       document.removeEventListener('keydown', onKeyDown, true);
       document.removeEventListener('pointerdown', hideNow, true);
-      window.removeEventListener('scroll', hideNow, true);
+      window.removeEventListener('scroll', hideVisible, true);
       window.removeEventListener('resize', hideNow);
     };
   }, [tipRef]);
