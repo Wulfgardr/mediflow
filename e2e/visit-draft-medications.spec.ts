@@ -37,5 +37,5 @@ test('la bozza distingue sospensione e inizio, conserva i decimali e non importa
     await page.getByRole('button', { name: 'Elabora bozza', exact: true }).click();
     await expect(rows).toHaveCount(1);
     await expect(rows).toContainText(['Dose da verificare nella frase originale.']);
-    await expect(editor).toHaveValue('');
+    await expect(editor).toHaveText('');
 });
