@@ -263,3 +263,119 @@ test('un cambio di terapia o una quantità successiva non cambia il primo farmac
     assert.equal(medications[0].confidence, 'low');
     assert.deepEqual(collectVisitTranscriptDrugSearchTerms({ transcript }), []);
 });
+
+const Z = 'Zeprova 10 mg', T = 'Telfinto 20 mg';
+const states = (transcript: string) => buildVisitTranscriptDraft({ transcript }).medications;
+const of = (transcript: string, name: string) => states(transcript).filter(m => m.drugQuery.includes(name));
+
+test('una condizione fra virgole prima del nuovo inizio resta un dubbio', () => {
+    for (const aside of ['se necessario', 'eventualmente', 'forse', 'se la pressione sale', 'da verificare'])
+        for (const transcript of [`Continua ${Z}, ${aside}, inizia ${T}.`, `Continua ${Z} e, ${aside}, inizia ${T}.`]) {
+            const found = of(transcript, 'Telfinto');
+            assert.ok(found.length && found.every(m => m.therapyState === 'uncertain'), transcript);
+        }
+});
+
+test('la sospensione di un altro farmaco senza virgola non sospende quello assunto', () => {
+    for (const transcript of [`Sospeso ${Z} inizia ${T}.`, `Dopo aver sospeso ${Z} assume ${T}.`, `Ha interrotto ${Z} ora assume ${T}.`])
+        for (const m of of(transcript, 'Telfinto')) assert.notEqual(m.therapyState, 'inactive', transcript);
+});
+
+test('un farmaco che continua non risulta sospeso', () => {
+    for (const transcript of [`Continua ${Z} senza sospendere.`, `Continua ${Z} senza interrompere.`, `Assume ${Z} per una settimana poi sospende.`,
+        `Assume ${Z}, da sospendere tra una settimana.`]) {
+        const found = of(transcript, 'Zeprova');
+        assert.ok(found.length && found.every(m => m.therapyState !== 'inactive'), transcript);
+    }
+    for (const transcript of [`Sospende ${Z}, ${T} prosegue.`, `Sospende ${Z} e ${T} prosegue.`, `Sospende ${Z} e passa a ${T}.`, `Sospende ${Z} e al suo posto ${T}.`]) {
+        assert.ok(of(transcript, 'Zeprova').some(m => m.therapyState === 'inactive'), transcript);
+        const found = of(transcript, 'Telfinto');
+        assert.ok(found.length && found.every(m => m.therapyState !== 'inactive'), transcript);
+    }
+});
+
+test('«non più» riferito al secondo farmaco non lo presenta come assunto', () => {
+    for (const transcript of [`Prende ${Z} ma non più ${T}.`, `Assume ${Z} e non più ${T}.`, `Assume ${Z}, non più ${T}.`]) {
+        const found = of(transcript, 'Telfinto');
+        assert.ok(found.length && found.every(m => m.therapyState !== 'active'), transcript);
+    }
+});
+
+test('numero di compresse o gocce senza confezione con un dosaggio non dettato', () => {
+    const drugCatalog = [{ name: 'Zeprova 25 mg', aic: '000000001' }, { name: 'Zeprova 100 mg', aic: '000000002' }];
+    for (const amount of ['1 cp', '2 cpr', '1 cps', '10 gtt'])
+        for (const m of buildVisitTranscriptDraft({ transcript: `Assume Zeprova ${amount} al giorno.`, drugCatalog }).medications)
+            assert.equal(m.match, undefined, amount);
+});
+
+test('il numero di unità non identifica la concentrazione della confezione', () => {
+    for (const [source, name] of [
+        ['10 mg die', 'Zeprova 50 mg soluzione iniettabile'],
+        ['10 mg sottocute', 'Zeprova 50 mg/ml'],
+        ['5 mg', 'Zeprova 5 mg/ml'],
+        ['5 mg', 'Zeprova 5 mg/10 ml'],
+        ['5 mg', 'Zeprova senza dosaggio'],
+        ['5 mg', 'Zefinta 5 mg'],
+        ['1 cp', 'Zeprova 25 mg'],
+        ['10 gtt', 'Zeprova 10 mg'],
+    ]) {
+        const transcript = 'Assume Zeprova ' + source + '.';
+        const { medications } = buildVisitTranscriptDraft({ transcript, drugCatalog: [{ aic: '000000016', name }] });
+        assert.equal(medications.length, 1, transcript);
+        assert.equal(medications[0].match, undefined, name);
+    }
+});
+
+test('una concentrazione, una frazione o un decimale a parole restano nella fonte senza estrarre il denominatore', () => {
+    for (const value of ['5 mg/ml', '5 mg/10 ml', '5 mg / ml', 'zero virgola 25 mg', 'due virgola 5 mg', 'zero punto 25 mg']) {
+        const transcript = 'Assume Zeprova ' + value + '.';
+        const { medications } = buildVisitTranscriptDraft({ transcript });
+        assert.equal(medications.length, 1, transcript);
+        assert.equal(medications[0].dosage, undefined, transcript);
+        assert.equal(medications[0].confidence, 'low', transcript);
+        assert.equal(medications[0].evidence, transcript);
+        assert.deepEqual(collectVisitTranscriptDrugSearchTerms({ transcript }), [], transcript);
+    }
+    const { medications } = buildVisitTranscriptDraft({ transcript: 'Assume Zeprova 5 mg/die.' });
+    assert.deepEqual(medications.map(m => m.drugQuery), ['Zeprova']);
+});
+
+test('con un inciso numerico la condizione resta sul secondo farmaco', () => {
+    const transcript = 'Continua Zeprova 10 mg, se il valore supera 120, inizia Telfinto 20 mg.';
+    const { medications } = buildVisitTranscriptDraft({ transcript });
+    assert.deepEqual(medications.map(m => [m.drugQuery, m.therapyState]), [
+        ['Zeprova', 'active'], ['Telfinto', 'uncertain'],
+    ]);
+});
+
+test('«ma non più» conserva il secondo farmaco separato dal primo', () => {
+    const transcript = 'Prende Zeprova 10 mg ma non più Telfinto 20 mg.';
+    const { medications } = buildVisitTranscriptDraft({ transcript });
+    assert.deepEqual(medications.map(m => [m.drugQuery, m.dosage, m.therapyState]), [
+        ['Zeprova', '10 mg', 'active'], ['Telfinto', '20 mg', 'uncertain'],
+    ]);
+});
+
+test('«zero» seguito da un intero non dà per certa la quantità finale', () => {
+    const transcript = 'Assume Zeprova zero 25 mg.';
+    const [proposal] = buildVisitTranscriptDraft({ transcript }).medications;
+    assert.equal(proposal.dosage, undefined);
+    assert.equal(proposal.confidence, 'low');
+    assert.deepEqual(collectVisitTranscriptDrugSearchTerms({ transcript }), []);
+});
+
+test('un dubbio iniziale non si perde con un inciso prima del verbo', () => {
+    const transcript = 'Da verificare con il medico, assume Zeprova 10 mg.';
+    const [medication] = buildVisitTranscriptDraft({ transcript }).medications;
+    assert.equal(medication.therapyState, 'uncertain');
+});
+
+test('senza dosaggio la bozza ignora anche un catalogo già caricato', () => {
+    const drugCatalog = [{ aic: '000000003', get name(): string { return assert.fail('Confezione consultata senza dosaggio'); } }];
+    for (const transcript of ['Assume Zeprova.', 'Assume Zeprova 1 cp.']) {
+        const { medications } = buildVisitTranscriptDraft({ transcript, drugCatalog });
+        assert.equal(medications.length, 1);
+        assert.equal(medications[0].match, undefined);
+        assert.deepEqual(collectVisitTranscriptDrugSearchTerms({ transcript }), []);
+    }
+});
