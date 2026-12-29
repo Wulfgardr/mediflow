@@ -13,12 +13,6 @@ export type ActiveTooltip = {
   placement: 'top' | 'bottom';
 };
 
-type TooltipAnchor = {
-  trigger: HTMLElement;
-  text: string;
-  shortcut: string | undefined;
-};
-
 function accessibleName(element: HTMLElement): string {
   return (element.getAttribute('aria-label') || element.textContent || '').replace(/\s+/gu, ' ').trim().toLocaleLowerCase('it-IT');
 }
@@ -38,14 +32,17 @@ function attachDescribedBy(trigger: HTMLElement, text: string, shortcut?: string
 
 function computePosition(trigger: HTMLElement, tip: HTMLElement | null): Pick<ActiveTooltip, 'left' | 'top' | 'arrow' | 'placement'> {
   const rect = trigger.getBoundingClientRect();
+  const boundary = trigger.closest('[data-tooltip-boundary]')?.getBoundingClientRect() ?? rect;
   const vw = window.visualViewport?.width ?? window.innerWidth;
   const vh = window.visualViewport?.height ?? window.innerHeight;
   const width = tip?.offsetWidth || Math.min(260, vw - 16);
   const height = tip?.offsetHeight || 34;
   const gap = 8;
-  const fitsTop = rect.top - height - gap >= gap;
-  const placement = fitsTop ? 'top' : 'bottom';
-  const rawTop = fitsTop ? rect.top - height - gap : rect.bottom + gap;
+  const fitsTop = boundary.top - height - gap >= gap;
+  const fitsBottom = boundary.bottom + height + gap <= vh - gap;
+  const onLowerRow = rect.top - boundary.top > rect.height / 2;
+  const placement = fitsTop && !(onLowerRow && fitsBottom) ? 'top' : 'bottom';
+  const rawTop = placement === 'top' ? boundary.top - height - gap : boundary.bottom + gap;
   const top = Math.max(gap, Math.min(rawTop, vh - height - gap));
   const rawLeft = rect.left + rect.width / 2 - width / 2;
   const left = Math.max(gap, Math.min(rawLeft, vw - width - gap));
@@ -55,7 +52,7 @@ function computePosition(trigger: HTMLElement, tip: HTMLElement | null): Pick<Ac
 
 export function useTooltipLayer(tipRef: RefObject<HTMLDivElement | null>): ActiveTooltip | null {
   const [active, setActive] = useState<ActiveTooltip | null>(null);
-  const anchorRef = useRef<TooltipAnchor | null>(null);
+  const anchorRef = useRef<HTMLElement | null>(null);
   const openTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const lastClosedAtRef = useRef(0);
@@ -68,8 +65,7 @@ export function useTooltipLayer(tipRef: RefObject<HTMLDivElement | null>): Activ
       clearTimeout(closeTimerRef.current);
     };
 
-    const hideNow = () => {
-      clearTimers();
+    const hideVisible = () => {
       observerRef.current?.disconnect();
       observerRef.current = null;
       restoreAriaRef.current?.();
@@ -79,78 +75,77 @@ export function useTooltipLayer(tipRef: RefObject<HTMLDivElement | null>): Activ
       setActive(null);
     };
 
+    const hideNow = () => {
+      clearTimers();
+      hideVisible();
+    };
+
     const showFor = (trigger: HTMLElement) => {
       const text = trigger.dataset.tooltip?.trim();
-      if (!text || !trigger.isConnected) return;
+      if (!text || !trigger.isConnected || trigger.matches('[aria-haspopup][aria-expanded="true"]')) return;
       const shortcut = trigger.dataset.tooltipShortcut?.trim() || undefined;
       observerRef.current?.disconnect();
       restoreAriaRef.current?.();
       restoreAriaRef.current = attachDescribedBy(trigger, text, shortcut);
-      anchorRef.current = { trigger, text, shortcut };
-      const observer = new MutationObserver(() => {
-        if (!trigger.isConnected || !trigger.dataset.tooltip?.trim()) hideNow();
-      });
-      observer.observe(trigger, { attributes: true, attributeFilter: ['data-tooltip'] });
+      anchorRef.current = trigger;
+      const observer = new MutationObserver(hideNow);
+      observer.observe(trigger, { attributeFilter: ['data-tooltip', 'data-tooltip-shortcut', 'aria-expanded'] });
       observerRef.current = observer;
       const pos = computePosition(trigger, tipRef.current);
       setActive({ text, shortcut, ...pos });
       requestAnimationFrame(() => {
-        if (anchorRef.current?.trigger !== trigger || !trigger.isConnected) return;
+        if (anchorRef.current !== trigger || !trigger.isConnected) return;
         setActive({ text, shortcut, ...computePosition(trigger, tipRef.current) });
       });
     };
 
     const scheduleShow = (trigger: HTMLElement, immediate: boolean) => {
       clearTimers();
-      if (anchorRef.current?.trigger === trigger) return;
-      if (immediate) {
-        showFor(trigger);
-        return;
-      }
+      if (anchorRef.current === trigger) return;
+      if (immediate) return showFor(trigger);
       const warm = Date.now() - lastClosedAtRef.current < 400 || anchorRef.current !== null;
-      openTimerRef.current = setTimeout(() => showFor(trigger), warm ? 60 : 220);
+      openTimerRef.current = setTimeout(() => trigger.matches(':hover') && showFor(trigger), warm ? 60 : 220);
     };
 
     const scheduleHide = () => {
-      clearTimeout(openTimerRef.current);
-      clearTimeout(closeTimerRef.current);
+      clearTimers();
       closeTimerRef.current = setTimeout(hideNow, 120);
     };
 
-    const findTrigger = (target: EventTarget | null) =>
-      target instanceof Element ? target.closest<HTMLElement>('[data-tooltip]') : null;
+    const closest = (target: EventTarget | null, selector = '[data-tooltip]') =>
+      target instanceof Element ? target.closest<HTMLElement>(selector) : null;
+    const tipSelector = '#' + GLOBAL_TOOLTIP_ID;
 
     const onPointerOver = (event: PointerEvent) => {
       if (event.pointerType === 'touch') return;
-      if (event.target instanceof Element && event.target.closest(`#${GLOBAL_TOOLTIP_ID}`)) {
+      if (closest(event.target, tipSelector)) {
         clearTimeout(closeTimerRef.current);
         return;
       }
-      const trigger = findTrigger(event.target);
+      const trigger = closest(event.target);
       if (trigger) scheduleShow(trigger, false);
     };
 
     const onPointerOut = (event: PointerEvent) => {
       if (event.pointerType === 'touch') return;
-      const leavingTip = event.target instanceof Element && Boolean(event.target.closest(`#${GLOBAL_TOOLTIP_ID}`));
-      const trigger = findTrigger(event.target);
-      if (!trigger && !leavingTip) return;
-      const next = event.relatedTarget instanceof Element ? event.relatedTarget : null;
-      if (next && (next.closest(`#${GLOBAL_TOOLTIP_ID}`) || (trigger && trigger.contains(next)))) return;
+      const trigger = closest(event.target);
+      if (!trigger && !closest(event.target, tipSelector)) return;
+      const next = event.relatedTarget;
+      if (closest(next, tipSelector) || (next instanceof Node && trigger?.contains(next))) return;
       scheduleHide();
     };
 
     const onFocusIn = (event: FocusEvent) => {
-      const trigger = findTrigger(event.target);
+      const trigger = closest(event.target);
       if (trigger && trigger.matches(':focus-visible')) scheduleShow(trigger, true);
     };
 
     const onFocusOut = (event: FocusEvent) => {
-      if (anchorRef.current?.trigger === findTrigger(event.target)) hideNow();
+      if (anchorRef.current && anchorRef.current === closest(event.target)) hideNow();
     };
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && anchorRef.current) hideNow();
+      if (event.key === 'Escape') hideNow();
     };
 
     document.addEventListener('pointerover', onPointerOver);
@@ -159,7 +154,7 @@ export function useTooltipLayer(tipRef: RefObject<HTMLDivElement | null>): Activ
     document.addEventListener('focusout', onFocusOut);
     document.addEventListener('keydown', onKeyDown, true);
     document.addEventListener('pointerdown', hideNow, true);
-    window.addEventListener('scroll', hideNow, true);
+    window.addEventListener('scroll', hideVisible, true);
     window.addEventListener('resize', hideNow);
     return () => {
       hideNow();
@@ -169,7 +164,7 @@ export function useTooltipLayer(tipRef: RefObject<HTMLDivElement | null>): Activ
       document.removeEventListener('focusout', onFocusOut);
       document.removeEventListener('keydown', onKeyDown, true);
       document.removeEventListener('pointerdown', hideNow, true);
-      window.removeEventListener('scroll', hideNow, true);
+      window.removeEventListener('scroll', hideVisible, true);
       window.removeEventListener('resize', hideNow);
     };
   }, [tipRef]);

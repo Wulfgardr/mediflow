@@ -83,6 +83,33 @@ test('quattro schermate senza internet: cerca persona, apre PDF, scrive nota e r
   await expect(page).toHaveURL(new RegExp(`/patients/${patientId}/modules$`));
   await expect(page.getByRole('heading', { name: `${lastName} ${firstName}`, level: 1, exact: true })).toBeVisible();
 
+  await page.setViewportSize({ width: 390, height: 844 });
+  const sections = page.getByRole('navigation', { name: 'Sezioni della vista', exact: true });
+  const more = sections.getByRole('button', { name: 'Altro', exact: true });
+  const help = page.getByRole('tooltip');
+  const larger = await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+  await expect.poll(async () => {
+    const [first, last] = await Promise.all([sections.getByRole('link', { name: 'Riepilogo', exact: true }).boundingBox(), more.boundingBox()]);
+    return first && last && last.y > first.y + first.height / 2;
+  }).toBe(true);
+  await more.evaluate(button => button.addEventListener('pointermove', () => {
+    button.dispatchEvent(new Event('scroll'));
+  }, { once: true }));
+  await more.hover();
+  await expect(help).toHaveText('Apri le altre sezioni della cartella');
+  await expect.poll(async () => {
+    const [bar, tip] = await Promise.all([sections.boundingBox(), help.boundingBox()]);
+    return bar && tip && tip.x >= 0 && tip.x + tip.width <= 390 && tip.y >= 0 && tip.y + tip.height <= 844
+      && (tip.y >= bar.y + bar.height || tip.y + tip.height <= bar.y);
+  }).toBe(true);
+  await more.press('Enter');
+  await expect(sections.getByRole('menu')).toBeVisible();
+  await expect(help).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(more).toBeFocused();
+  await larger.evaluate(node => { node.parentNode?.removeChild(node); });
+  await page.setViewportSize({ width: 1440, height: 960 });
+
   await openPatientSection(page, 'documenti');
   await page.getByRole('button', { name: `Visualizza ${pdfName}`, exact: true }).click();
   const viewer = page.getByRole('complementary', { name: 'Originale del documento', exact: true });

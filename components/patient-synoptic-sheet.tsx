@@ -131,8 +131,9 @@ export function PatientSynopticSheet({ clinicalSupport, notesContent, problems, 
                 <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Nome</th><th role="columnheader" scope="col" className={reading.value}>Valore</th><th role="columnheader" scope="col">Data</th><th role="columnheader" scope="col" className={secondary}>Variazione</th></tr></thead>
                 <tbody role="rowgroup">{measureRows.map(measure => {
                     const series = overview ? measureSeries(measures.data ?? [], measure.id) : [];
+                    const hasTrend = series.filter(point => point.value !== null).length > 1;
                     const signal = rangeSignal[String(measure.outOfRange)];
-                    return <tr role="row" key={measure.id} data-trend={series.length > 1 ? 'true' : undefined}>
+                    return <tr role="row" key={measure.id} data-trend={hasTrend ? 'true' : undefined}>
                     <td role="cell"><PrivacyBlur>{measure.display}</PrivacyBlur></td>
                     <td role="cell" className={`${reading.value} ${signal?.tone ?? ''}`}>
                         <PrivacyBlur>
@@ -142,7 +143,7 @@ export function PatientSynopticSheet({ clinicalSupport, notesContent, problems, 
                         </PrivacyBlur>
                     </td>
                     <td role="cell"><DateCell date={measure.date} /></td><td role="cell" className={secondary}>{measure.delta ? <PrivacyBlur>{measure.delta}</PrivacyBlur> : null}</td>
-                    {series.length > 1 ? <td role="presentation" className={reading.trendCell}><PrivacyBlur className="block"><MeasureTrend series={series} critical={signal?.tone === register.critical} /></PrivacyBlur></td> : null}
+                    {hasTrend ? <td role="presentation" className={reading.trendCell}><PrivacyBlur className="block"><MeasureTrend series={series} critical={signal?.tone === register.critical} /></PrivacyBlur></td> : null}
                 </tr>;
                 })}</tbody>
             </table>

@@ -812,8 +812,19 @@ test('WUL-852: la visita aperta mostra cinque righe dalla scheda, una scheda all
     await toggle(ready).click();
     await toggle(ready).click();
     await expect(line(ready, 'Da chiarire')).toContainText('Terapie non lette');
+    const lock = page.getByRole('button', { name: 'Blocca', exact: true }).first();
+    await page.route('**/api/agent-mandates/incoming', async route => {
+        if (route.request().method() === 'POST') {
+            await lock.focus();
+            await expect(lock).toBeFocused();
+        }
+        await route.fallback();
+    });
     await visit(ready).getByRole('button', { name: 'Applica la visita', exact: true }).click();
     await expect(visit(ready)).toHaveCount(0);
+    await expect(page.getByRole('status').filter({ hasText: 'Visita applicata e tolta dalla coda.' })).toBeVisible();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(lock).toBeFocused();
 
     await page.unrouteAll({ behavior: 'wait' });
     await toggle(blocked).click();
