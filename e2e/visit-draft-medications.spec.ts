@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
+import Database from 'better-sqlite3';
 import { expect, test } from '@playwright/test';
 import { openSyntheticPatient, unlockSyntheticSheet } from './fixtures/synthetic-sheet';
 import { startEntry } from './utils';
 
 test('la bozza distingue sospensione e inizio, conserva i decimali e non importa farmaci', async ({ page, baseURL }) => {
-    const { post } = await unlockSyntheticSheet(page, baseURL);
+    const { post, archivePath } = await unlockSyntheticSheet(page, baseURL);
     const lastName = `Sintetico ${randomUUID().slice(0, 8)}`;
     const id = await post('patients', { firstName: 'Demo', lastName, identifierType: 'none', taxCode: '',
         birthDatePrecision: 'estimated', birthYear: 1960 });
@@ -32,10 +33,21 @@ test('la bozza distingue sospensione e inizio, conserva i decimali e non importa
     await expect(rows.filter({ has: page.getByText('Telfinto 10 mg', { exact: true }) })).toContainText('Assunzione da confermare');
     await first.getByText('Leggi la frase', { exact: true }).click();
     await expect(first.getByText(sentence, { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Attiva modalità riservata', exact: true }).click();
+    const masked = rows.locator('[data-privacy-masked="true"]');
+    await expect(masked).toHaveCount(8);
+    expect(await masked.evaluateAll(items => items.every(item =>
+        getComputedStyle(item).filter.includes('blur') && item.querySelector('[aria-hidden="true"][inert]')))).toBe(true);
+    await page.getByRole('button', { name: 'Disattiva modalità riservata', exact: true }).click();
     await page.locator('#dictated-draft').fill('Assume Zeprova 0, 25 mg.');
     await expect(rows).toHaveCount(0);
     await page.getByRole('button', { name: 'Elabora bozza', exact: true }).click();
     await expect(rows).toHaveCount(1);
     await expect(rows).toContainText(['Dose da verificare nella frase originale.']);
     await expect(editor).toHaveText('');
+    const archive = new Database(archivePath, { readonly: true, fileMustExist: true });
+    try {
+        expect(archive.prepare('SELECT id FROM therapies WHERE patient_id = ?').all(id)).toEqual([]);
+        expect(archive.prepare('SELECT id FROM entries WHERE patient_id = ?').all(id)).toEqual([]);
+    } finally { archive.close(); }
 });
