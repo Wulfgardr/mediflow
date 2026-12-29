@@ -79,6 +79,24 @@ test('un numero con due letture resta visibile e da verificare in quadro, novit�
             return mark && name ? name.x - mark.x - mark.width : -1;
         }, { message: `L’indicazione copre il nome dell’esame a ${width}` }).toBeGreaterThanOrEqual(0);
     }
+    await page.setViewportSize({ width: 390, height: 844 });
+    const larger = await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+    try {
+        await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).fontSize)).toBe('32px');
+        await overview.scrollIntoViewIfNeeded();
+        await expect(overview.getByText(/Numero da verificare/u)).toBeVisible();
+        if (shots) await page.screenshot({ path: `${shots}/numero-da-verificare-390.png`, animations: 'disabled' });
+        const edges = await overview.evaluate(row => {
+            const range = document.createRange();
+            range.selectNodeContents(row);
+            const bounds = [...range.getClientRects()].filter(rect => rect.width > 1);
+            return { left: Math.min(...bounds.map(r => r.left)), right: Math.max(...bounds.map(r => r.right)) };
+        });
+        expect(edges.right).toBeGreaterThan(edges.left);
+        expect(edges.left).toBeGreaterThanOrEqual(-1);
+        expect(edges.right).toBeLessThanOrEqual(391);
+        await assertNoHorizontalOverflow(page, [{ label: 'Riepilogo al 200%', selector: '#quadro' }]);
+    } finally { await larger.evaluate(node => node.remove()); }
     await shot(page, 'quadro');
     await coveredShot(page, 'quadro', page.locator('main'), '4.853');
 
