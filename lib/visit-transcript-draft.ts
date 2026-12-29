@@ -177,8 +177,8 @@ function cleanDrugMention(value: string): string {
 
 const medicationJoin = /\s+(?:ed?|ma anche|ma(?=\s+non\b)|(?<!\bterapia\s)con|(?<!\bnon\s)pi[ùu])\s+|(?<!\d)[/+](?!\s*(?:\d|(?:ml|g|l|die|giorno|ora)\b))/;
 const medicationQualifier = /(?:poi|quindi|dopo|per|tra|fra|ogni|da|alle|al|alla|in|se|solo|come|forse|eventualmente|senza|fino|a|oppure|invece|un[oa]?|due|tre|mezzo|zero|punto|virgola)\b/;
-const namedWithDose = /\p{L}[\p{L}'’-]+(?:\s+\p{L}+){0,2}\s+\d/;
-const bareName = /(?!(?:sospes[ao]|interrott[ao]|terminat[ao]|conclus[ao]|stop|va|era|è|non(?!\s+pi[ùu])|sospendere|interrompere|di)(?!\p{L}))\p{L}[\p{L}'’-]+/;
+const namedWithDose = /\p{L}[\p{L}'’-]+(?:\s+\p{L}+){0,2}\s+\d/u;
+const bareName = /(?!(?:sospes[ao]|interrott[ao]|terminat[ao]|conclus[ao]|stop|va|era|è|non(?!\s+pi[ùu])|sospendere|interrompere|di)(?!\p{L}))\p{L}[\p{L}'’-]+/u;
 const medicationSeparator = new RegExp(String.raw`${medicationJoin.source}|,(?=\s*(?!${medicationQualifier.source})(?:${namedWithDose.source}|${bareName.source}))`, 'iu');
 const medicationSentenceEnd = /(?<=[.!?])(?!(?<=\d\.)\s+\d)\s+|\n+/u;
 
