@@ -430,3 +430,12 @@ test('una virgola spezzata o una frazione sulla confezione non vale come dose in
         assert.equal(onlyMedication(transcript, [wrong, exact]).match?.aic, exact.aic, packaging);
     }
 });
+
+test('quando il decimale è attaccato al nome la parte dopo la virgola non diventa la dose', () => {
+    for (const amount of ['0,25', '0.25']) {
+        const proposal = onlyMedication('Assume Zeprova' + amount + ' mg.');
+        assert.equal(proposal.dosage, undefined);
+        assert.equal(proposal.confidence, 'low');
+        assert.equal(proposal.match, undefined);
+    }
+});
