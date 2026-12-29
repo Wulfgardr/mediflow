@@ -80,7 +80,10 @@ test('un numero con due letture resta visibile e da verificare in quadro, novitÃ
         }, { message: `Lâ€™indicazione copre il nome dellâ€™esame a ${width}` }).toBeGreaterThanOrEqual(0);
     }
     await page.setViewportSize({ width: 390, height: 844 });
-    const larger = await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+    const larger = await page.addStyleTag({ content: `
+        html { font-size: 200% !important; }
+        [aria-label="Navigazione principale"] { font-family: Verdana, sans-serif; }
+    ` });
     try {
         await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).fontSize)).toBe('32px');
         await overview.scrollIntoViewIfNeeded();
@@ -89,7 +92,6 @@ test('un numero con due letture resta visibile e da verificare in quadro, novitÃ
         await expect(page.locator('#quadro tr').filter({ hasText: 'Potassio' }).locator('svg polyline')).toHaveCount(1);
         const bar = page.getByRole('navigation', { name: 'Cartelle aperte' });
         const navigation = page.getByRole('navigation', { name: 'Navigazione principale' });
-        const wide = await page.addStyleTag({ content: '[aria-label="Navigazione principale"] { font-family: Verdana, sans-serif; }' });
         for (const width of [320, 390]) {
             await page.setViewportSize({ width, height: 844 });
             await expect(bar.getByRole('link', { name: 'Pazienti', exact: true })).toBeInViewport({ ratio: 1 });
@@ -101,10 +103,17 @@ test('un numero con due letture resta visibile e da verificare in quadro, novitÃ
             await expect(commands).toHaveCount(4);
             await expect.poll(() => commands.evaluateAll(nodes => nodes.flatMap(node => {
                 const box = node.getBoundingClientRect();
+                const overlaps = nodes.some(other => {
+                    const rect = other.getBoundingClientRect();
+                    return other !== node && box.left < rect.right && box.right > rect.left
+                        && box.top < rect.bottom && box.bottom > rect.top;
+                });
+                const caption = node.querySelector('span');
+                if (overlaps || !caption) return [node.textContent];
                 const text = document.createRange();
-                text.selectNodeContents(node.querySelector('span')!);
+                text.selectNodeContents(caption);
                 const label = text.getBoundingClientRect();
-                return box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight
+                return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight
                     && label.left >= box.left - 1 && label.right <= box.right + 1
                     && label.top >= box.top - 1 && label.bottom <= box.bottom + 1 ? [] : [node.textContent];
             }))).toEqual([]);
@@ -118,7 +127,6 @@ test('un numero con due letture resta visibile e da verificare in quadro, novitÃ
             await expect(menu).toBeHidden();
             await expect(more).toBeFocused();
         }
-        await wide.evaluate(node => node.remove());
         if (shots) await page.screenshot({ path: `${shots}/numero-da-verificare-390.png`, animations: 'disabled' });
         const edges = await overview.evaluate(row => {
             const range = document.createRange();
