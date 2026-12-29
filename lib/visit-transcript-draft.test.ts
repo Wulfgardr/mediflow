@@ -120,7 +120,7 @@ test('la bozza distingue una terapia interrotta, negata o da verificare da una i
         ['Prende Zeprova 10 mg al bisogno.', 'uncertain'],
         ['Assume Zeprova 10 mg, senza variazioni.', 'active'],
         ['Nega febbre, assume Zeprova 10 mg.', 'active'],
-    ]) {
+    ] as const) {
         const proposal = onlyMedication(transcript);
         assert.equal(proposal.therapyState, state, transcript);
         assert.equal(proposal.canApply, false);
@@ -136,7 +136,7 @@ test('nella stessa frase ogni farmaco conserva la propria azione e la propria do
         ['Sospende Zeprova 10 mg e Telfinto 20 mg.', 'inactive', 'inactive'],
         ['Continua Zeprova 10 mg e Telfinto 20 mg.', 'active', 'active'],
         ['Sospende Zeprova 10 mg, poi prosegue Telfinto 20 mg.', 'inactive', 'active'],
-    ]) {
+    ] as const) {
         const { medications } = buildVisitTranscriptDraft({ transcript });
         assert.deepEqual(medications.map(m => [m.drugQuery, m.dosage, m.therapyState]), [
             ['Zeprova', '10 mg', first], ['Telfinto', '20 mg', second],
@@ -164,7 +164,7 @@ test('il nome generico della terapia non riapre una frase già negata o sospesa'
         ['Nega di assumere il farmaco', 'uncertain'],
         ['Assume solo al bisogno il farmaco', 'uncertain'],
         ['Prosegue il farmaco', 'active'], ['Continua la terapia con', 'active'],
-    ]) {
+    ] as const) {
         const transcript = verb + ' Zeprova 0,25 mg.';
         assert.deepEqual(buildVisitTranscriptDraft({ transcript }).medications.map(m =>
             [m.drugQuery, m.dosage, m.therapyState]), [['Zeprova', '0,25 mg', state]], transcript);
@@ -323,7 +323,7 @@ test('il numero di unità non identifica la concentrazione della confezione', ()
         ['5 mg', 'Zefinta 5 mg'],
         ['1 cp', 'Zeprova 25 mg'],
         ['10 gtt', 'Zeprova 10 mg'],
-    ]) {
+    ] as const) {
         const transcript = 'Assume Zeprova ' + source + '.';
         const proposal = onlyMedication(transcript, [{ aic: '000000016', name }]);
         assert.equal(proposal.match, undefined, name);
