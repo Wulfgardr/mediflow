@@ -82,8 +82,10 @@
   .mobileMenu { position: absolute; z-index: 60; bottom: calc(64px + env(safe-area-inset-bottom)); left: 12px; right: 12px; padding: 8px; border: 1px solid var(--lume-rule-strong); border-radius: 12px; background: var(--lume-surface-focal); }
   .mobileMenu a, .mobileMenu button { display: flex; align-items: center; gap: 12px; min-height: 44px; width: 100%; padding: 10px 12px; font: 0.875rem var(--lume-font-sans); color: var(--lume-ink); }
   .workspaceBar { height: auto; min-height: 48px; flex-basis: auto; padding-inline: 8px; }
+  .openRecords:has(.recordTab:only-of-type) > .directoryTab::after { content: none; }
   .recordTab:only-of-type { flex-shrink: 1; min-width: 0; }
-  .recordTab:only-of-type > a:first-child > span:first-child { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+  .recordTab:only-of-type > a:first-child { padding-inline: 4px; }
+  .recordTab:only-of-type > a:first-child > span:first-child { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; }
   .patientNavigation { padding-inline: 12px; gap: 0; }
   .patientNavigation > a, .moreSections > button { padding: 12px 8px; font-size: 0.8125rem; }
 }

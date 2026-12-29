@@ -253,7 +253,7 @@ export function RuntimeTwinWorkspace({ children }: { children: ReactNode }) {
           <nav className={styles.openRecords} aria-label="Cartelle aperte">
             <WorkspaceIntentLink className={styles.directoryTab} href={activeDestination.href} aria-label={activeDestination.label} aria-current={!patientId && currentDestinationHref !== null ? 'page' : undefined}>{activeDestination.label}</WorkspaceIntentLink>
             {records.filter(patient => opened.includes(patient.id)).map((patient, index) => <span className={styles.recordTab} key={patient.id} data-active={patient.id === patientId} ref={patient.id === patientId ? keepActiveRecordInView : undefined}>
-              <WorkspaceIntentLink href={`/patients/${patient.id}/modules`} aria-current={patient.id === patientId ? 'page' : undefined}><span><PrivacyBlur>{patientDisplayName(patient)}</PrivacyBlur></span><DraftMarker patientId={patient.id} /></WorkspaceIntentLink>
+              <WorkspaceIntentLink href={`/patients/${patient.id}/modules`} aria-current={patient.id === patientId ? 'page' : undefined}><PrivacyBlur>{patientDisplayName(patient)}</PrivacyBlur><DraftMarker patientId={patient.id} /></WorkspaceIntentLink>
               {patient.id === patientId ? pageCrumbLink : null}
               {patient.id === patientId ? <WorkspaceIntentLink href="/?area=incarico" aria-label={`Chiudi cartella ${index + 1}`} {...tooltipProps('Chiudi questa scheda dalla barra in alto')} onNavigate={() => closeRecord(patient.id)}><X size={13} aria-hidden /></WorkspaceIntentLink>
                 : <button type="button" aria-label={`Chiudi cartella ${index + 1}`} {...tooltipProps('Chiudi questa scheda dalla barra in alto')} onClick={() => closeRecord(patient.id)}><X size={13} aria-hidden /></button>}
