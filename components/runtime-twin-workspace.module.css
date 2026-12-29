@@ -69,7 +69,7 @@
 @media (max-width: 700px) {
   .workspace { display: flex; flex-direction: column; padding: 0; }
   .workarea { flex: 1; order: 0; border-radius: 0; box-shadow: none; isolation: isolate; }
-  .rail { order: 1; padding: 0 8px env(safe-area-inset-bottom); height: auto; min-height: 60px; flex: none; border-top: 1px solid var(--twin-border); }
+  .rail { order: 1; position: relative; z-index: 2; container-type: inline-size; padding: 0 8px env(safe-area-inset-bottom); height: auto; min-height: 60px; flex: none; border-top: 1px solid var(--twin-border); }
   .brand, .railBottom, .iconButton, .navigation .secondaryDestination { display: none; }
   .navigation { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
   .navigation > a, .mobileMore > summary { position: relative; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 3px; min-height: 56px; padding: 6px 2px; font-size: 0.75rem; border-radius: 10px; color: var(--lume-ink-muted); cursor: pointer; }
@@ -79,8 +79,14 @@
   .workspace[data-rail-open='false'] .mobileMore span { display: inline; }
   .moreCount { margin-inline-start: 4px; color: var(--lume-ink); font: var(--type-meta); }
   .mobileMore summary::-webkit-details-marker { display: none; }
-  .mobileMenu { position: absolute; z-index: 60; bottom: calc(64px + env(safe-area-inset-bottom)); left: 12px; right: 12px; padding: 8px; border: 1px solid var(--lume-rule-strong); border-radius: 12px; background: var(--lume-surface-focal); }
+  .mobileMenu { position: absolute; z-index: 60; bottom: calc(100% + 4px); max-height: calc(100dvh - 100% - 12px); overflow-y: auto; left: 12px; right: 12px; padding: 8px; border: 1px solid var(--lume-rule-strong); border-radius: 12px; background: var(--lume-surface-focal); }
   .mobileMenu a, .mobileMenu button { display: flex; align-items: center; gap: 12px; min-height: 44px; width: 100%; padding: 10px 12px; font: 0.875rem var(--lume-font-sans); color: var(--lume-ink); }
+  @container (width < 18rem) {
+    .navigation { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .navigation > a, .mobileMore > summary { flex-direction: row; overflow-wrap: anywhere; }
+    .navigation > a:has(> small) { flex-wrap: wrap; }
+    .navigation > a > small { position: static; }
+  }
   .workspaceBar { height: auto; min-height: 48px; flex-basis: auto; padding-inline: 8px; }
   .openRecords:has(.recordTab:only-of-type) > .directoryTab::after { content: none; }
   .recordTab:only-of-type { flex-shrink: 1; min-width: 0; }

@@ -89,6 +89,7 @@ test('un numero con due letture resta visibile e da verificare in quadro, novitÃ
         await expect(page.locator('#quadro tr').filter({ hasText: 'Potassio' }).locator('svg polyline')).toHaveCount(1);
         const bar = page.getByRole('navigation', { name: 'Cartelle aperte' });
         const navigation = page.getByRole('navigation', { name: 'Navigazione principale' });
+        const wide = await page.addStyleTag({ content: '[aria-label="Navigazione principale"] { font-family: Verdana, sans-serif; }' });
         for (const width of [320, 390]) {
             await page.setViewportSize({ width, height: 844 });
             await expect(bar.getByRole('link', { name: 'Pazienti', exact: true })).toBeInViewport({ ratio: 1 });
@@ -96,10 +97,28 @@ test('un numero con due letture resta visibile e da verificare in quadro, novitÃ
             const patient = bar.locator('[data-active="true"] > a:first-child > span:first-child');
             await expect.poll(() => patient.evaluate(node =>
                 node.scrollWidth <= node.clientWidth && node.scrollHeight <= node.clientHeight)).toBe(true);
-            const [patients, pending] = await Promise.all(['Pazienti', 'Da decidere'].map(name =>
-                navigation.getByRole('link', { name, exact: true }).locator('span').first().boundingBox()));
-            expect(patients && pending ? pending.x - patients.x - patients.width : -1).toBeGreaterThanOrEqual(0);
+            const commands = navigation.locator(':scope > a:visible, :scope > details > summary');
+            await expect(commands).toHaveCount(4);
+            await expect.poll(() => commands.evaluateAll(nodes => nodes.flatMap(node => {
+                const box = node.getBoundingClientRect();
+                const text = document.createRange();
+                text.selectNodeContents(node.querySelector('span')!);
+                const label = text.getBoundingClientRect();
+                return box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight
+                    && label.left >= box.left - 1 && label.right <= box.right + 1
+                    && label.top >= box.top - 1 && label.bottom <= box.bottom + 1 ? [] : [node.textContent];
+            }))).toEqual([]);
+            const more = navigation.locator('summary');
+            await more.click();
+            const menu = navigation.locator('details[open] > div');
+            await expect(menu).toBeInViewport({ ratio: 1 });
+            const [controls, panel] = await Promise.all([navigation.boundingBox(), menu.boundingBox()]);
+            expect(controls && panel ? controls.y - panel.y - panel.height : -1).toBeGreaterThanOrEqual(0);
+            await more.press('Escape');
+            await expect(menu).toBeHidden();
+            await expect(more).toBeFocused();
         }
+        await wide.evaluate(node => node.remove());
         if (shots) await page.screenshot({ path: `${shots}/numero-da-verificare-390.png`, animations: 'disabled' });
         const edges = await overview.evaluate(row => {
             const range = document.createRange();
