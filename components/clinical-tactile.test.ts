@@ -155,6 +155,8 @@ test('decisioni e cartelle nella postazione Web', { timeout: 55_000 }, async t =
             await expect(page.getByText('Nessuna visita in attesa')).toHaveCount(0);
             await page.clock.runFor(clinicalInkMs);
             await expect(page.getByText('Nessuna visita in attesa')).toBeVisible();
+            await expect(page.getByRole('status').filter({ hasText: 'Visita completata e tolta dalla coda.' })).toBeVisible();
+            await expect(page.getByRole('status').filter({ hasText: 'Visita completata e tolta dalla coda.' })).toBeFocused();
         } finally { await page.close(); }
     });
 
@@ -174,7 +176,27 @@ test('decisioni e cartelle nella postazione Web', { timeout: 55_000 }, async t =
             await keep.click();
             await expect(page.getByRole('region', { name: 'Voci decise' }).filter({ hasText: 'ne resta 1' })).toBeVisible();
             await page.getByRole('button', { name: 'Tieni', exact: true }).click();
+            await expect(page.getByText('Nessuna visita in attesa')).toBeVisible();
             await expect(page.getByRole('status').filter({ hasText: 'Visita completata e tolta dalla coda.' })).toBeVisible();
+            await expect(page.getByRole('status').filter({ hasText: 'Visita completata e tolta dalla coda.' })).toBeFocused();
+        } finally { await page.close(); }
+    });
+
+    await t.test('chi passa a un altro comando mentre salva mantiene il focus dopo l’ultima decisione', async () => {
+        const page = await open();
+        try {
+            await page.route(origin + '/decision', route => route.fulfill({ json: {} }));
+            await page.getByRole('article').getByRole('button', { name: 'Tieni' }).click();
+            await expect(page.getByRole('region', { name: 'Voci decise' })).toContainText('In scheda');
+            const pending = await hold(page, '/decision');
+            await page.getByRole('button', { name: 'Scarta', exact: true }).click();
+            const request = await pending.promise;
+            const lock = page.getByRole('button', { name: 'Blocca', exact: true }).last();
+            await lock.focus();
+            await expect(lock).toBeFocused();
+            await request.fulfill({ json: {} });
+            await expect(page.getByText('Nessuna visita in attesa')).toBeVisible();
+            await expect(lock).toBeFocused();
         } finally { await page.close(); }
     });
 
