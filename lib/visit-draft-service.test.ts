@@ -38,3 +38,25 @@ test('createVisitDraft applies the shared 400 and 413 transcript limits without 
     assert.deepEqual(tooLong, { ok: false, status: 413, error: 'Transcript too long' });
     assert.equal(catalogCalls, 0);
 });
+
+test('la visita dettata rende riconoscibile la sospensione anche nella risposta del servizio', async () => {
+    const segments = [{ text: 'Interrompe Zeprova 10 mg e inizia Telfinto 20 mg.' }];
+    const draft = await createVisitDraft({ segments }, noCatalog);
+    assert.ok(draft.ok);
+    assert.deepEqual(draft.value.medications.map(m => [m.drugQuery, m.therapyState, m.canApply]), [
+        ['Zeprova', 'inactive', false], ['Telfinto', 'active', false],
+    ]);
+    assert.deepEqual(draft.value.safety.writesPerformed, []);
+});
+
+test('la bozza usa il prodotto con la dose dettata e ignora la confezione più forte', async () => {
+    const result = await createVisitDraft({ transcript: 'Assume Zeprova 0,25 mg.' }, {
+        fetchDrugCatalogCandidates: async terms => {
+            assert.ok(terms.some(term => /zeprova/iu.test(term)));
+            return [{ aic: '000000011', name: 'Zeprova 25 mg' }, { aic: '000000012', name: 'Zeprova 0,25 mg' }];
+        },
+    });
+    assert.ok(result.ok);
+    assert.equal(result.value.medications[0]?.match?.aic, '000000012');
+    assert.deepEqual(result.value.safety.writesPerformed, []);
+});
