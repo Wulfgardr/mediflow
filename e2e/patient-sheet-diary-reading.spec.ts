@@ -157,6 +157,31 @@ test('diario della scheda: al 200% la lettura e il passaggio al diario completo 
     } finally { await zoom.close(); }
 });
 
+test.describe('scheda al tocco', () => {
+    test.use({ hasTouch: true });
+
+    test('la barra, i comandi e i collegamenti del riepilogo si toccano con 44 pixel', async ({ page, baseURL }) => {
+        await seedAndOpen(page, baseURL);
+        const diary = page.locator('#diario');
+        const open = diary.getByRole('link', { name: 'Tutto il diario', exact: true });
+        await expect(open).toBeVisible();
+        for (const width of [1440, 768, 390, 320]) {
+            await page.setViewportSize({ width, height: 900 });
+            await expect(page.getByRole('button', { name: 'Aggiungi un farmaco', exact: true })).toBeVisible();
+            const small = await page.locator('[data-twin-workspace] :is(a[href],button,summary):visible').evaluateAll(actions =>
+                actions.flatMap(action => {
+                    const box = action.getBoundingClientRect();
+                    if (box.width >= 44 && box.height >= 44) return [];
+                    return [{ name: action.getAttribute('aria-label') || action.textContent?.trim(), width: box.width, height: box.height }];
+                }));
+            expect.soft(small, `Scheda a ${width} px`).toEqual([]);
+            await assertNoHorizontalOverflow(page, [{ label: 'Scheda', selector: 'document' }]);
+        }
+        await open.tap();
+        await expect(diary.getByRole('button', { name: 'Mostra voci eliminate', exact: true })).toBeVisible();
+    });
+});
+
 test('il riepilogo segue la rimozione e il ripristino della sola visita senza riaprire la scheda', async ({ page, baseURL }) => {
     await seedAndOpen(page, baseURL);
     const changes = page.getByRole('region', { name: 'Variazioni dall’ultima visita', exact: true });
