@@ -6,9 +6,9 @@ import { startEntry } from './utils';
 test('la bozza distingue sospensione e inizio, conserva i decimali e non importa farmaci', async ({ page, baseURL }) => {
     const { post } = await unlockSyntheticSheet(page, baseURL);
     const lastName = `Sintetico ${randomUUID().slice(0, 8)}`;
-    const id = await post('patients', { firstName: 'Bozza', lastName, identifierType: 'none', taxCode: '',
+    const id = await post('patients', { firstName: 'Demo', lastName, identifierType: 'none', taxCode: '',
         birthDatePrecision: 'estimated', birthYear: 1960 });
-    await openSyntheticPatient(page, lastName, `${lastName} Bozza`, id);
+    await openSyntheticPatient(page, lastName, `${lastName} Demo`, id);
     const editor = await startEntry(page);
     await page.getByText('Bozza locale e sessione', { exact: true }).click();
     const sentence = 'Sospende Zeprova 0,25 mg e inizia Telfinto 10 mg.';
