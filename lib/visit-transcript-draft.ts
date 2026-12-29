@@ -75,7 +75,7 @@ export interface VisitTranscriptDraftResult {
 }
 
 const MAX_TRANSCRIPT_CHARS = 12_000;
-const DRUG_CONTEXT_REGEX = /\b(?:(non)\s+(?:[èe]\s+)?)?(?:(assume|prende|continua|prosegue|inizia|introdurre|sospende|interrompe)|assunzione|(?:in\s+)?terapia\s+con|farmac[oi])\s+(?:pi[ùu]\s+)?/giu;
+const DRUG_CONTEXT_REGEX = /\b(?:(?:non\s+(?:[èe]['’]?\s+)?)?(?:assume|riprende|prende|continua|prosegue|inizia|introdurre|sospende|interrompe|in\s+terapia\s+con)|(?:non|sospes[ao]|interrott[ao]|conclus[ao]|terminat[ao]|stop|nega)\s+(?:la\s+|il\s+)?(?:terapia\s+con|farmac[oi]|assunzione)|(assunzione|terapia\s+con|farmac[oi]))\s+(?:pi[ùu]\s+)?/giu;
 const DOSAGE_REGEX = /(?<![.,/])\b\d+(?:[,.]\d+)?\s*(?:mg|mcg|g|ml|ui|u|cp|cpr|cps|gtt|fiale?|spruzzi?)\b/gi;
 const SECTION_PREFIX_REGEX = /^\s*([SOAP])\s*[:\-]\s*(.+)$/i;
 
@@ -183,26 +183,41 @@ function cleanDrugMention(value: string): string {
         .replace(/:|,(?!\d)/g, ' '));
 }
 
-const medicationSeparator = /\s+(?:ed?|(?<!\bterapia\s)con|pi[ùu])\s+|,(?=\s*\p{L}[\p{L}'’-]+(?:\s+\p{L}+){0,2}\s+\d)|(?<!\d)[/+](?!\s*\d)/iu;
+const medicationSeparator = /\s+(?:ed?|ma anche|(?<!\bterapia\s)con|pi[ùu])\s+|,(?!\s*(?:poi|quindi|dopo|per|tra|fra|ogni|da|alle)\b)(?=\s*\p{L}[\p{L}'’-]+(?:\s+\p{L}+){0,2}\s+\d)|(?<!\d)[/+](?!\s*\d)/iu;
 const medicationSentenceEnd = /(?<=[.!?])(?!(?<=\d\.)\s+\d)\s+|\n+/u;
 
+const uncertainPrefix = /\?|\b(?:forse|mai|bensi|se|non (?:assume|prende) (?:regolarmente|correttamente|solo)|valuta(?:re)?|eventual\w*|al bisogno|da verificare|da confermare|incert\w*)\b/;
 const therapyRules = [
-    ['uncertain', /\?|\b(?:valuta(?:re)?|eventual\w*|se necessario|al bisogno|da verificare|da confermare|incert\w*)\b/],
-    ['inactive', /\bnon (?:assume|prende|continua|prosegue|inizia|(?:e )?(?:in )?terapia con)\b/],
+    ['uncertain', /\b(?:assume|riprende|prende|inizia|continua|prosegue|in terapia)\b.*\b(?:sospes[ao]|interrott[ao]|conclus[ao]|terminat[ao])\b/],
+    ['uncertain', uncertainPrefix],
+    ['inactive', /\bnon (?:assume|riprende|prende|continua|prosegue|inizia|(?:e['’]? )?(?:in )?terapia con)\b/],
     ['uncertain', /\b(?:non|nega)\b/],
     ['inactive', /\b(?:sospend\w*|sospes[ao]|interromp\w*|interrott[ao]|stop|terminat[ao]|conclus[ao])\b/],
     ['transition', /\b(?:sostit\w*|switch|passa a|passare a|scalare|titolare)\b/],
 ] as const;
 
+const clauseBreak = /,(?!\s*\d)|\b(?:ed?|ma|però|poi|quindi|invece)(?!\p{L})/giu;
+
 function* drugInstructions(sentence: string) {
     for (const part of sentence.split(/;|\.(?!\s*\d)/u)) {
-        const actions = [...part.matchAll(DRUG_CONTEXT_REGEX)].filter(([, negative, verb], i) => !i || negative || verb);
-        for (const [index, action] of actions.entries()) {
-            const end = actions[index + 1]?.index;
-            const start = index ? action.index : part.lastIndexOf(',', action.index) + 1;
-            const state = classify<TherapySuggestionState>(part.slice(start, end), therapyRules, 'active');
-            const phrase = part.slice(action.index + action[0].length, end).replace(/\b(?:ed?|ma|poi|quindi|invece)(?:\s+(?:poi|quindi|invece))?\s*$/iu, '');
-            yield { phrase, state };
+        const actions: { start: number; after: number; lead: string }[] = [];
+        let from = 0;
+        for (const match of part.matchAll(DRUG_CONTEXT_REGEX)) {
+            if (from && match[1]) continue;
+            const before = part.slice(from, match.index);
+            const gap = [...before.matchAll(clauseBreak)].at(-1);
+            const start = gap ? from + gap.index : from ? match.index : 0;
+            const after = match.index + match[0].length;
+            const keepPrefix = !from && uncertainPrefix.test(normalizeText(before));
+            actions.push({ start, after, lead: part.slice(keepPrefix ? 0 : start, after) });
+            from = after;
+        }
+        for (const [index, { after, lead }] of actions.entries()) {
+            const phrase = part.slice(after, actions[index + 1]?.start).replace(/\b(?:ed?|ma)\s*$/iu, '');
+            for (const value of phrase.split(medicationSeparator)) {
+                const state = classify<TherapySuggestionState>(lead + value, therapyRules, 'active');
+                yield { value, state };
+            }
         }
     }
 }
@@ -215,42 +230,40 @@ export function extractVisitMedicationCandidates(
     const candidates: VisitMedicationCandidate[] = [];
 
     for (const sentence of splitClinicalSentences(transcript, medicationSentenceEnd)) {
-        for (const { phrase, state } of drugInstructions(sentence)) {
-            for (const value of phrase.split(medicationSeparator)) {
-                const mention = cleanDrugMention(value);
-                const quantities = mention.match(DOSAGE_REGEX) ?? [];
-                const drugQuery = cleanDrugMention(mention.replace(DOSAGE_REGEX, ' '));
-                const ambiguous = quantities.length > 1 || /(?<![\p{L}\d])\d/u.test(drugQuery);
-                const dosage = ambiguous ? undefined : quantities[0];
-                const key = normalizeText(`${drugQuery}|${dosage || ''}|${state}|${sentence}`);
-                if (!drugQuery || seen.has(key)) continue;
-                seen.add(key);
+        for (const { value, state } of drugInstructions(sentence)) {
+            const mention = cleanDrugMention(value);
+            const quantities = mention.match(DOSAGE_REGEX) ?? [];
+            const drugQuery = cleanDrugMention(mention.replace(DOSAGE_REGEX, ' '));
+            const ambiguous = quantities.length > 1 || /(?<![\p{L}\d])\d/u.test(drugQuery);
+            const dosage = ambiguous ? undefined : quantities[0];
+            const key = normalizeText([drugQuery, dosage, state, sentence].join('|'));
+            if (!drugQuery || seen.has(key)) continue;
+            seen.add(key);
 
-                const baseCandidate: VisitMedicationCandidate = {
-                    drugMention: ambiguous ? value.trim() : mention,
-                    drugQuery,
-                    dosage,
-                    therapyState: state,
-                    confidence: ambiguous ? 'low' : dosage ? 'high' : 'medium',
-                    evidence: sentence,
-                    matchType: 'none',
-                    canApply: false,
-                    blockedReason: ambiguous ? 'Dose da verificare nella frase originale.'
-                        : 'Proposta tratta dalla trascrizione, richiede revisione manuale.',
-                };
+            const baseCandidate: VisitMedicationCandidate = {
+                drugMention: ambiguous ? value.trim() : mention,
+                drugQuery,
+                dosage,
+                therapyState: state,
+                confidence: ambiguous ? 'low' : dosage ? 'high' : 'medium',
+                evidence: sentence,
+                matchType: 'none',
+                canApply: false,
+                blockedReason: ambiguous ? 'Dose da verificare nella frase originale.'
+                    : 'Proposta tratta dalla trascrizione, richiede revisione manuale.',
+            };
 
-                if (ambiguous) { candidates.push(baseCandidate); continue; }
-                const terms = buildDrugSearchTerms(baseCandidate).map(normalizeText);
-                const scopedCatalog = terms.length === 0 ? drugCatalog : drugCatalog.filter(drug => {
-                    const haystack = normalizeText([drug.name, drug.activePrinciple, drug.packaging, drug.aic, drug.atc].join(' '));
-                    return terms.some(term => haystack.includes(term));
-                });
-                const match = selectTherapyCatalogMatch(baseCandidate, scopedCatalog);
-                if (match) {
-                    const { aic, name, activePrinciple, atc } = match;
-                    candidates.push({ ...baseCandidate, activePrinciple, matchType: 'catalog', match: { aic, name, activePrinciple, atc } });
-                } else candidates.push(baseCandidate);
-            }
+            if (!dosage) { candidates.push(baseCandidate); continue; }
+            const terms = buildDrugSearchTerms(baseCandidate).map(normalizeText);
+            const scopedCatalog = drugCatalog.filter(drug => {
+                const haystack = normalizeText([drug.name, drug.activePrinciple, drug.packaging, drug.aic, drug.atc].join(' '));
+                return terms.some(term => haystack.includes(term));
+            });
+            const match = selectTherapyCatalogMatch(baseCandidate, scopedCatalog);
+            if (match) {
+                const { aic, name, activePrinciple, atc } = match;
+                candidates.push({ ...baseCandidate, activePrinciple, matchType: 'catalog', match: { aic, name, activePrinciple, atc } });
+            } else candidates.push(baseCandidate);
         }
     }
 
@@ -326,7 +339,7 @@ export function buildVisitSessionSummary(events: VisitSessionEvent[] = []): Visi
 export function collectVisitTranscriptDrugSearchTerms(input: VisitTranscriptDraftInput): string[] {
     const transcript = normalizeTranscript(input);
     const candidates = extractVisitMedicationCandidates(transcript);
-    return [...new Set(candidates.filter(item => item.confidence !== 'low').flatMap(buildDrugSearchTerms))].slice(0, 12);
+    return [...new Set(candidates.filter(item => item.dosage).flatMap(buildDrugSearchTerms))].slice(0, 12);
 }
 
 export function buildVisitTranscriptDraft(input: VisitTranscriptDraftInput): VisitTranscriptDraftResult {
