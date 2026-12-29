@@ -75,7 +75,7 @@ export interface VisitTranscriptDraftResult {
 }
 
 const MAX_TRANSCRIPT_CHARS = 12_000;
-const DRUG_CONTEXT_REGEX = /\b(?:assume|assunzione|prende|continua|prosegue|inizia|introdurre|sospende|interrompe|terapia con|in terapia con|farmaco|farmaci)\s+([^.;\n]+)/gi;
+const DRUG_CONTEXT_REGEX = /\b(?:(non)\s+(?:[èe]\s+)?)?(?:(assume|prende|continua|prosegue|inizia|introdurre|sospende|interrompe)|assunzione|(?:in\s+)?terapia\s+con|farmac[oi])\s+(?:pi[ùu]\s+)?/giu;
 const DOSAGE_REGEX = /\b\d+(?:[,.]\d+)?\s*(?:mg|mcg|g|ml|ui|u|cp|cpr|cps|gtt|fiale?|spruzzi?)\b/gi;
 const SECTION_PREFIX_REGEX = /^\s*([SOAP])\s*[:\-]\s*(.+)$/i;
 
@@ -183,10 +183,11 @@ export function formatVisitDraftText(sections: VisitDraftSections): string {
 
 function cleanDrugMention(value: string): string {
     return value
+        .replace(/\b(?:(?:solo\s+)?al\s+bisogno|se\s+necessario|farmac[oi]|(?:in\s+)?terapia\s+con)\b/giu, ' ')
         .replace(/\b(?:la|il|lo|gli|le|un|una|del|della|dei|degli|delle|al|alla|alle|ai)\b/gi, ' ')
         .replace(/\b(?:come da|senza variazioni|domiciliare|abituale|attuale)\b/gi, ' ')
         .replace(/\b(?:due|tre|quattro|cinque|sei|volte?|giorno|giorni|mattino|sera|pranzo|colazione|ogni|ore)\b/gi, ' ')
-        .replace(/[,:]/g, ' ')
+        .replace(/:|,(?!\d)/g, ' ')
         .replace(/\s+/g, ' ')
         .trim();
 }
@@ -196,19 +197,34 @@ function splitDrugMentions(value: string): string[] {
     if (!mention) return [];
 
     const parts = mention
-        .split(/\s+(?:e|ed|con|piu|più)\s+|[,;/+]+/i)
+        .split(/\s+(?:e|ed|con|piu|più)\s+|,(?!\d)|[;/+]+/i)
         .map(cleanDrugMention)
         .filter((part) => part.length >= 3);
 
     return parts.length > 1 ? parts : [mention];
 }
 
-function classifyTherapyState(sentence: string): TherapySuggestionState {
-    const normalized = normalizeText(sentence);
-    if (/\b(sospend|interromp|stop|terminat|conclus)\b/.test(normalized)) return 'inactive';
-    if (/\b(sostit|switch|passa a|passare a|scal|titol)\b/.test(normalized)) return 'transition';
-    if (/\b(valutar|eventual|se necessario|al bisogno|da verificare|da confermare|incert)\b/.test(normalized)) return 'uncertain';
+function classifyTherapyState(clause: string): TherapySuggestionState {
+    const text = normalizeText(clause);
+    if (/\?|\b(?:valuta(?:re)?|eventual\w*|se necessario|al bisogno|da verificare|da confermare|incert\w*)\b/.test(text)) return 'uncertain';
+    if (/\bnon (?:assume|prende|continua|prosegue|inizia|(?:e )?(?:in )?terapia con)\b/.test(text)) return 'inactive';
+    if (/\b(?:non|nega)\b/.test(text)) return 'uncertain';
+    if (/\b(?:sospend\w*|sospes[ao]|interromp\w*|interrott[ao]|stop|terminat[ao]|conclus[ao])\b/.test(text)) return 'inactive';
+    if (/\b(?:sostit\w*|switch|passa a|passare a|scalare|titolare)\b/.test(text)) return 'transition';
     return 'active';
+}
+
+function* drugInstructions(sentence: string) {
+    for (const part of sentence.split(/;|\.(?!\d)/u)) {
+        const actions = [...part.matchAll(DRUG_CONTEXT_REGEX)].filter(([, negative, verb], i) => !i || negative || verb);
+        for (const [index, action] of actions.entries()) {
+            const end = actions[index + 1]?.index;
+            const start = index ? action.index : part.lastIndexOf(',', action.index) + 1;
+            const state = classifyTherapyState(part.slice(start, end));
+            const phrase = part.slice(action.index + action[0].length, end).replace(/\b(?:ed?|ma|poi|quindi|invece)(?:\s+(?:poi|quindi|invece))?\s*$/iu, '');
+            yield { phrase, state };
+        }
+    }
 }
 
 function toTherapyExtraction(candidate: VisitMedicationCandidate): SmartImportTherapyExtraction {
@@ -232,15 +248,11 @@ export function extractVisitMedicationCandidates(
     const candidates: VisitMedicationCandidate[] = [];
 
     for (const sentence of sentences) {
-        const matches = Array.from(sentence.matchAll(DRUG_CONTEXT_REGEX));
-
-        for (const match of matches) {
-            const mentions = splitDrugMentions(match[1] || '');
-
-            for (const mention of mentions) {
+        for (const { phrase, state } of drugInstructions(sentence)) {
+            for (const mention of splitDrugMentions(phrase)) {
                 const dosage = mention.match(DOSAGE_REGEX)?.[0]?.replace(/\s+/g, ' ');
                 const drugQuery = cleanDrugMention(mention.replace(DOSAGE_REGEX, ' '));
-                const key = normalizeText(`${drugQuery}|${dosage || ''}|${sentence}`);
+                const key = normalizeText(`${drugQuery}|${dosage || ''}|${state}|${sentence}`);
                 if (!drugQuery || seen.has(key)) continue;
                 seen.add(key);
 
@@ -248,7 +260,7 @@ export function extractVisitMedicationCandidates(
                     drugMention: mention,
                     drugQuery,
                     dosage,
-                    therapyState: classifyTherapyState(sentence),
+                    therapyState: state,
                     confidence: dosage ? 'high' : 'medium',
                     evidence: compactLine(sentence),
                     matchType: 'none',

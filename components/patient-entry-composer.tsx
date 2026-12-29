@@ -46,6 +46,13 @@ import { patientDocumentScope } from '@/lib/patient-document-create-client';
 import type { VisitReceipt } from '@/lib/visit-commit-contract';
 
 /* WUL-420 */
+const reportedMedication: Record<VisitMedicationCandidate['therapyState'], string> = {
+    active: 'Assunzione da confermare',
+    inactive: 'Sospensione o mancata assunzione',
+    transition: 'Modifica da confermare',
+    uncertain: 'Assunzione da verificare',
+};
+
 const VISIT_DRAFT_PLACEHOLDER = [
     'S: motivo della visita, sintomi riferiti, contesto funzionale',
     'O: parametri, esame obiettivo, elementi documentali',
@@ -784,18 +791,23 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                                     Non importati
                                 </span>
                             </div>
-                            <div className="grid gap-2">
+                            <ul aria-label="Farmaci rilevati" className="grid gap-2">
                                 {visitMedicationCandidates.map((candidate) => (
-                                    <div key={`${candidate.drugMention}-${candidate.evidence}`} className="border-t border-[color:color-mix(in_srgb,var(--lume-ink)_9%,transparent)] py-2">
-                                        <p className="text-sm font-semibold text-[color:var(--lume-ink)]">{candidate.drugMention}</p>
+                                    <li key={`${candidate.drugMention}-${candidate.therapyState}-${candidate.evidence}`} className="border-t border-[color:color-mix(in_srgb,var(--lume-ink)_9%,transparent)] py-2">
+                                        <p className="text-sm font-semibold text-[color:var(--lume-ink)]"><PrivacyBlur>{candidate.drugMention}</PrivacyBlur></p>
+                                        <p><PrivacyBlur>{reportedMedication[candidate.therapyState]}</PrivacyBlur></p>
                                         <p className="mt-1 text-xs leading-5 text-[color:var(--lume-ink-muted)]">
-                                            {candidate.match
+                                            <PrivacyBlur>{candidate.match
                                                 ? `${candidate.match.name}${candidate.match.atc ? ` · ATC ${candidate.match.atc}` : ''}`
-                                                : 'Non trovato nel catalogo'}
+                                                : 'Non trovato nel catalogo'}</PrivacyBlur>
                                         </p>
-                                    </div>
+                                        <details>
+                                            <summary>Leggi la frase</summary>
+                                            <p className="wrap-anywhere"><PrivacyBlur>{candidate.evidence}</PrivacyBlur></p>
+                                        </details>
+                                    </li>
                                 ))}
-                            </div>
+                            </ul>
                         </div>
                     ) : null}
 
