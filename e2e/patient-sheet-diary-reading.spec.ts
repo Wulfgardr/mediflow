@@ -156,3 +156,32 @@ test('diario della scheda: al 200% la lettura e il passaggio al diario completo 
         await expect(diary.getByRole('button', { name: 'Mostra voci eliminate', exact: true })).toBeVisible();
     } finally { await zoom.close(); }
 });
+
+test('il riepilogo segue la rimozione e il ripristino della sola visita senza riaprire la scheda', async ({ page, baseURL }) => {
+    await seedAndOpen(page, baseURL);
+    const changes = page.getByRole('region', { name: 'Variazioni dall’ultima visita', exact: true });
+    const empty = page.getByText('Nessuna visita registrata.', { exact: true });
+    const diary = page.locator('#diario');
+    const visit = diary.getByRole('article').filter({ hasText: 'Compenso discreto.' });
+    const dialog = page.getByRole('dialog');
+    await expect(changes).toBeVisible();
+    await diary.getByRole('link', { name: 'Tutto il diario', exact: true }).click();
+    await visit.getByRole('button', { name: 'Azioni voce Visita ambulatoriale', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Elimina voce clinica con motivazione', exact: true }).click();
+    await dialog.getByRole('textbox').fill('Visita sintetica da verificare');
+    await dialog.getByRole('button', { name: 'Elimina', exact: true }).click();
+    await expect(visit).toHaveCount(0);
+    await openPatientSection(page, 'quadro');
+    await shot(page, 'riepilogo-dopo-rimozione-visita');
+    await expect(empty).toBeVisible();
+    await expect(changes).toHaveCount(0);
+    await diary.getByRole('link', { name: 'Tutto il diario', exact: true }).click();
+    await diary.getByRole('button', { name: 'Mostra voci eliminate', exact: true }).click();
+    await visit.getByRole('button', { name: 'Ripristina voce clinica', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Ripristina', exact: true }).click();
+    await expect(visit.getByRole('button', { name: 'Azioni voce Visita ambulatoriale', exact: true })).toBeVisible();
+    await openPatientSection(page, 'quadro');
+    await expect(changes).toBeVisible();
+    await expect(empty).toHaveCount(0);
+    await shot(page, 'riepilogo-dopo-ripristino-visita');
+});
