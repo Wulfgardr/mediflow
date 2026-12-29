@@ -245,7 +245,7 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
 
     return <>
         <p ref={announce} hidden={!latest?.notice} tabIndex={-1} role="status" className={css.notice}>
-            <InkState state="dry">{latest?.notice}</InkState>
+            {latest?.notice && <InkState state="dry">{latest.notice}</InkState>}
         </p>
         {Array.from(applicationErrors, ([id, { message, registered }]) => listedIds.has(id) ? null : registered
             ? <p key={id} role="status" className={css.notice}><InkState state="dry">{message}</InkState></p>

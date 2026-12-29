@@ -85,6 +85,21 @@ test('un numero con due letture resta visibile e da verificare in quadro, novitÃ
         await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).fontSize)).toBe('32px');
         await overview.scrollIntoViewIfNeeded();
         await expect(overview.getByText(/Numero da verificare/u)).toBeVisible();
+        await expect(overview.locator('svg')).toHaveCount(0);
+        await expect(page.locator('#quadro tr').filter({ hasText: 'Potassio' }).locator('svg polyline')).toHaveCount(1);
+        const bar = page.getByRole('navigation', { name: 'Cartelle aperte' });
+        const navigation = page.getByRole('navigation', { name: 'Navigazione principale' });
+        for (const width of [320, 390]) {
+            await page.setViewportSize({ width, height: 844 });
+            await expect(bar.getByRole('link', { name: 'Pazienti', exact: true })).toBeInViewport({ ratio: 1 });
+            await expect(bar.getByRole('link', { name: /^Chiudi cartella/u })).toBeInViewport({ ratio: 1 });
+            const patient = bar.locator('[data-active="true"] > a:first-child > span:first-child');
+            await expect.poll(() => patient.evaluate(node =>
+                node.scrollWidth <= node.clientWidth && node.scrollHeight <= node.clientHeight)).toBe(true);
+            const [patients, pending] = await Promise.all(['Pazienti', 'Da decidere'].map(name =>
+                navigation.getByRole('link', { name, exact: true }).locator('span').first().boundingBox()));
+            expect(patients && pending ? pending.x - patients.x - patients.width : -1).toBeGreaterThanOrEqual(0);
+        }
         if (shots) await page.screenshot({ path: `${shots}/numero-da-verificare-390.png`, animations: 'disabled' });
         const edges = await overview.evaluate(row => {
             const range = document.createRange();

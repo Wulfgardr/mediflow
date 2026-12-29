@@ -71,7 +71,7 @@
   .workarea { flex: 1; order: 0; border-radius: 0; box-shadow: none; isolation: isolate; }
   .rail { order: 1; padding: 0 8px env(safe-area-inset-bottom); height: auto; min-height: 60px; flex: none; border-top: 1px solid var(--twin-border); }
   .brand, .railBottom, .iconButton, .navigation .secondaryDestination { display: none; }
-  .navigation { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+  .navigation { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
   .navigation > a, .mobileMore > summary { position: relative; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 3px; min-height: 56px; padding: 6px 2px; font-size: 0.75rem; border-radius: 10px; color: var(--lume-ink-muted); cursor: pointer; }
   .navigation > a > small { position: absolute; top: 4px; inset-inline-end: 6px; padding: 0 5px; border-radius: 10px; border: 1px solid var(--lume-rule-strong); background: var(--lume-surface-focal); color: var(--lume-ink); font: var(--type-record-label); font-variant-numeric: tabular-nums; }
   .mobileMore { display: block; }
@@ -81,7 +81,9 @@
   .mobileMore summary::-webkit-details-marker { display: none; }
   .mobileMenu { position: absolute; z-index: 60; bottom: calc(64px + env(safe-area-inset-bottom)); left: 12px; right: 12px; padding: 8px; border: 1px solid var(--lume-rule-strong); border-radius: 12px; background: var(--lume-surface-focal); }
   .mobileMenu a, .mobileMenu button { display: flex; align-items: center; gap: 12px; min-height: 44px; width: 100%; padding: 10px 12px; font: 0.875rem var(--lume-font-sans); color: var(--lume-ink); }
-  .workspaceBar { padding-inline: 8px; }
+  .workspaceBar { height: auto; min-height: 48px; flex-basis: auto; padding-inline: 8px; }
+  .recordTab:only-of-type { flex-shrink: 1; min-width: 0; }
+  .recordTab:only-of-type > a:first-child > span:first-child { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
   .patientNavigation { padding-inline: 12px; gap: 0; }
   .patientNavigation > a, .moreSections > button { padding: 12px 8px; font-size: 0.8125rem; }
 }
