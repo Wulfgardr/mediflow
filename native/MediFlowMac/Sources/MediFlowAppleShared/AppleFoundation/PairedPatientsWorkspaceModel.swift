@@ -769,8 +769,8 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                                    isAdi: false, isArchived: true, version: 1,
                                    updatedAt: base.addingTimeInterval(-7200))
         ]
-        if ProcessInfo.processInfo.environment["MEDIFLOW_APPLE_UITEST_LONG_WORKLIST"] == "1" {
-            return patients + (1...8).map { index in
+        if let rows = ProcessInfo.processInfo.environment["MEDIFLOW_APPLE_UITEST_LONG_WORKLIST"].flatMap(Int.init), rows > 0 {
+            return patients + (1...rows).map { index in
                 HomeBasePatientSummary(id: "uitest-scroll-\(index)", firstName: "Paziente",
                                        lastName: "Sintetico \(index)", birthDate: nil, taxCode: "",
                                        isAdi: false, isArchived: false, version: 1,
