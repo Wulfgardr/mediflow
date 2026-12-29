@@ -1,11 +1,9 @@
 import { rejectLockedFieldWrite } from '@/lib/locked-field-write-admission';
-import { logServerError } from '@/lib/server-error-log';
 import { rejectUnsealedV1Write } from '@/lib/api/v1/sealed-write';
-import { archiveReplacementResponse } from '@/lib/api-error-response';
 import { archiveWriteRequestDenial } from '@/lib/security/archive-write-request';
 import { NextResponse } from 'next/server';
 import { requireSession, unauthorizedResponse } from '@/lib/security/server-auth';
-import { auditContextFromSession, requestIdFromRequest } from '@/lib/security/audit';
+import { entryWebAudit, entryWriteFailure } from '@/lib/entry-web-write';
 import { parseEntryDeleteInput, prepareEntryUpdate, readEntryJsonObject } from '@/lib/entry-write-input';
 import { updateEntryOperation } from '@/lib/entry-write-operation';
 import { localLegacyRevisionProtection } from '@/lib/diary-revision-legacy-write';
@@ -27,19 +25,12 @@ export async function PUT(
         if (!prepared.ok) return NextResponse.json({ error: prepared.error }, { status: prepared.status });
         const sealedError = rejectUnsealedV1Write('entries', parsed.body);
         if (sealedError) return sealedError;
-        const context = auditContextFromSession(session);
         const legacyRevisionProtection = localLegacyRevisionProtection(request, parsed.body.legacyRevisionProtection);
         const result = updateEntryOperation({ request, entryId: id, expectedVersion: prepared.expectedVersion, legacyRevisionProtection,
-            values: prepared.values, changedFields: prepared.changedFields, mode: 'web', audit: {
-                archiveGeneration: context.archiveGeneration, actorType: context.actorType, actorRef: context.actorRef, sourceSurface: context.sourceSurface,
-                requestId: requestIdFromRequest(request), flags: [`auth:${context.authContext}`],
-            } });
+            values: prepared.values, changedFields: prepared.changedFields, mode: 'web', audit: entryWebAudit(request, session) });
         return NextResponse.json(result.value, { status: result.status });
     } catch (error) {
-        const replacement = archiveReplacementResponse(error);
-        if (replacement) return replacement;
-        logServerError('API PUT /entries/[id] error', error);
-        return NextResponse.json({ error: 'Update Failed' }, { status: 500 });
+        return entryWriteFailure('API PUT /entries/[id] error', error, 'Update Failed');
     }
 }
 
@@ -60,19 +51,12 @@ export async function DELETE(
         }
         const refused = rejectLockedFieldWrite('entries', parsedBody.clientValues);
         if (refused) return NextResponse.json(refused.value, { status: refused.status });
-        const prepared = prepareEntryUpdate(parsedBody.body, 'web', true);
+        const prepared = prepareEntryUpdate(parsedBody.body, 'web');
         if (!prepared.ok) return NextResponse.json({ error: prepared.error }, { status: prepared.status });
-        const context = auditContextFromSession(session);
         const result = updateEntryOperation({ request, entryId: id, expectedVersion: prepared.expectedVersion,
-            values: prepared.values, changedFields: prepared.changedFields, mode: 'web', audit: {
-                archiveGeneration: context.archiveGeneration, actorType: context.actorType, actorRef: context.actorRef, sourceSurface: context.sourceSurface,
-                requestId: requestIdFromRequest(request), flags: [`auth:${context.authContext}`],
-            } });
+            values: prepared.values, changedFields: prepared.changedFields, mode: 'web', audit: entryWebAudit(request, session) });
         return NextResponse.json(result.value, { status: result.status });
     } catch (error) {
-        const replacement = archiveReplacementResponse(error);
-        if (replacement) return replacement;
-        logServerError('API DELETE /entries/[id] error', error);
-        return NextResponse.json({ error: 'Delete Failed' }, { status: 500 });
+        return entryWriteFailure('API DELETE /entries/[id] error', error, 'Delete Failed');
     }
 }

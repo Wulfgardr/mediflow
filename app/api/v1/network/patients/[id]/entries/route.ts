@@ -1,5 +1,5 @@
 import { logServerError } from '@/lib/server-error-log';
-import { readNativeNetworkJson, jsonBodyTooLargeResponse } from '@/lib/native-network-json-body';
+import { readNativeNetworkJson, networkJsonErrorResponse } from '@/lib/native-network-json-body';
 import { entryJsonObject } from '@/lib/entry-write-input';
 import { NextResponse } from 'next/server';
 import {
@@ -20,14 +20,14 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
         if (!resolved.ok) return resolved.response;
 
         const { searchParams } = new URL(request.url);
-        const entries = await listNetworkScopedEntries(id, resolved.context.scopeAmbulatoryId, {
+        const { rows, state, total } = listNetworkScopedEntries(id, resolved.context.scopeAmbulatoryId, {
             limit: parseCappedLimit(searchParams.get('limit'), 100),
             type: searchParams.get('type')?.trim() || null,
             dateFrom: parseDateParam(searchParams.get('dateFrom')),
             dateTo: parseDateParam(searchParams.get('dateTo')),
         });
 
-        return NextResponse.json(entries);
+        return NextResponse.json(rows, { headers: { 'X-MediFlow-Diary-State': state, 'X-MediFlow-Diary-Total': String(total) } });
     } catch (error) {
         logServerError('API GET /api/v1/network/patients/[id]/entries error', error);
         return NextResponse.json({ error: 'Failed to fetch entries' }, { status: 500 });
@@ -48,9 +48,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         );
         return NextResponse.json(result.value, { status: result.status });
     } catch (error) {
-        const sizeError = jsonBodyTooLargeResponse(error);
-        if (sizeError) return sizeError;
-        if (error instanceof SyntaxError) return NextResponse.json({ error: 'Richiesta non valida.' }, { status: 400 });
+        const refused = networkJsonErrorResponse(error);
+        if (refused) return refused;
         logServerError('API POST /api/v1/network/patients/[id]/entries error', error);
         return NextResponse.json({ error: 'Failed to create entry' }, { status: 500 });
     }

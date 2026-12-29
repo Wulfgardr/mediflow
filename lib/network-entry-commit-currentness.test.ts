@@ -114,6 +114,110 @@ test('a host-owned capability set is nonempty, closed to mutation and requires e
     assert.equal(dbServer.transaction(tx => guard(tx)), null);
 });
 
+function reviewedDiary() {
+    const authority = fixture();
+    const read = 'network.replica.readonly-clinical-diary';
+    if (!authority.pairedClient.grantedCapabilities.includes(read)) authority.pairedClient.grantedCapabilities.push(read);
+    setClients([authority.pairedClient]);
+    const url = 'http://127.0.0.1/api/v1/network/patients/' + PATIENT + '/entries';
+    const page = async (filters = '') => {
+        const response = await collection.GET(new Request(url + filters, { headers: authority.request.headers }), { params: Promise.resolve({ id: PATIENT }) });
+        assert.equal(response.status, 200);
+        const state = response.headers.get('X-MediFlow-Diary-State')!;
+        assert.match(state ?? '', /^[a-f0-9]{64}$/u);
+        return { rows: await response.json(), state, total: response.headers.get('X-MediFlow-Diary-Total') };
+    };
+    const post = (fields: object) => invoke('create', new Request(url, {
+        method: 'POST', headers: authority.request.headers, body: JSON.stringify({ ...createBody, ...fields }),
+    }));
+    return { authority, page, post, read };
+}
+
+test('the diary precondition is checked after admission and exact replay but before a second note or audit', async () => {
+    const { page, post, authority, read } = reviewedDiary();
+    const empty = await page();
+    assert.equal(empty.total, '0');
+    const first = { id: 'synthetic-first-mobile-note', expectedDiaryState: empty.state };
+    assert.equal((await post(first)).status, 201);
+    const committed = snapshot();
+    assert.equal((await post(first)).status, 200);
+    assert.equal((await post({ ...first, content: 'ENC:c3ludGhldGlj:b3RoZXI=' })).status, 409);
+    const other = { ...first, id: 'synthetic-next-note' };
+    const refusal = await post(other);
+    assert.equal(refusal.status, 412);
+    assert.equal((await refusal.json()).code, 'DIARY_CHANGED');
+    assert.deepEqual(snapshot(), committed);
+    const next = await page('?type=scale&limit=1');
+    assert.deepEqual(next.rows, []);
+    assert.equal(next.total, '1');
+    assert.notEqual(next.state, empty.state);
+    assert.equal(next.state, (await page()).state);
+    assert.equal((await post({ ...other, expectedDiaryState: next.state })).status, 201);
+    const two = await page('?limit=1');
+    assert.equal(two.rows.length, 1);
+    assert.equal(two.total, '2');
+    authority.pairedClient.grantedCapabilities = authority.pairedClient.grantedCapabilities.filter(item => item !== read);
+    setClients([authority.pairedClient]);
+    const before = snapshot();
+    assert.equal((await post(first)).status, 403);
+    assert.equal((await post({ expectedDiaryState: two.state })).status, 403);
+    assert.deepEqual(snapshot(), before);
+});
+
+test('a change or removal outside the displayed diary page invalidates the review', async () => {
+    const { page, post } = reviewedDiary();
+    assert.equal((await post({ id: 'synthetic-previous-note' })).status, 201);
+    const previous = await page('?type=visit');
+    dbServer.$client.prepare('UPDATE entries SET version = version + 1 WHERE id=?').run('synthetic-previous-note');
+    const changed = await page();
+    assert.equal((await post({ expectedDiaryState: previous.state })).status, 412);
+    dbServer.$client.prepare('UPDATE entries SET deleted_at = 123, version = version + 1 WHERE id=?').run('synthetic-previous-note');
+    assert.equal((await post({ expectedDiaryState: changed.state })).status, 412);
+    assert.equal((await page()).total, '0');
+});
+
+test('the diary version hides an out-of-scope person, including changes to their unseen rows', async () => {
+    const { page, post } = reviewedDiary();
+    const empty = await page();
+    assert.equal((await post({ expectedDiaryState: empty.state })).status, 201);
+    assert.notEqual((await page()).state, empty.state);
+    dbServer.delete(patientsToAmbulatories).where(eq(patientsToAmbulatories.patientId, PATIENT)).run();
+    assert.deepEqual(await page(), empty);
+    dbServer.$client.prepare('UPDATE entries SET version = version + 1 WHERE id=?').run(ENTRY);
+    assert.deepEqual(await page(), empty);
+    const before = snapshot();
+    assert.equal((await post({ expectedDiaryState: empty.state })).status, 404);
+    assert.deepEqual(snapshot(), before);
+});
+
+test('the diary version belongs to one person and does not depend on the row order', async () => {
+    const { authority, page, post } = reviewedDiary();
+    const other = 'synthetic-other-diary-patient';
+    const empty = await page();
+    dbServer.insert(patients).values({ id: other, firstName: 'Synthetic', lastName: 'Other', taxCode: 'SYNTHETIC-OTHER', version: 1 }).run();
+    dbServer.insert(patientsToAmbulatories).values({ patientId: other, ambulatoryId: authority.scopeAmbulatoryId }).run();
+    const before = snapshot();
+    const refused = await collection.POST(new Request('http://127.0.0.1/api/v1/network/patients/' + other + '/entries', {
+        method: 'POST', headers: authority.request.headers, body: JSON.stringify({ ...createBody, expectedDiaryState: empty.state }),
+    }), { params: Promise.resolve({ id: other }) });
+    assert.equal(refused.status, 412);
+    assert.deepEqual(snapshot(), before);
+    for (const id of ['synthetic-b', 'synthetic-a']) assert.equal((await post({ id })).status, 201);
+    const { state } = await page();
+    dbServer.$client.exec("UPDATE entries SET rowid = rowid + 100 WHERE id = 'synthetic-b'");
+    assert.equal((await page()).state, state);
+});
+
+test('a conditional diary create requires both a valid state and an explicit entry id', async () => {
+    const { post } = reviewedDiary();
+    const before = snapshot();
+    for (const expectedDiaryState of ['', false, null, 'a'.repeat(63), 'A'.repeat(64), 1]) {
+        assert.equal((await post({ expectedDiaryState })).status, 400);
+    }
+    assert.equal((await post({ id: undefined, expectedDiaryState: 'a'.repeat(64) })).status, 400);
+    assert.deepEqual(snapshot(), before);
+});
+
 test('a repeated mobile diary create returns the committed version without a second write', async () => {
     const authority = fixture();
     const note = { ...createBody, id: 'synthetic-mobile-retry-entry' };

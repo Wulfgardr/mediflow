@@ -1,5 +1,5 @@
 import { logServerError } from '@/lib/server-error-log';
-import { readNativeNetworkJson, jsonBodyTooLargeResponse } from '@/lib/native-network-json-body';
+import { readNativeNetworkJson, networkJsonErrorResponse } from '@/lib/native-network-json-body';
 import { entryJsonObject } from '@/lib/entry-write-input';
 import { NextResponse } from 'next/server';
 import {
@@ -50,9 +50,8 @@ export async function PUT(
         );
         return NextResponse.json(result.value, { status: result.status });
     } catch (error) {
-        const sizeError = jsonBodyTooLargeResponse(error);
-        if (sizeError) return sizeError;
-        if (error instanceof SyntaxError) return NextResponse.json({ error: 'Richiesta non valida.' }, { status: 400 });
+        const refused = networkJsonErrorResponse(error);
+        if (refused) return refused;
         logServerError('API PUT /api/v1/network/patients/[id]/entries/[entryId] error', error);
         return NextResponse.json({ error: 'Failed to update entry' }, { status: 500 });
     }

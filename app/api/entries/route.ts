@@ -1,6 +1,5 @@
 import { cookies } from 'next/headers';
 import { workspaceListResponse } from '@/lib/workspace-list-response';
-import { logServerError } from '@/lib/server-error-log';
 import { rejectUnsealedV1Write } from '@/lib/api/v1/sealed-write';
 import { archiveReplacementResponse } from '@/lib/api-error-response';
 import { archiveWriteRequestDenial } from '@/lib/security/archive-write-request';
@@ -10,7 +9,7 @@ import { dbServer } from '@/lib/db-server';
 import { entries } from '@/lib/schema';
 import { and, asc, desc, eq, isNull, type SQL } from 'drizzle-orm';
 import { requireSession, unauthorizedResponse } from '@/lib/security/server-auth';
-import { auditContextFromSession, requestIdFromRequest } from '@/lib/security/audit';
+import { entryWebAudit, entryWriteFailure } from '@/lib/entry-web-write';
 import { prepareEntryCreate, readEntryJsonObject } from '@/lib/entry-write-input';
 import { createEntryOperation } from '@/lib/entry-write-operation';
 import { definePlaintextSortColumns, parseListParams } from '@/lib/list-query-params';
@@ -78,17 +77,10 @@ export async function POST(request: Request) {
         if (!prepared.ok) return NextResponse.json({ error: prepared.error }, { status: 400 });
         const sealedError = rejectUnsealedV1Write('entries', parsed.body);
         if (sealedError) return sealedError;
-        const context = auditContextFromSession(session);
         const result = createEntryOperation({ patientId, id: prepared.id, values: prepared.values,
-            changedFields: prepared.changedFields, mode: 'web', audit: {
-                archiveGeneration: context.archiveGeneration, actorType: context.actorType, actorRef: context.actorRef, sourceSurface: context.sourceSurface,
-                requestId: requestIdFromRequest(request), flags: [`auth:${context.authContext}`],
-            } });
+            changedFields: prepared.changedFields, mode: 'web', audit: entryWebAudit(request, session) });
         return NextResponse.json(result.value, { status: result.status });
     } catch (error) {
-        const replacement = archiveReplacementResponse(error);
-        if (replacement) return replacement;
-        logServerError("API POST /entries error", error);
-        return NextResponse.json({ error: 'Create Failed' }, { status: 500 });
+        return entryWriteFailure('API POST /entries error', error, 'Create Failed');
     }
 }

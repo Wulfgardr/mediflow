@@ -1,4 +1,5 @@
 import { rejectUnreadFieldWrite } from './locked-field-read-proof';
+import { readDiaryState } from './diary-state';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 /* one ordinary diary create/update authority; no headless receipt or generic CRUD path. */
@@ -21,14 +22,14 @@ type EntryAuthority = {
     audit: RequiredAuditContext;
     authorizeCommit?: NetworkPatientCommitGuard;
 };
-type CreateInput = EntryAuthority & { patientId: string; id: string; values: typeof entries.$inferInsert };
+type CreateInput = EntryAuthority & { expectedDiaryState?: string | undefined; patientId: string; id: string; values: typeof entries.$inferInsert };
 type UpdateInput = EntryAuthority & {
     patientId?: string; entryId: string; expectedVersion: number; legacyRevisionProtection?: LegacyRevisionProtection;
     request?: Request; values: Partial<typeof entries.$inferInsert>;
 };
 
 const protectedDecision = { status: 409, value: { code: 'DIAGNOSIS_DECISION_IMMUTABLE', error: 'La valutazione si può solo sostituire o revocare.' } } as const;
-type Result = { status: 200 | 201 | 400 | 401 | 403 | 404 | 409; value: Record<string, unknown> };
+type Result = { status: 200 | 201 | 400 | 401 | 403 | 404 | 409 | 412; value: Record<string, unknown> };
 type Tx = Parameters<Parameters<typeof dbServer.transaction>[0]>[0];
 
 function networkScopeContains(tx: Tx, patientId: string, ambulatoryId: string): boolean {
@@ -127,6 +128,9 @@ export function createEntryOperationInTransaction(tx: Tx, input: CreateInput): R
             ? 'Network diary create id already exists with different content' : 'Conflict' } };
     }
 
+    if (input.expectedDiaryState && input.expectedDiaryState !== readDiaryState(tx, input.patientId).state) {
+        return { status: 412, value: { code: 'DIARY_CHANGED', error: 'Il diario è cambiato. Rileggilo prima di registrare la nota.' } };
+    }
     const recordedBy = entryOperator(tx, input.audit);
     const inserted = tx.insert(entries).values({ ...input.values, recordedBy }).run();
     if (inserted.changes !== 1) throw new Error('Entry create did not write exactly one row');

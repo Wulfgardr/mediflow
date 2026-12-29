@@ -101,6 +101,26 @@ test('a vaccination and its recall are written once and a repeated request reads
     assert.deepEqual(snapshot(), committed);
 });
 
+test('the same diary version covers an atomic visit and follow-up and cannot authorize a later visit', async () => {
+    const authority = pair([DIARY, CHECKUPS, 'network.replica.readonly-clinical-diary']);
+    const response = await entryRoute.GET(new Request('http://127.0.0.1/api/v1/network', { headers: authority.request.headers }),
+        { params: Promise.resolve({ id: PATIENT }) });
+    assert.equal(response.status, 200);
+    const expectedDiaryState = response.headers.get('X-MediFlow-Diary-State');
+    assert.match(expectedDiaryState ?? '', /^[a-f0-9]{64}$/u);
+    const body = { ...vaccination(), expectedDiaryState };
+    assert.deepEqual(await register(authority, body), created(body));
+    const committed = snapshot();
+    assert.deepEqual(await register(authority, body), repeated(body));
+    const changed = await register(authority, { ...vaccination(), expectedDiaryState });
+    assert.deepEqual([changed.status, changed.body.code], [412, 'DIARY_CHANGED']);
+    assert.deepEqual(snapshot(), committed);
+    const denied = pair([DIARY, 'network.replica.readonly-clinical-diary']);
+    const before = snapshot();
+    assert.equal((await register(denied, body)).status, 403);
+    assert.deepEqual(snapshot(), before);
+});
+
 test('two identical requests sent together leave one visit and one recall', async () => {
     const authority = pair(), body = vaccination();
     const before = snapshot().map(rows => rows.length);

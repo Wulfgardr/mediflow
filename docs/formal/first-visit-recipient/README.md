@@ -95,3 +95,9 @@ Nella stessa prova il mandato senza consenso nasce ora con il consenso, che vien
 ## Raccordo WUL-852: limite alle letture
 
 Ogni lettura fatta da `lib/agent-incoming.ts`, `lib/agent-visit-review.ts` e dalla rubrica scade dopo 60 secondi. Una rilettura scaduta lascia la coda com’era. Se scade una lettura prima di Show o prima dell’invio, il tentativo si ferma senza scrivere. L’invio al server non ha limite, non si interrompe e non si ripete per questo motivo. Il controllo periodico non aspetta più la fine di un tentativo nativo per rileggere la coda, e ne avvia uno solo per volta. Il confronto fra la cassetta riletta e la revisione iniziale resta lo stesso, scritto una volta sola. Se la lettura fallisce, la schermata non dichiara vuota la coda. Destinatario, versione, sessione e generazione non cambiano. Le prove sono in `lib/agent-incoming.test.ts`.
+
+## Raccordo WUL-629 sul diario riletto al rientro
+
+La nota confermata da «Da decidere» continua a passare da `writeAgentItem` in modalità web, con l’identificativo della scheda confermata. Qui `expectedDiaryState` è assente. Restano invariati il destinatario della prima nota, la sessione, la generazione e il controllo della versione.
+
+Solo la creazione da un dispositivo abbinato può richiedere il confronto con il diario letto. Nella stessa transazione, dopo aver verificato i permessi e riconosciuto un eventuale invio identico, una nuova richiesta con il diario superato si ferma con `412 DIARY_CHANGED` prima di scrivere nota, richiamo o evento. Lo verificano `lib/network-entry-commit-currentness.test.ts` e `lib/network-visit-follow-up.test.ts`.

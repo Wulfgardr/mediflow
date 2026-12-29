@@ -1,6 +1,7 @@
 import { apiRecordDates, toApiV1IsoString as toIsoString } from './api-v1-route-helpers';
-import { and, desc, eq, gte, lte } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, lte, type SQL } from 'drizzle-orm';
 import { dbServer } from './db-server';
+import { readDiaryState } from './diary-state';
 import { entries, patientsToAmbulatories } from './schema';
 import { ofActivePatient } from './patient-lifecycle';
 import type { EntrySummary } from './api/v1/types';
@@ -26,48 +27,44 @@ function toEntrySummary(entry: typeof entries.$inferSelect): EntrySummary {
     };
 }
 
-export async function listNetworkScopedEntries(
-    patientId: string,
-    scopeAmbulatoryId: string,
-    filters: NetworkEntryListFilters = {}
-): Promise<EntrySummary[]> {
-    const whereFilters = [
-        eq(entries.patientId, patientId),
-        eq(patientsToAmbulatories.ambulatoryId, scopeAmbulatoryId), ofActivePatient(patientsToAmbulatories.patientId),
-    ];
+type Reader = Pick<typeof dbServer, 'select'>;
+
+function scopedEntries(scopeAmbulatoryId: string, filters: (SQL | undefined)[], reader: Reader = dbServer) {
+    return reader
+        .select({ entry: entries })
+        .from(entries)
+        .innerJoin(patientsToAmbulatories, eq(entries.patientId, patientsToAmbulatories.patientId))
+        .where(and(eq(patientsToAmbulatories.ambulatoryId, scopeAmbulatoryId), ofActivePatient(patientsToAmbulatories.patientId), ...filters));
+}
+
+function listEntries(scopeAmbulatoryId: string, filters: NetworkEntryListFilters, patientFilter?: SQL, reader?: Reader): EntrySummary[] {
+    const whereFilters = [patientFilter];
     if (filters.type) whereFilters.push(eq(entries.type, filters.type));
     if (filters.dateFrom) whereFilters.push(gte(entries.date, filters.dateFrom));
     if (filters.dateTo) whereFilters.push(lte(entries.date, filters.dateTo));
 
-    const query = dbServer
-        .select({ entry: entries })
-        .from(entries)
-        .innerJoin(patientsToAmbulatories, eq(entries.patientId, patientsToAmbulatories.patientId))
-        .where(and(...whereFilters))
-        .orderBy(desc(entries.date));
+    const query = scopedEntries(scopeAmbulatoryId, whereFilters, reader).orderBy(desc(entries.date));
 
-    const rows = filters.limit ? await query.limit(filters.limit) : await query;
-    return rows.map((row) => toEntrySummary(row.entry));
+    return (filters.limit ? query.limit(filters.limit) : query).all().map((row) => toEntrySummary(row.entry));
+}
+
+export function listNetworkScopedEntries(
+    patientId: string,
+    scopeAmbulatoryId: string,
+    filters: NetworkEntryListFilters = {}
+) {
+    return dbServer.transaction(tx => ({
+        rows: listEntries(scopeAmbulatoryId, filters, eq(entries.patientId, patientId), tx),
+        ...readDiaryState(tx, patientId, inArray(entries.patientId, tx.select({ id: patientsToAmbulatories.patientId }).from(patientsToAmbulatories)
+            .where(and(eq(patientsToAmbulatories.ambulatoryId, scopeAmbulatoryId), ofActivePatient(patientsToAmbulatories.patientId))))),
+    }));
 }
 
 export async function listNetworkScopedEntriesForAmbulatory(
     scopeAmbulatoryId: string,
     filters: NetworkEntryListFilters = {}
 ): Promise<EntrySummary[]> {
-    const whereFilters = [eq(patientsToAmbulatories.ambulatoryId, scopeAmbulatoryId), ofActivePatient(patientsToAmbulatories.patientId)];
-    if (filters.type) whereFilters.push(eq(entries.type, filters.type));
-    if (filters.dateFrom) whereFilters.push(gte(entries.date, filters.dateFrom));
-    if (filters.dateTo) whereFilters.push(lte(entries.date, filters.dateTo));
-
-    const query = dbServer
-        .select({ entry: entries })
-        .from(entries)
-        .innerJoin(patientsToAmbulatories, eq(entries.patientId, patientsToAmbulatories.patientId))
-        .where(and(...whereFilters))
-        .orderBy(desc(entries.date));
-
-    const rows = filters.limit ? await query.limit(filters.limit) : await query;
-    return rows.map((row) => toEntrySummary(row.entry));
+    return listEntries(scopeAmbulatoryId, filters);
 }
 
 export async function getNetworkScopedEntry(
@@ -75,16 +72,7 @@ export async function getNetworkScopedEntry(
     entryId: string,
     scopeAmbulatoryId: string
 ): Promise<EntrySummary | null> {
-    const row = await dbServer
-        .select({ entry: entries })
-        .from(entries)
-        .innerJoin(patientsToAmbulatories, eq(entries.patientId, patientsToAmbulatories.patientId))
-        .where(and(
-            eq(entries.id, entryId),
-            eq(entries.patientId, patientId),
-            eq(patientsToAmbulatories.ambulatoryId, scopeAmbulatoryId), ofActivePatient(patientsToAmbulatories.patientId),
-        ))
-        .get();
+    const row = await scopedEntries(scopeAmbulatoryId, [eq(entries.id, entryId), eq(entries.patientId, patientId)]).get();
 
     return row ? toEntrySummary(row.entry) : null;
 }
