@@ -58,10 +58,10 @@ test('one answer carries a private token per active patient in scope and matches
     assert.equal(response.headers.get('cache-control'), 'private, no-store');
     const body = await response.json();
     assert.deepEqual(Object.keys(body.collectionRevisions), ['uno']);
-    const load = createRequire(import.meta.url);
-    const spec = load('js-yaml').load(readFileSync(new URL('../docs/openapi/mediflow-v1.yaml', import.meta.url), 'utf8'));
+    const loadPackage = createRequire(import.meta.url);
+    const spec = loadPackage('js-yaml').load(readFileSync(new URL('../docs/openapi/mediflow-v1.yaml', import.meta.url), 'utf8'));
     const operation = spec.paths['/api/v1/network/patients'].get;
-    const Ajv = load('ajv');
+    const Ajv = loadPackage('ajv');
     const validate = new Ajv({ logger: false }).compile({ ...operation.responses[200].content['application/json'].schema, components: spec.components });
     assert.equal(validate(body), true, JSON.stringify(validate.errors));
     assert.equal(validate({ collectionRevisions: { uno: 'invalid' } }), false);
