@@ -34,7 +34,7 @@ import { createDossierPorts } from '@/lib/document-dossier-ports';
 import { settleAcquiredWaits, settleReportWaits, unconfirmedReportWaits, useReportWaits } from '@/lib/hooks/use-report-waits';
 import { draftReport, matchReportWaits, reportWaitLabel, storedReport, type ReportWait, type ReportWaitChoices } from '@/lib/report-wait';
 import {
-    DossierAbortedError, DossierAdmissionBlocked, DossierIdentityBlocked, DossierReviewNotice, DossierStaleError, acceptVerifiedAndApply, acquireDossierGroup, applyDossierDocument, buildDossierInventory, confirmDossierSeparation,
+    DossierAbortedError, DossierAdmissionBlocked, DossierIdentityBlocked, DossierReviewNotice, acceptVerifiedAndApply, acquireDossierGroup, applyDossierDocument, buildDossierInventory, confirmDossierSeparation,
     canReopenDossierFact, invalidateTherapyEdit, dossierGroupDestination, dossierImportedShas, evaluateDraftGroupIdentity, loadDossierAcquisition, markImportedSources, loadPatientDossier, readAdmittedDossierDraft, retryDossierExtraction, saveDossierReview,
     withdrawDossierAcquisition, type DossierAcquisitionReceipt,
     type DossierAcquireOutcome, type DossierApplyResult, type DossierBulkResult, type DossierDocumentView, type DossierDraftGroup, type DossierDraftSource, type DossierInputFile,
@@ -125,7 +125,7 @@ const RETRY_NOTICE: Record<string, string> = {
     extracted: 'Testo letto: le nuove proposte sono da decidere; le decisioni precedenti restano.', failed: 'Estrazione ancora non riuscita: il tentativo è registrato, l’originale resta conservato.',
     source_changed: 'L’originale riletto non coincide con la fonte registrata: nessuna estrazione.', stale: 'Il documento è cambiato: rileggi il dossier.',
 };
-const STOPPED_LABEL: Record<string, string> = { stale: 'documento cambiato', identity: 'identità da risolvere', registry: 'registro non aggiornato' };
+const STOPPED_LABEL: Record<string, string> = { stale: 'documento cambiato', identity: 'identità da risolvere', registry: 'registro da verificare' };
 const PRESERVATION_LABEL: Record<string, string> = { verified: 'riletto identico', mismatch: 'diverso alla rilettura' };
 const KNOWN_SOURCE_STATUSES = new Set(['already_imported', 'duplicate_in_selection']);
 const TAX_CODE_ROLE_LABEL: Partial<Record<string, string>> = { patient_cf: 'paziente', secondary_cf: 'familiare o delegato' };
@@ -332,11 +332,11 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
         const destinations = new Set(next.map((group) => origin?.patientId ?? dossierGroupDestination(group, listed, undefined)).filter(Boolean));
         const learned = await Promise.all([...destinations].map(async (id) => [id, await dossierImportedShas(ports, id, op.signal)] as const));
         if (!op.isCurrent()) throw new DossierAbortedError();
-        const start = newPatient && newPatientDossierStart(next, listed);
         return () => {
             if (!op.isCurrent()) return;
             accept(); setKnown(Object.fromEntries(learned));
-            if (newPatient && start) {
+            if (newPatient) {
+                const start = newPatientDossierStart(next, listed);
                 setCreating(start.kind === 'create' ? { ...start, isCurrent: op.isCurrent } : null);
                 newPatient.onActiveChange(start.kind === 'create' || newPatient.source === 'voice');
             }
@@ -749,8 +749,7 @@ function DossierReview({ view, busy, ports, operation, setBusy, setNotice, reloa
         return <p role="status" data-testid="dossier-empty">Nessun documento acquisito come dossier per questa scheda{view.invalidDocuments ? `; ${view.invalidDocuments} con record non leggibile` : ''}.</p>;
     }
     const revise = async <T,>(message: string, write: (op: ReturnType<typeof operation>) => Promise<T>,
-        accept: (result: T) => void, failure: (error: unknown) => string) => {
-        const op = operation();
+        accept: (result: T) => void, failure: string, op = operation()) => {
         setBusy(message); setNotice(null);
         try {
             const result = await write(op);
@@ -758,7 +757,8 @@ function DossierReview({ view, busy, ports, operation, setBusy, setNotice, reloa
             accept(result);
             await reload();
         } catch (error) {
-            if (op.isCurrent()) setNotice(failure(error));
+            if (op.isCurrent()) setNotice(error instanceof DossierReviewNotice ? error.message
+                : error instanceof DossierAbortedError ? `${error.message} Rileggi il dossier. Le scritture confermate restano registrate.` : failure);
         } finally { if (op.isCurrent()) setBusy(null); }
     };
     const target = ({ attachment }: DossierDocumentView) => ({
@@ -766,24 +766,20 @@ function DossierReview({ view, busy, ports, operation, setBusy, setNotice, reloa
     });
     const save = (document: DossierDocumentView, change: (record: DossierRecord) => DossierRecord) =>
         revise('Salvataggio della revisione…', op => saveDossierReview(ports, { ...target(document), ...op, change }),
-            () => undefined, error => error instanceof DossierReviewNotice ? error.message : 'Salvataggio non verificato. Rileggi il dossier prima di riprovare.');
+            () => undefined, 'Salvataggio non verificato. Rileggi il dossier prima di riprovare.');
     const apply = (document: DossierDocumentView) =>
         revise('Scrittura nella scheda e rilettura…', op => applyDossierDocument(ports, { ...target(document), ...op }),
             result => setResults(current => ({ ...current, [document.attachment.id]: result })),
-            error => error instanceof DossierAdmissionBlocked ? error.message
-                : error instanceof DossierAbortedError ? `${error.message} Rileggi il dossier: le scritture già confermate restano registrate.`
-                    : 'Applicazione interrotta. Rileggi il dossier prima di riprovare.');
+            'Applicazione interrotta. Rileggi il dossier prima di riprovare.');
     const retry = (document: DossierDocumentView) =>
         revise('Nuova estrazione locale dall’originale conservato…', op => retryDossierExtraction(ports, { ...target(document), ...op }),
             outcome => setNotice(RETRY_NOTICE[outcome] ?? 'Questo documento non si può estrarre di nuovo.'),
-            error => error instanceof DossierAbortedError || error instanceof DossierAdmissionBlocked ? error.message : 'Nuova estrazione interrotta.');
+            'Nuova estrazione non verificata. Rileggi il dossier prima di riprovare.');
     const bulk = () => revise('Accettazione del verificato e scrittura nella scheda…',
         op => acceptVerifiedAndApply(ports, { patientId: view.patient.id, includeSummaries, ...op }), outcome => {
             setBulkResult(outcome);
             setResults(current => ({ ...current, ...Object.fromEntries(outcome.applied.map(item => [item.attachmentId, item])) }));
-        }, error => error instanceof DossierStaleError || error instanceof DossierAbortedError
-            ? `${error.message} Rileggi il dossier: le scritture confermate restano registrate.`
-            : 'Accettazione interrotta. Rileggi il dossier prima di riprovare: nulla viene ripetuto.');
+        }, 'Accettazione interrotta. Rileggi il dossier prima di riprovare.');
     const settle = async (document: DossierDocumentView, chosenSha256: string | null, chosen: readonly ReportWait[]) => {
         const op = operation();
         setBusy(chosenSha256 ? 'Chiusura dell’attesa…' : 'Riapertura dell’attesa…');
@@ -800,20 +796,13 @@ function DossierReview({ view, busy, ports, operation, setBusy, setNotice, reloa
         });
         if (!answer.confirmed || !op.isCurrent()) return;
         const attachmentId = document.attachment.id;
-        setBusy('Ritiro in corso…');
-        setNotice(null);
-        try {
-            const result = await withdrawDossierAcquisition(ports, { patientId: view.patient.id, attachmentId, itemId, ...op });
-            if (!op.isCurrent()) return;
-            if (result) setWithdrawals(current => ({ ...current, [attachmentId]: result }));
-            else setNotice('Esito del ritiro non disponibile. Rileggi il Dossier.');
-            await reload();
-        } catch {
-            if (op.isCurrent()) {
-                setNotice('Esito del ritiro da verificare.');
-                await reload();
-            }
-        } finally { if (op.isCurrent()) setBusy(null); }
+        const missing = 'Esito del ritiro da verificare. Rileggi il dossier.';
+        await revise('Ritiro in corso…',
+            current => withdrawDossierAcquisition(ports, { patientId: view.patient.id, attachmentId, itemId, ...current }).catch(() => null),
+            result => {
+                if (result) setWithdrawals(current => ({ ...current, [attachmentId]: result }));
+                else setNotice(missing);
+            }, missing, op);
     };
     const receiptRead = (document: DossierDocumentView): DossierReceiptRead | undefined => {
         const id = document.attachment.id;

@@ -2562,3 +2562,35 @@ test('la sola ispezione non avvia una nuova autorizzazione di scrittura', async 
     assert.equal(calls, 2);
     assert.deepEqual(x.patient.diagnoses, []);
 });
+
+for (const persisted of [false, true]) {
+    test('il rilascio del registro senza risposta non viene ripetuto, registrato ' + persisted, async () => {
+        const { files, ports, counts } = setup([['D/R/a.pdf', labText(CF_A)]]);
+        const [group] = await buildDossierInventory(ports, files, live);
+        assert.ok(group);
+        const [stored] = await acquireDossierGroup(ports, { group, patientId: 'pa', confirmed: true, ...live });
+        assert.ok(stored && 'attachmentId' in stored && stored.attachmentId);
+        const attachmentId = stored.attachmentId;
+        const patientId = 'pa';
+        const document = async () => (await loadPatientDossier(ports, patientId, live.signal))!.documents[0]!;
+        await saveDossierReview(ports, { patientId, attachmentId, expected: (await document()).attachment.currentness!, ...live,
+            change: record => ({ ...record, facts: record.facts.map(fact => fact.kind === 'document_entry' ? decideByPhysician(fact, 'accepted') : fact) }) });
+        const base = (await document()).attachment.currentness!;
+        const update = ports.updateArtifact;
+        const writes: number[] = [];
+        ports.updateArtifact = async (meta, snapshot) => {
+            writes.push(meta.currentness!.revision);
+            if (writes.length !== 2 || persisted) await update(meta, snapshot);
+            if (writes.length === 2) throw new TypeError('fetch failed');
+        };
+        const result = await applyDossierDocument(ports, { patientId, attachmentId, expected: base, ...live });
+        const current = await document();
+        assert.equal(counts().clinicalCreates, 1);
+        assert.deepEqual(writes, [base.revision, base.revision + 1], 'non inviare un’altra scrittura per ricavare una conferma');
+        assert.equal(current.attachment.currentness?.revision, base.revision + 1 + Number(persisted));
+        assert.equal(result.stopped, 'registry');
+        const again = await applyDossierDocument(ports, { patientId, attachmentId, expected: current.attachment.currentness!, ...live });
+        assert.equal(again.stopped, null);
+        assert.equal(counts().clinicalCreates, 1);
+    });
+}
