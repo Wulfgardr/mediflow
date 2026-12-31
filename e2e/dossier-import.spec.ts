@@ -11,40 +11,84 @@ import { prescriptionSheet, SYNTHETIC_SUBJECT, syntheticPrescriptionPdf } from '
 
 import { bootstrapUnlockedSession, openPatientSection, openUnlockedDocument, unlockIfNeeded } from './utils';
 import { test as isolatedTest } from './fixtures/isolated-runtime';
+import { fetchInterceptedRequest } from './fixtures/trusted-web-request';
 import { randomSyntheticTaxCode as syntheticTaxCode, syntheticTaxCode as fixtureTaxCode } from '../lib/patient-identity.test-support.ts';
 
 const PIN = process.env.E2E_PIN || '1234';
 const legacyPin = '0123456789abcdef'.repeat(4);
 const legacyArchive = isolatedTest.extend({ existingPin: legacyPin });
 
+async function previewWithoutCode(page: Page, root: string) {
+    const fileName = 'referto-senza-identificativo.pdf';
+    writeFileSync(path.join(root, fileName), await textPdf(['Referto sintetico', 'Cognome: Inventata', 'Nome: Xdata', 'Data di nascita: 03/02/1980']));
+    await openUnlockedDocument(page, '/patients/import/dossier', legacyPin);
+    const panel = page.getByTestId('dossier-import');
+    await panel.getByTestId('dossier-folder').setInputFiles(root);
+    const group = panel.getByTestId('dossier-group');
+    await expect(group).toHaveAttribute('data-identity', 'no_document_cf', { timeout: 60_000 });
+    const destination = group.getByLabel('Scheda di destinazione');
+    await expect(destination).toHaveValue('');
+    await expect(group.getByTestId('dossier-new-patient')).toContainText('Nessuna scheda trovata per questo paziente.');
+    await group.getByRole('button', { name: 'Crea nuova scheda' }).click();
+    const create = group.getByTestId('patient-document-create');
+    await create.getByRole('button', { name: 'Avvia la revisione del documento' }).click();
+    await expect(create.getByRole('heading', { name: 'Revisione dei dati' })).toBeVisible({ timeout: 60_000 });
+    await expect(create.getByLabel('Nome', { exact: true })).toHaveValue('');
+    await create.getByLabel('Nome', { exact: true }).fill('Xdata');
+    await create.getByLabel('Cognome', { exact: true }).fill('Inventata');
+    await create.getByLabel('Data di nascita', { exact: true }).fill('1980-02-03');
+    await create.getByLabel('Identificativo', { exact: true }).selectOption('none');
+    await create.getByRole('button', { name: 'Prosegui alla conferma' }).click();
+    await create.getByLabel('PIN di conferma').fill(legacyPin);
+    await expect(create.getByRole('button', { name: 'Conferma creazione con PIN' })).toBeDisabled();
+    await create.getByRole('button', { name: 'È il PIN del mio archivio precedente' }).click();
+    return { panel, group, destination, create };
+}
+
+legacyArchive('Dossier senza CF: il cambio di destinazione mantiene la ricevuta in arrivo senza spostare il documento', async ({ page }) => {
+    legacyArchive.setTimeout(120_000);
+    await bootstrapUnlockedSession(page, legacyPin);
+    const root = mkdtempSync(path.join(tmpdir(), 'mediflow-dossier-late-'));
+    const { promise: wait, resolve: release } = Promise.withResolvers<void>();
+    try {
+        const other = await createPatient(page, syntheticTaxCode());
+        const { destination, create } = await previewWithoutCode(page, root);
+        let status = 0;
+        await page.route('**/api/patients/document-create', async route => {
+            const body: unknown = route.request().postDataJSON();
+            if (!body || typeof body !== 'object' || !('operation' in body) || body.operation !== 'execute') return route.continue();
+            const response = await fetchInterceptedRequest(route);
+            status = response.status();
+            await wait;
+            await route.fulfill({ response });
+        });
+        await create.getByRole('button', { name: 'Conferma creazione con PIN' }).click();
+        await expect.poll(() => status, { timeout: 30_000 }).toBe(200);
+        await destination.selectOption(other);
+        await expect(create).toBeVisible();
+        release();
+        await expect(create.getByRole('heading', { name: 'Scheda creata', exact: true })).toBeVisible();
+        const href = await create.getByRole('link', { name: 'Apri la scheda', exact: true }).getAttribute('href');
+        const patientId = href?.split('/').at(-1);
+        if (!patientId || patientId === other) throw new Error('Ricevuta senza la nuova scheda.');
+        await expect(destination.locator(`option[value="${patientId}"]`)).toHaveCount(1);
+        await expect(destination).toHaveValue(other);
+        expect(await attachmentCount(page, other)).toBe(0);
+        expect(await attachmentCount(page, patientId)).toBe(1);
+        await destination.selectOption(patientId);
+        await expect(create).toHaveCount(0);
+    } finally {
+        release();
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
 legacyArchive('Dossier senza CF: crea dalla fonte con PIN storico e richiede la conferma al collegamento', async ({ page }) => {
     legacyArchive.setTimeout(120_000);
     await bootstrapUnlockedSession(page, legacyPin);
     const root = mkdtempSync(path.join(tmpdir(), 'mediflow-dossier-no-identifier-'));
-    const fileName = 'referto-senza-identificativo.pdf';
     try {
-        writeFileSync(path.join(root, fileName), await textPdf(['Referto sintetico', 'Cognome: Inventata', 'Nome: Xdata', 'Data di nascita: 03/02/1980']));
-        await openUnlockedDocument(page, '/patients/import/dossier', legacyPin);
-        const panel = page.getByTestId('dossier-import');
-        await panel.getByTestId('dossier-folder').setInputFiles(root);
-        const group = panel.getByTestId('dossier-group');
-        await expect(group).toHaveAttribute('data-identity', 'no_document_cf', { timeout: 60_000 });
-        const destination = group.getByLabel('Scheda di destinazione');
-        await expect(destination).toHaveValue('');
-        await expect(group.getByTestId('dossier-new-patient')).toContainText('Nessuna scheda trovata per questo paziente.');
-        await group.getByRole('button', { name: 'Crea nuova scheda' }).click();
-        const create = group.getByTestId('patient-document-create');
-        await create.getByRole('button', { name: 'Avvia la revisione del documento' }).click();
-        await expect(create.getByRole('heading', { name: 'Revisione dei dati' })).toBeVisible({ timeout: 60_000 });
-        await expect(create.getByLabel('Nome', { exact: true })).toHaveValue('');
-        await create.getByLabel('Nome', { exact: true }).fill('Xdata');
-        await create.getByLabel('Cognome', { exact: true }).fill('Inventata');
-        await create.getByLabel('Data di nascita', { exact: true }).fill('1980-02-03');
-        await create.getByLabel('Identificativo', { exact: true }).selectOption('none');
-        await create.getByRole('button', { name: 'Prosegui alla conferma' }).click();
-        await create.getByLabel('PIN di conferma').fill(legacyPin);
-        await expect(create.getByRole('button', { name: 'Conferma creazione con PIN' })).toBeDisabled();
-        await create.getByRole('button', { name: 'È il PIN del mio archivio precedente' }).click();
+        const { panel, group, destination, create } = await previewWithoutCode(page, root);
         await create.getByRole('button', { name: 'Conferma creazione con PIN' }).click();
         await expect(create.getByRole('heading', { name: 'Scheda creata', exact: true })).toBeVisible({ timeout: 30_000 });
         await expect(destination).not.toHaveValue('');
