@@ -121,7 +121,7 @@ for (const [fixture, width, height] of [
         });
         await workflow.getByRole('button', { name: `Apri originale: ${pdfName}`, exact: true }).press('Enter');
         const viewer = page.getByRole('dialog', { name: pdfName, exact: true });
-        const close = viewer.getByRole('button', { name: 'Chiudi', exact: true });
+        const close = viewer.getByRole('button', { name: 'Chiudi documento', exact: true });
         await expect(close).toBeFocused();
         expect((await readOriginal).ok()).toBe(true);
         const pdf = viewer.getByTestId('document-preview-pdf');

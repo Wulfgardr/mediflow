@@ -100,10 +100,19 @@ test('Linguette dei pazienti aperti e testata con il codice fiscale in evidenza'
             expect.soft(geometry.frame, 'Linguetta distinta dal bersaglio').toBeLessThanOrEqual(36);
             expect.soft(geometry.start, 'Respiro prima del nome').toBeGreaterThanOrEqual(12);
             expect.soft(Math.abs(geometry.start - geometry.end), 'Margini del nome').toBeLessThanOrEqual(5);
-            const baseline = await page.getByRole('navigation', { name: 'Navigazione principale' }).locator(':scope > a > span:visible, summary > span:visible')
-                .evaluateAll(labels => labels.map(el => el.getBoundingClientRect().top));
-            expect.soft(baseline).toHaveLength(4);
-            expect.soft(Math.max(...baseline) - Math.min(...baseline), 'Allineamento di Altro').toBeLessThanOrEqual(0.5);
+            const navigation = page.getByRole('navigation', { name: 'Navigazione principale' });
+            const checkLabels = async () => {
+                const positions = await navigation.locator(':scope > a > span:visible, summary > span:visible')
+                    .evaluateAll(labels => labels.map(el => el.getBoundingClientRect().top));
+                expect.soft(positions).toHaveLength(4);
+                expect.soft(Math.max(...positions) - Math.min(...positions), `Allineamento di Altro a ${width} px`).toBeLessThanOrEqual(0.5);
+            };
+            await checkLabels();
+            if (width === 320) {
+                const style = await page.addStyleTag({ content: 'nav[aria-label="Navigazione principale"] > a > span { letter-spacing: 0.12em; }' });
+                await checkLabels();
+                await style.evaluate(node => { node.parentNode?.removeChild(node); });
+            }
         }
     }
     await page.setViewportSize({ width: 1440, height: 900 });
