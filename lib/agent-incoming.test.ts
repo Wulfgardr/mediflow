@@ -200,6 +200,45 @@ test('la singola voce dà conferma dopo il commit con audit e conserva la propos
     assert.equal(confirmed, 1);
 });
 
+test('la decisione senza prova resta incerta, anche se il server ha già scritto', async t => {
+    const { decideAgentVisitItem: save } = await import('./agent-incoming');
+    const { decideAgentVisitItem: write } = await import('./agent-visit-application');
+    const f = await depositCassette('local', false, [
+        { kind: 'transcription', value: { text: 'Dettato sintetico' } }, { kind: 'note', value: { text: 'Seconda voce sintetica' } },
+    ]);
+    const [itemId = ''] = f.ids;
+    await refreshAgentIncoming();
+    const review = shownVisit(f.visitId);
+    assert.ok(review);
+    const original = globalThis.fetch;
+    let calls = 0;
+    const refusal = { status: 'not_decided', code: 'INCOMING_ITEM_DENIED' };
+    const decided = { status: 'decided', visitId: f.visitId, itemId, decision: 'keep' };
+    const replies = [Response.json(refusal, { status: 409 }), Response.json({}, { status: 409 }), denied(403),
+        Response.json(refusal, { status: 503 }), new Response('{'), Response.json(null),
+        Response.json({ ...decided, eventId: 7 }), Response.json({ ...decided, eventId: ' ' }),
+        Response.json({ ...decided, eventId: 'altra', itemId: 'altra' })];
+    t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (input !== inbox + '/items') return original(input, init);
+        const response = replies[calls++];
+        if (response) return response;
+        write(new Request('http://127.0.0.1' + input, { method: 'POST' }), fixture.session, JSON.parse(String(init?.body)));
+        throw new TypeError('Risposta persa dopo il commit');
+    });
+    for (let i = 0; i <= replies.length; i++) {
+        assert.equal(await save(review, itemId, 'keep', undefined, () => assert.fail('conferma senza prova')), false);
+        assert.equal(calls, i + 1);
+        assert.deepEqual(agentIncomingSnapshot().applicationErrors.get(f.visitId), { itemId,
+            message: i === 0 ? 'La voce non è stata decisa. Rileggi la visita.' : 'Ricevuta non verificabile. Controlla la visita prima di decidere di nuovo.' });
+        assert.equal(itemEvents(f.visitId), Number(i === replies.length));
+    }
+    await refreshAgentIncoming();
+    assert.equal(calls, replies.length + 1);
+    assert.equal(itemEvents(f.visitId), 1);
+    assert.deepEqual(shownVisit(f.visitId)?.appliedItemIds, [itemId]);
+    assert.deepEqual(agentAppliedItemIds(f.visitId), [itemId]);
+});
+
 test('WUL-976: Tieni non aspetta la rilettura automatica, non rilegge la coda e la rilettura non riapre le visite invariate', async t => {
     const { decideAgentVisitItem: save } = await import('./agent-incoming');
     const { decideAgentVisitItem: write } = await import('./agent-visit-application');
@@ -238,7 +277,7 @@ test('WUL-976: Tieni non aspetta la rilettura automatica, non rilegge la coda e 
         const late = () => new Promise<'attesa'>(resolve => setTimeout(() => resolve('attesa'), 3000));
         assert.equal(await Promise.race([save(shownVisit(f.visitId)!, noteId, 'keep', undefined, () => assert.fail('offline acknowledged')), late()]), false,
             'Tieni non resta dietro la rilettura automatica');
-        assert.deepEqual(agentIncomingSnapshot().applicationErrors.get(f.visitId), { itemId: noteId, message: 'La voce non è stata decisa. Rileggi la visita.' });
+        assert.deepEqual(agentIncomingSnapshot().applicationErrors.get(f.visitId), { itemId: noteId, message: 'Ricevuta non verificabile. Controlla la visita prima di decidere di nuovo.' });
         assert.equal(agentIncomingSnapshot().busy, false, 'un errore di rete non lascia la coda in attesa');
         offline = false;
         assert.equal(await save(shownVisit(f.visitId)!, noteId, 'keep'), true);
@@ -636,7 +675,7 @@ for (const [name, first, second] of [
     assert.deepEqual(readVisitConfirmationReceipt(after.principal, after.visitId).outcome, recorded(1, 1));
 });
 
-test('una terapia vista già in scheda e poi cambiata ferma la visita e la singola voce finché il medico non rilegge', async t => {
+test('una terapia vista già in scheda e poi cambiata ferma la visita e la singola voce anche dopo la rilettura se la dose è diversa', async t => {
     const f = await depositProposals(t, [therapy('5 mg')]), decide = await decideThroughQueue(t), [, therapyId = ''] = f.ids, stored = randomUUID();
     database.prepare("INSERT INTO therapies(id, patient_id, drug_name, dosage, status, start_date) VALUES (?,?,'Farmaco doppio','5 mg','active',1700000000)").run(stored, fixture.patientId);
     assert.equal(await applyReviewedAgentVisits([f.visitId]), 0);
@@ -649,8 +688,11 @@ test('una terapia vista già in scheda e poi cambiata ferma la visita e la singo
     assert.deepEqual(snapshot(), before);
     await reread();
     assert.deepEqual(shownVisit(f.visitId)?.inRecordItemIds, []);
-    assert.equal(await decide(f.visitId, therapyId, 'keep'), true);
-    assert.deepEqual((await therapyRows()).map(row => [row.id, row.dosage]), [[stored, '5 mg']]);
+    assert.equal(await decide(f.visitId, therapyId, 'keep'), false);
+    assert.deepEqual(snapshot(), before);
+    assert.deepEqual((await therapyRows()).map(row => [row.id, row.dosage]), [[stored, '10 mg']]);
+    assert.deepEqual(agentAppliedItemIds(f.visitId), []);
+    assert.ok(shownVisit(f.visitId));
 });
 
 test('la coda segna subito una voce corretta, la conserva alle decisioni successive e la rilegge uguale dal server', async t => {
@@ -806,22 +848,32 @@ for (const statuses of [['active', 'unverified'], ['unverified', 'active']]) tes
 });
 
 for (const [name, second, statuses, stored] of [
-    ['«Da verificare» con la posologia completa', '5 mg/die', ['unverified', 'unverified'], ['5 mg/die', 'unverified']],
+    ['«Da verificare» con la posologia completa', '5 mg/die', ['unverified', 'unverified'], ['5 mg', 'unverified']],
     ['«Da verificare» e poi «In corso»', '5 mg', ['unverified', 'active'], ['5 mg', 'active']],
-    ['«Da verificare» e poi «In corso» con la posologia completa', '5 mg/die', ['unverified', 'active'], ['5 mg/die', 'active']],
-    ['concluse dallo stesso giorno, la seconda con la posologia completa', '5 mg/die', ['completed', 'completed'], ['5 mg/die', 'completed']],
+    ['«Da verificare» e poi «In corso» con la posologia completa', '5 mg/die', ['unverified', 'active'], ['5 mg', 'unverified']],
+    ['concluse dallo stesso giorno, la seconda con la posologia completa', '5 mg/die', ['completed', 'completed'], ['5 mg', 'completed']],
 ] as const) test('la stessa terapia decisa una voce per volta resta una riga sola: ' + name, async t => {
     const startDate = ['2023', '11', '14'], f = await choosingStatuses(t, [prescribed('5 mg', startDate), prescribed(second, startDate)], ['unverified', statuses[1]]), decide = await decideThroughQueue(t);
     const [firstId = '', secondId = ''] = f.therapyIds;
     assert.equal(await decide(f.visitId, firstId, 'keep', { status: statuses[0] }), true);
     await reread();
-    assert.equal(await decide(f.visitId, secondId, 'keep', { status: statuses[1] }), true);
+    const before = snapshot(), sameDose = second === '5 mg';
+    assert.equal(await decide(f.visitId, secondId, 'keep', { status: statuses[1] }), sameDose);
     assert.deepEqual((await therapyRows()).map(row => [row.id, row.dosage, row.status]), [[firstId, ...stored]]);
+    if (!sameDose) {
+        assert.deepEqual(snapshot(), before);
+        assert.deepEqual(agentAppliedItemIds(f.visitId), [firstId]);
+        await reread();
+        assert.ok(shownVisit(f.visitId)?.visit.items.some(item => item.id === secondId));
+        assert.equal(await decide(f.visitId, secondId, 'discard'), true);
+        assert.deepEqual(agentAppliedItemIds(f.visitId), [firstId]);
+        return;
+    }
     assert.equal(await applyReviewedAgentVisits([f.visitId]), 1);
     assert.deepEqual(readVisitConfirmationReceipt(f.principal, f.visitId).outcome, recorded(3));
 });
 
-test('otto terapie croniche dettate con il solo dosaggio restano come sono in scheda e il medico decide solo quella cambiata', async t => {
+test('otto terapie croniche dettate con il solo dosaggio restano come sono in scheda e solo quella cambiata rimane da verificare', async t => {
     const chart = [['Bisoprololo 5 mg', '1/2 cp'], ['Metformina 500 mg', '1-0-1'], ['Furosemide 25 mg', '2 cp/die'], ['Ramipril 5 mg', '1 cp/die'],
         ['Atorvastatina 20 mg', '1 cp la sera'], ['Allopurinolo 100 mg', 'mezza compressa'], ['Pantoprazolo 20 mg', '20 mg al mattino a digiuno'], ['Amlodipina 5 mg', '1 cp/die']] as const;
     const dictated = chart.map(([name]) => name.split(/ (?=\d)/)).map(([name = '', dosage = '']) => name === 'Amlodipina' ? [name, '5 mg 2 cp/die'] as const : [name, dosage] as const);
@@ -837,14 +889,16 @@ test('otto terapie croniche dettate con il solo dosaggio restano come sono in sc
     assert.deepEqual((await therapyRows()).map(row => [row.drugName, row.dosage]).sort(), chart.map(row => [...row]).sort());
     const decide = await decideThroughQueue(t);
     await reread();
-    assert.equal(await decide(f.visitId, changed ?? '', 'keep'), true);
-    assert.deepEqual((await therapyRows()).find(row => row.drugName.startsWith('Amlodipina'))?.dosage, '5 mg 2 cp/die');
+    const before = snapshot();
+    assert.equal(await decide(f.visitId, changed ?? '', 'keep'), false);
+    assert.deepEqual(snapshot(), before);
+    assert.deepEqual(agentAppliedItemIds(f.visitId).sort(), f.ids.slice(0, -1).sort());
+    assert.deepEqual((await therapyRows()).map(row => [row.drugName, row.dosage]).sort(), chart.map(row => [...row]).sort());
 });
 
 for (const [name, dosage, startDate, written] of [
     ['dallo stesso giorno è già in scheda', '5 mg', ['2023', '11', '14'], 0],
     ['da un altro giorno è un secondo ciclo', '5 mg', ['2024', '11', '14'], 1],
-    ['con un’altra dose è una riga nuova', '10 mg', ['2023', '11', '14'], 1],
 ] as const) test('una terapia conclusa ' + name, async t => {
     const f = await choosingStatuses(t, [prescribed(dosage, startDate)], ['completed']), stored = storedTherapy('completed');
     if (!written) assert.equal(await applyReviewedAgentVisits([f.visitId], f.choices), 0);
@@ -852,6 +906,18 @@ for (const [name, dosage, startDate, written] of [
     assert.equal(await applyReviewedAgentVisits([f.visitId], f.choices), 1);
     assert.deepEqual((await therapyRows()).map(row => row.id).sort(), [stored, ...f.therapyIds.slice(0, written)].sort());
     assert.deepEqual(readVisitConfirmationReceipt(f.principal, f.visitId).outcome, recorded(1 + written, 1 - written));
+});
+
+test('una terapia conclusa con un’altra dose nello stesso ciclo non crea una seconda riga', async t => {
+    const f = await choosingStatuses(t, [prescribed('10 mg', ['2023', '11', '14'])], ['completed']);
+    const stored = storedTherapy('completed');
+    await reread();
+    const before = snapshot();
+    assert.equal(await applyReviewedAgentVisits([f.visitId], f.choices), 0);
+    assert.deepEqual(snapshot(), before);
+    assert.deepEqual((await therapyRows()).map(row => [row.id, row.dosage]), [[stored, '5 mg']]);
+    assert.deepEqual(agentAppliedItemIds(f.visitId), []);
+    assert.ok(shownVisit(f.visitId));
 });
 
 for (const native of [false, true]) test(`un piano preparato dalla pagina di prima dell’aggiornamento non scrive niente ${native ? 'dal riquadro nativo' : 'dalla pagina'} e la visita si applica dopo aver ricaricato`, async t => {
@@ -1537,7 +1603,7 @@ test('una scrittura rifiutata chiude la coda solo se la sessione è davvero fini
         if (path !== inbox + '/items') return null;
         assert.throws(() => write(new Request('http://127.0.0.1' + path, { method: 'POST' }), fixture.session, JSON.parse(body)),
             (error: unknown) => error instanceof AgentApplicationDenied && Boolean(posted.push(error.status)));
-        return denied(403);
+        return Response.json({ status: 'not_decided', code: 'INCOMING_ITEM_DENIED' }, { status: 403 });
     };
     refuse(refuseWrite);
     assert.equal(await decideAgentVisitItem(review, itemId, 'discard'), false);

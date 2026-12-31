@@ -856,7 +856,7 @@ test('WUL-976: Tieni, la visita singola e tutte le visite pronte mostrano attesa
     await page.route('**/api/agent-mandates/incoming/items', route => route.abort('internetdisconnected'), { times: 1 });
     const keepTranscript = transcript.getByRole('button', { name: 'Tieni', exact: true });
     await keepTranscript.click();
-    await expect(transcript.getByRole('alert')).toHaveText('La voce non è stata decisa. Rileggi la visita.');
+    await expect(transcript.getByRole('alert')).toHaveText('Ricevuta non verificabile. Controlla la visita prima di decidere di nuovo.');
     await expect(section.locator('[data-decision="saving"]')).toHaveCount(0);
     await expect(keepTranscript).toBeEnabled();
 
@@ -996,6 +996,44 @@ test('WUL-849 tre voci chiare, due da decidere e scelta del codice', async ({ pa
         expect(applied()).toBe(4);
         expect(rows()).toEqual([{ ...saved, dosage: '2,5 mg', version: 1 }]);
         await expect(visit.getByRole('radio', { name: 'Da verificare' })).toBeVisible();
+        await changed.getByRole('button', { name: 'Correggi', exact: true }).click();
+        const correction = visit.getByRole('form', { name: 'Correggi terapia proposta' });
+        await correction.getByLabel('Posologia', { exact: true }).fill('2,5 mg');
+        await correction.getByRole('combobox').selectOption('completed');
+        await correction.getByLabel('Dal', { exact: true }).fill('2026-10-01');
+        await correction.getByLabel('Al', { exact: true }).fill('2026-11-20');
+        const endpoint = '/api/agent-mandates/incoming/items';
+        const once = page.waitForRequest(request => new URL(request.url()).pathname === endpoint && request.method() === 'POST');
+        await page.route('**' + endpoint, route => route.abort('internetdisconnected'), { times: 1 });
+        await correction.getByRole('button', { name: 'Tieni corretta', exact: true }).click();
+        const posted = await once;
+        const data = posted.postDataJSON();
+        expect(data.item).toMatchObject({ kind: 'therapy', therapyTarget: { therapyId, expectedVersion: 1 },
+            values: { dosage: '2,5 mg', status: 'completed' } });
+        const headers = { 'x-mediflow-read-proofs': posted.headers()['x-mediflow-read-proofs'] ?? '' };
+        const audits = () => database.prepare("SELECT event_id FROM audit_events WHERE subject_ref=? AND event_type='therapy.updated'").all(therapyId);
+        const api = documentRequests(page);
+        for (const change of [{ endDate: '2026-09-01T00:00:00.000Z', startDate: null }, { dosage: '5 mg' }]) {
+            const wrong = { ...data, item: { ...data.item, values: { ...data.item.values, ...change } } };
+            const denied = await api.post(endpoint, { headers, data: wrong });
+            expect(denied.status()).toBe(409);
+            expect(await denied.json()).toMatchObject({ status: 'not_decided', code: 'INCOMING_ITEM_DENIED' });
+            expect(rows()).toEqual([{ ...saved, dosage: '2,5 mg', version: 1 }]);
+            expect(audits()).toHaveLength(0);
+            expect(applied()).toBe(4);
+        }
+        const accepted = await api.post(endpoint, { headers, data });
+        expect(accepted.status()).toBe(200);
+        const receipt = await accepted.json();
+        expect(receipt).toMatchObject({ status: 'decided', decision: 'correct', visitId, itemId: data.item.id });
+        const repeat = await api.post(endpoint, { headers, data });
+        expect(repeat.status()).toBe(200);
+        expect((await repeat.json()).eventId).toBe(receipt.eventId);
+        expect(applied()).toBe(5);
+        expect(audits()).toHaveLength(1);
+        expect(rows()).toEqual([{ ...saved, dosage: '2,5 mg', version: 2 }]);
+        expect(database.prepare('SELECT status, end_date FROM therapies WHERE id=?').get(therapyId))
+            .toEqual({ status: 'completed', end_date: Date.parse('2026-11-20T00:00:00.000Z') / 1000 });
     } finally { database.close(); }
 });
 

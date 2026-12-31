@@ -100,6 +100,7 @@ export async function readIncomingAgentPdf(visitId: string, revision: number, it
 const notApplied = 'La visita non è stata applicata. Rileggi la cassetta.';
 export const AGENT_UNANSWERED = 'MediFlow non ha risposto. Se la visita non è più in coda, è già registrata.';
 const registered = 'La visita è già registrata';
+const uncertainDecision = 'Ricevuta non verificabile. Controlla la visita prima di decidere di nuovo.';
 const notDecided = 'La voce non è stata decisa. Rileggi la visita.';
 const refused = (response: Response, message: string) => new Error(response.status === 412 ? AGENT_CHART_CHANGED : message);
 
@@ -330,14 +331,15 @@ async function applyReviews(ids: string[], { confirmation, batch = false, choice
             batch: batch ? { processed: 0, total: ids.length } : snapshot.batch });
         const versions = new Map<string, { reviewed: number; committed: number }>();
         for (const [index, id] of ids.entries()) {
-            const before = reviewed.get(id);
-            const review = queued(id);
+            const before = reviewed.get(id), review = queued(id);
             try {
-                if (before && !review && snapshot.unreadableVisits.some(visit => visit.id === id)) throw new Error(notApplied);
-                if (!review) continue;
+                if (!review) {
+                    if (before && snapshot.unreadableVisits.some(visit => visit.id === id)) throw new Error(notApplied);
+                    continue;
+                }
                 if (!before || !sameReviewedVisit(before, review)) throw new Error(notApplied);
                 const { patient, visit: { cassette } } = review, { revision } = cassette;
-                if (confirmation && (!confirmation.identity || confirmation.visitId !== id || confirmation.revision !== revision)) throw new Error(notApplied);
+                if (confirmation && (!confirmation.identity || !matches(confirmation, { visitId: id, revision }))) throw new Error(notApplied);
                 const identity = confirmation?.identity, decisions = currentDecisions(snapshot.drafts, cassette);
                 const choices = labels ? Object.fromEntries(review.visit.items.map(item =>
                     [item.id, { attestation: labels[id + ':' + revision + ':' + item.id] ?? '' }])) : individual;
@@ -399,24 +401,22 @@ export async function chooseAgentRecipient(visitRevision: string, choice: AgentR
 
 async function postItemDecision<T extends Record<string, unknown> & { eventId: string }>(input: object, expected: Partial<T>, signal: AbortSignal, patientId?: string): Promise<T> {
     const response = await postIncoming('/items', input, signal, patientId);
-    if (!response.ok) throw refused(response, notDecided);
-    const receipt: T = await response.json();
+    const receipt: T | null = await response.json().catch(() => null);
     signal.throwIfAborted();
-    if (!matches(receipt, expected) || !receipt.eventId) throw new Error('Ricevuta non verificabile. Rileggi la visita.');
+    if ([403, 404, 409].includes(response.status) && receipt?.status === 'not_decided') throw new Error(notDecided);
+    if (!response.ok || typeof receipt?.eventId !== 'string' || !receipt.eventId.trim() || !matches(receipt, expected)) throw refused(response, uncertainDecision);
     return receipt;
 }
 
-export function discardIncomingAgentVisit(cassette: AgentCassetteIndexEntry): Promise<void> {
-    const { id: visitId, revision: cassetteRevision } = cassette;
-    const message = 'La visita non è stata scartata. Aggiorna e riprova.';
+export function discardIncomingAgentVisit({ id: visitId, revision: cassetteRevision }: AgentCassetteIndexEntry): Promise<void> {
     return writeAgentIncoming(async signal => {
         publish({ ...snapshot, applicationErrors: applicationErrorsWithout([visitId]) });
         try {
             await postItemDecision<AgentVisitDiscardReceipt>({ visitId, cassetteRevision, decision: 'discard_visit' }, { status: 'discarded', visitId }, signal);
             publish({ ...snapshot, drafts: withoutDraft(visitId), visits: snapshot.visits.filter(({ visit }) => visit.cassette.id !== visitId),
                 unreadableVisits: snapshot.unreadableVisits.filter(visit => visit.id !== visitId) });
-        } catch {
-            if (!signal.aborted) publishApplicationError(visitId, { message });
+        } catch (error) {
+            if (!signal.aborted) publishApplicationError(visitId, { message: failure(error, uncertainDecision) });
         }
     });
 }
