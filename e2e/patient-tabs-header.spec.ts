@@ -238,6 +238,12 @@ test.describe('Cartelle al tocco', () => {
         await link.press('Enter');
         await expect(link).toHaveAttribute('aria-current', 'page');
         expect(await link.evaluate(node => node.parentElement!.getBoundingClientRect().width)).toBe(before);
+        const large = await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+        await page.setViewportSize({ width: 320, height: 844 });
+        await expect(link).toBeInViewport({ ratio: 1 });
+        await expect(bar.getByRole('link', { name: /^Chiudi cartella/ })).toBeInViewport({ ratio: 1 });
+        await large.evaluate(node => { node.remove(); });
+        await page.setViewportSize({ width: 1440, height: 900 });
         await page.getByRole('button', { name: 'Attiva modalità riservata', exact: true }).click();
         await expect(bar.getByRole('link', { name: /Dato nascosto/ })).toHaveCount(2);
         await expect(link).toHaveCount(0);

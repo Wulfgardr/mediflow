@@ -81,9 +81,9 @@ export function useWorkspaceCrumb(href: string | undefined, label: string | unde
 function revealRecordTab(tab: HTMLElement) {
   const bar = tab.parentElement;
   if (!bar) return;
-  const inset = parseFloat(getComputedStyle(bar).scrollPaddingInlineStart) || 0;
   const barBox = bar.getBoundingClientRect();
   const tabBox = tab.getBoundingClientRect();
+  const inset = Math.min(parseFloat(getComputedStyle(bar).scrollPaddingInlineStart) || 0, Math.max(0, (barBox.width - tabBox.width) / 2));
   if (tabBox.left < barBox.left + inset) bar.scrollLeft -= barBox.left + inset - tabBox.left;
   else if (tabBox.right > barBox.right - inset) bar.scrollLeft += Math.min(tabBox.right - barBox.right + inset, tabBox.left - barBox.left - inset);
 }
