@@ -22,6 +22,9 @@ export async function POST(request: Request) {
 
         const result = await createVisitDraft(body);
         if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
+        if (Object.values(result.value.sections).every(lines => lines.length === 0)) {
+            return NextResponse.json({ error: 'Manual review required' }, { status: 400 });
+        }
         return NextResponse.json(result.value);
     } catch (error) {
         const sizeError = jsonBodyTooLargeResponse(error);

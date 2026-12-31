@@ -136,6 +136,19 @@ test('paired diary write requires capability, session, scope, version, and PHI-s
         assert.equal(visitDraft.json?.safety?.reviewRequired, true);
         assert.equal(visitDraft.json?.safety?.rawAudioPersisted, false);
         assert.deepEqual(visitDraft.json?.safety?.writesPerformed, []);
+        assert.ok(visitDraft.json.sections.subjective.length + visitDraft.json.sections.plan.length > 0);
+        for (const [body, reason] of [
+            [{ transcript: visitDraft.json.draftText }, 'Draft already divided'],
+            [{ segments: [{ text: 'S: Riferisce tosse' }, { text: 'P: Controllo' }, { text: 'Altra riga' }] }, 'Draft already divided'],
+            [{ transcript: 'Non è\npiù in terapia con Zeprova 5 mg.' }, 'Manual review required'],
+            [{ segments: [{ text: 'Riferisce tosse' }, { text: 'Controllo tra due giorni' }] }, 'Manual review required'],
+        ]) {
+            const refusedDraft = await request('POST', '/api/v1/network/visit-draft', {
+                headers: { ...pairedHeaders(diaryWriter), ...sessionHeaders }, body,
+            });
+            assert.equal(refusedDraft.response.status, 400, reason);
+            assert.deepEqual(refusedDraft.json, { error: reason });
+        }
         assert.deepEqual(await listAuditEvents(sessionHeaders), auditBeforeVisitDraft);
 
         const scaleHeaders = { ...pairedHeaders(diaryWriter), ...sessionHeaders,
