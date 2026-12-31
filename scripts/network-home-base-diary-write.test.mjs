@@ -142,6 +142,7 @@ test('paired diary write requires capability, session, scope, version, and PHI-s
             [{ segments: [{ text: 'S: Riferisce tosse' }, { text: 'P: Controllo' }, { text: 'Altra riga' }] }, 'Draft already divided'],
             [{ transcript: 'Non è\npiù in terapia con Zeprova 5 mg.' }, 'Manual review required'],
             [{ segments: [{ text: 'Riferisce tosse' }, { text: 'Controllo tra due giorni' }] }, 'Manual review required'],
+            [{ transcript: 'S: \u200B\nP:' }, 'Manual review required'],
         ]) {
             const refusedDraft = await request('POST', '/api/v1/network/visit-draft', {
                 headers: { ...pairedHeaders(diaryWriter), ...sessionHeaders }, body,
