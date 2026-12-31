@@ -1680,6 +1680,31 @@ for (const [startDate, prefix, dosage, suffix, drugName = 'Ramipril'] of [
     });
 }
 
+for (const refusal of [new DossierWriteRejected(400), new TypeError('fetch failed')]) test(`la terapia non confermata lascia la revisione invariata (${refusal.name})`, async () => {
+    const text = letterText(CF_A);
+    const { ports, files, records, counts } = setup([['lettera.pdf', text]]);
+    const [group] = await buildDossierInventory(ports, files, { ...live, prepared: preparedFor([{ text, cf: CF_A }]) });
+    assert.ok(group);
+    await acquireDossierGroup(ports, { group, patientId: 'pa', confirmed: true, ...live });
+    const [doc] = (await loadPatientDossier(ports, 'pa', live.signal))!.documents;
+    const therapy = doc?.record.facts.find(fact => fact.kind === 'therapy');
+    assert.ok(doc && therapy);
+    const before = counts().artifactUpdates;
+    let isCurrent = true;
+    const save = () => saveDossierReview(ports, { patientId: 'pa', attachmentId: doc.attachment.id, expected: doc.attachment.currentness!, signal: live.signal, isCurrent: () => isCurrent,
+        change: record => ({ ...record, facts: record.facts.map(item => item.factId === therapy.factId
+            ? decideByPhysician({ ...item, values: { ...item.values, startDate: '2026-08-15', startDateSource: 'manual' } }, 'accepted') : item) }) });
+    ports.confirmTherapy = async () => { throw refusal; };
+    await assert.rejects(save(), error => error instanceof DossierReviewNotice && error.message === 'Terapia non confermata: revisione non salvata.');
+    ports.confirmTherapy = async () => { isCurrent = false; throw refusal; };
+    await assert.rejects(save(), DossierAbortedError);
+    ports.confirmTherapy = async () => { isCurrent = false; return randomUUID(); };
+    isCurrent = true;
+    await assert.rejects(save(), DossierAbortedError);
+    assert.equal(counts().artifactUpdates, before);
+    assert.equal([...records.keys()].filter(key => key.startsWith('therapies:')).length, 0);
+});
+
 test('an older automatic decision cannot apply its start date or replace an existing therapy', async () => {
     const text = letterText(CF_A);
     const { ports, files, records } = setup([['lettera.pdf', text]]);

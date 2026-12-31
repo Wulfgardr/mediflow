@@ -974,7 +974,8 @@ export async function saveDossierReview(
             const unknown = !fact.values.startDate && fact.values.status === 'active' && !fact.values.endDate
                 && validIsoDate(fact.values.confirmedWithoutStartOn) && fact.values.confirmedWithoutStartOn === current.record.documentDate?.value;
             if (!unknown && (fact.values.startDateSource !== 'manual' || !validIsoDate(fact.values.startDate) || Date.parse(fact.values.startDate) > new Date().setHours(23, 59, 59, 999))) throw new DossierReviewNotice('Inserisci a mano una data di inizio valida, entro oggi.');
-            fact.recordId = await ports.confirmTherapy(recordFor(fact, input.patientId, input.attachmentId, ports.now(), null)!.record, input.signal);
+            fact.recordId = await ports.confirmTherapy(recordFor(fact, input.patientId, input.attachmentId, ports.now(), null)!.record, input.signal)
+                .catch(() => { guard(); throw new DossierReviewNotice('Terapia non confermata: revisione non salvata.'); });
             reviewedTherapies[fact.factId] = dossierFactFingerprint(fact);
         }
         if (!before) continue;

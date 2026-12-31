@@ -477,10 +477,11 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
 
     const learnKnown = async (patientId: string) => {
         if (!patientId) return;
+        const mine = generation.current;
         try {
             const shas = await dossierImportedShas(ports, patientId, db.getSessionReadSignal());
             setKnown((current) => ({ ...current, [patientId]: shas }));
-        } catch (error) { setNotice(error instanceof DossierAbortedError ? error.message : 'Documenti della scheda non leggibili: i già presenti non sono segnalati.'); }
+        } catch (error) { if (generation.current === mine) setNotice(error instanceof DossierAbortedError ? error.message : 'Documenti della scheda non leggibili: i già presenti non sono segnalati.'); }
     };
 
     const acquire = async (group: DossierDraftGroup, patientId: string, closes: Record<string, ReportWait[]>) => {
@@ -696,7 +697,7 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
                                             setNotice('Scheda creata dal documento. Conferma il collegamento e salva gli originali: il documento già allegato viene riusato, non duplicato.');
                                         }} />}
                                     {transcript ? null : <PatientPicker id={`${ids}-${group.key}-patient`} label="Scheda di destinazione" patients={patients} value={linked} disabled={Boolean(busy)}
-                                            onChange={(value) => { clearCreationReceipt(); void learnKnown(value); setBatchRevision(revision => revision + 1); relink(group.key, value); }} />}
+                                            onChange={(value) => { clearCreationReceipt(); setBatchRevision(revision => revision + 1); relink(group.key, value); void learnKnown(value); }} />}
                                     {result && <p role="status" data-testid="dossier-acquire-outcome">{attached
                                         ? result.status === 'stored' ? 'Trascrizione allegata e verificata.' : 'Trascrizione già presente e verificata.'
                                         : ACQUIRE_LABEL['reason' in result ? result.reason : result.status]}</p>}
@@ -750,7 +751,7 @@ function DossierReview({ view, busy, ports, operation, setBusy, setNotice, reloa
     const revise = async <T,>(message: string, write: (op: ReturnType<typeof operation>) => Promise<T>,
         accept: (result: T) => void, failure: (error: unknown) => string) => {
         const op = operation();
-        setBusy(message);
+        setBusy(message); setNotice(null);
         try {
             const result = await write(op);
             if (!op.isCurrent()) return;
@@ -857,7 +858,7 @@ function DossierReview({ view, busy, ports, operation, setBusy, setNotice, reloa
         {!visitId && view.invalidDocuments ? <p className={styles.notice}>{formatCountLabel(view.invalidDocuments, 'documento ha', 'documenti hanno')} un record dossier non leggibile e non {view.invalidDocuments === 1 ? 'viene' : 'vengono'} modificati.</p> : null}
         {documents.map(({ document, acquisition, coverage }) => <DossierDocument key={`${document.attachment.id}:${document.attachment.currentness?.revision ?? 0}:${document.attachment.currentness?.freshnessEpoch ?? 0}`} document={document} view={view} busy={busy}
             result={results[document.attachment.id]} onSave={(change) => save(document, change)} onApply={() => apply(document)} onRetry={() => retry(document)}
-            acquisition={acquisition} coverage={coverage} ports={ports} onWithdraw={itemId => { void withdraw(document, itemId); }} onReload={() => { void reload(); }}
+            acquisition={acquisition} coverage={coverage} ports={ports} onWithdraw={itemId => { void withdraw(document, itemId); }} onReload={() => { setNotice(null); void reload(); }}
             waits={<ReportWaitChoice waits={waits.open} names={{}} proposals={proposals.filter(({ key }) => key === document.record.source.sha256)}
                 choices={waitChoices} onChoose={onChooseWaits} disabled={busy}>{closes => <>
                     {Object.entries(closes).filter(([, chosen]) => chosen.length).map(([sha256, chosen]) => <div key={sha256} className={styles.actions}>
