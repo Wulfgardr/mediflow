@@ -22,7 +22,7 @@ export async function POST(request: Request) {
 
         const result = await createVisitDraft(body);
         if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
-        if (Object.values(result.value.sections).every(lines => lines.every(line => !/[^\s\u200B]/u.test(line)))) {
+        if (Object.values(result.value.sections).every((lines: readonly string[]) => lines.every(line => !/[^\s\u200B]/u.test(line)))) {
             return NextResponse.json({ error: 'Manual review required' }, { status: 400 });
         }
         return NextResponse.json(result.value);
