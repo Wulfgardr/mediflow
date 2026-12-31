@@ -24,7 +24,7 @@ function call(value: unknown, ...args: unknown[]): unknown {
 type Options = { staged?: boolean; reading?: Promise<void>; scope?: Promise<void>; patients?: typeof A[]; archived?: typeof A; missing?: boolean; broken?: boolean; coded?: boolean; second?: boolean };
 async function workspace(initialPatientId: string | null = A.id, options: Options = {}) {
     const net = { inventories: 0, settled: 0, serial: 0, patients: options.patients ?? [A, B], reads: new Array<string>(), reading: options.reading ?? Promise.resolve(), writing: Promise.resolve(), saves: new Array<Guard>(),
-        confirming: Promise.resolve(true), withdrawing: Promise.resolve<object | null>({ revision: 2 }), withdrawals: new Array<Guard>(), learning: Promise.resolve() };
+        confirming: Promise.resolve(true), withdrawing: Promise.resolve<object | null>({ revision: 2 }), withdrawals: new Array<Guard>(), learning: Promise.resolve(new Set<string>()) };
     const group = { key: 'g', sources: [{ key: 's', sha256: 'sha', status: 'ready', fileName: 'referto.pdf', relativePath: 'referto.pdf', taxCodes: options.coded ? [{ value: syntheticTaxCode(903), role: 'patient_cf', checksumValid: true }] : [], facts: [],
         classification: { reason: '' }, extraction: { state: 'stored_only' }, file: {} }] };
     const document = (id: string) => ({ attachment: { id: `doc-${id}`, patientId: id, currentness: { revision: 1, freshnessEpoch: 1 } }, record: { source: { sha256: 'sha' }, facts: [] } });
@@ -69,8 +69,8 @@ async function workspace(initialPatientId: string | null = A.id, options: Option
             '@/lib/document-dossier-session': {
                 ...session,
                 buildDossierInventory: async () => { net.inventories++; return options.second ? [group, { ...group, key: 'g2', sources: [{ ...group.sources[0], key: 's2' }] }] : [group]; }, acquireDossierGroup: write, dossierGroupDestination: (_group: object, _patients: object, link?: string) => link ?? '',
-                dossierImportedShas: async () => { await net.learning; return new Set(); }, evaluateDraftGroupIdentity: (value: { sources: Parameters<typeof evaluateDossierGroupIdentity>[0] }, patients: typeof A[], linked: string | null) => evaluateDossierGroupIdentity(value.sources, patients, linked),
-                markImportedSources: (value: object) => value, loadDossierAcquisition: async () => null,
+                dossierImportedShas: async () => net.learning, evaluateDraftGroupIdentity: (value: { sources: Parameters<typeof evaluateDossierGroupIdentity>[0] }, patients: typeof A[], linked: string | null) => evaluateDossierGroupIdentity(value.sources, patients, linked),
+                loadDossierAcquisition: async () => null,
                 loadPatientDossier: async (_ports: object, id: string) => {
                     net.reads.push(id); const serial = ++net.serial;
                     await net.reading;
@@ -299,13 +299,29 @@ for (const [name, leave] of [
 ] as const) test(`l’errore di lettura della destinazione precedente non compare dopo ${name}`, async () => {
     const page = await workspace(null);
     page.files(); await settled();
-    const learning = Promise.withResolvers<void>();
+    const learning = Promise.withResolvers<Set<string>>();
     page.net.learning = learning.promise;
     page.pick('Scheda di destinazione', A.id);
-    page.net.learning = Promise.resolve();
+    page.net.learning = Promise.resolve(new Set());
     leave(page); await settled();
     learning.reject(new Error('rete')); await settled();
     assert.equal(alerts(page), '');
+});
+
+for (const present of [true, false]) test(`dopo il ritorno alla stessa scheda vale l’ultima lettura, presente: ${present}`, async () => {
+    const page = await workspace(null);
+    page.files(); await settled();
+    const previous = Promise.withResolvers<Set<string>>();
+    page.net.learning = previous.promise;
+    page.pick('Scheda di destinazione', A.id);
+    page.net.learning = Promise.resolve(new Set());
+    page.pick('Scheda di destinazione', B.id); await settled();
+    page.net.learning = Promise.resolve(new Set(present ? ['sha'] : []));
+    page.pick('Scheda di destinazione', A.id); await settled();
+    const known = () => flatten(page.draw()).some(node => node.props['data-testid'] === 'dossier-known');
+    assert.equal(known(), present);
+    previous.resolve(new Set(present ? [] : ['sha'])); await settled();
+    assert.equal(known(), present);
 });
 
 test('l’errore di lettura della destinazione corrente resta visibile', async () => {

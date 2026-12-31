@@ -477,11 +477,11 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
 
     const learnKnown = async (patientId: string) => {
         if (!patientId) return;
-        const mine = generation.current;
+        const op = operation();
         try {
-            const shas = await dossierImportedShas(ports, patientId, db.getSessionReadSignal());
-            setKnown((current) => ({ ...current, [patientId]: shas }));
-        } catch (error) { if (generation.current === mine) setNotice(error instanceof DossierAbortedError ? error.message : 'Documenti della scheda non leggibili: i già presenti non sono segnalati.'); }
+            const shas = await dossierImportedShas(ports, patientId, op.signal);
+            if (op.isCurrent()) setKnown((current) => ({ ...current, [patientId]: shas }));
+        } catch (error) { if (op.isCurrent()) setNotice(error instanceof DossierAbortedError ? error.message : 'Documenti della scheda non leggibili: i già presenti non sono segnalati.'); }
     };
 
     const acquire = async (group: DossierDraftGroup, patientId: string, closes: Record<string, ReportWait[]>) => {
