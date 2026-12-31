@@ -51,8 +51,10 @@ legacyArchive('Dossier: con un codice discordante la creazione si ferma senza pe
     const root = mkdtempSync(path.join(tmpdir(), 'mediflow-dossier-discordant-'));
     try {
         const other = await createPatient(page, CF_A);
-        writeFileSync(path.join(root, 'referto.pdf'), await textPdf(['Referto sintetico per una nuova scheda', 'Cognome: Zsample', 'Nome: Xone',
-            `Codice fiscale paziente: ${CF_C}`, 'Data referto: 05/05/2025'], 40));
+        for (const index of [1, 2]) {
+            writeFileSync(path.join(root, `referto-${index}.pdf`), await textPdf([`Referto sintetico ${index}`, 'Cognome: Zsample', 'Nome: Xone',
+                `Codice fiscale paziente: ${CF_C}`, 'Data referto: 05/05/2025'], 40));
+        }
         await openUnlockedDocument(page, '/patients/import/dossier', legacyPin);
         const panel = page.getByTestId('dossier-import');
         await panel.getByTestId('dossier-folder').setInputFiles(root);
@@ -63,16 +65,39 @@ legacyArchive('Dossier: con un codice discordante la creazione si ferma senza pe
         await create.getByRole('button', { name: 'Avvia la revisione del documento' }).click();
         const name = create.getByLabel('Nome', { exact: true });
         await expect(name).toBeVisible({ timeout: 60_000 });
-        await name.fill('Xone');
+        for (const label of ['codice fiscale', 'cognome', 'nome']) await create.getByRole('button', { name: 'Usa per ' + label, exact: true }).click();
+        const proceed = create.getByRole('button', { name: 'Prosegui alla conferma' });
+        await expect(proceed).toBeEnabled();
         const destination = group.getByLabel('Scheda di destinazione');
         await destination.selectOption(other);
         await expect(group).toHaveAttribute('data-identity', 'discordant');
         await expect(name).toHaveValue('Xone');
         await expect(name).toBeDisabled();
-        await expect(create.getByRole('button', { name: 'Prosegui alla conferma' })).toBeDisabled();
+        await expect(proceed).toBeDisabled();
         await destination.selectOption('');
         await expect(name).toBeEnabled();
         await expect(name).toHaveValue('Xone');
+        await proceed.click();
+        const pin = create.getByLabel('PIN di conferma');
+        const confirm = create.getByRole('button', { name: 'Conferma creazione con PIN' });
+        await pin.fill(legacyPin);
+        await create.getByRole('button', { name: 'È il PIN del mio archivio precedente' }).click();
+        await expect(confirm).toBeEnabled();
+        await destination.selectOption(other);
+        await expect(pin).toBeDisabled();
+        await expect(confirm).toBeDisabled();
+        await destination.selectOption('');
+        await expect(confirm).toBeEnabled();
+        const exclude = group.getByRole('row').filter({ hasText: 'referto-1.pdf' }).getByLabel('Escludi questa fonte');
+        await expect(exclude).toBeDisabled();
+        await expect(group.getByRole('row').filter({ hasText: 'referto-2.pdf' }).getByLabel('Escludi questa fonte')).toBeEnabled();
+        await group.getByRole('button', { name: 'Chiudi la creazione' }).click();
+        await expect(exclude).toBeEnabled();
+        await exclude.check();
+        const source = group.getByLabel('Documento da cui creare la scheda');
+        await expect(source.locator('option:checked')).toHaveText('referto-2.pdf');
+        await group.getByRole('button', { name: 'Crea nuova scheda' }).click();
+        await expect(create).toContainText('referto-2.pdf');
         expect(await attachmentCount(page, other)).toBe(0);
     } finally {
         rmSync(root, { recursive: true, force: true });

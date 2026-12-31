@@ -672,9 +672,9 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
                                                             onChange={(event) => setSourceConfirmed(setConfirmedUncertain, group.key, source.key, event.currentTarget.checked ? [...uncertainDoc.codes] : null)} />
                                                         <span>Conferma questo documento</span></label> : null}
                                                     {!source.admission && (source.status === 'ready' || source.status === 'excluded') ? <label className={styles.consent}>
-                                                        <input {...tooltipProps("Escludi solo questa fonte dall’importazione")} type="checkbox" checked={source.status === 'excluded'} disabled={Boolean(busy)}
+                                                        <input {...tooltipProps("Escludi solo questa fonte dall’importazione")} type="checkbox" checked={source.status === 'excluded'} disabled={Boolean(busy) || creating?.sourceKey === source.key}
                                                             onChange={(event) => setExcluded(group.key, source.key, event.currentTarget.checked)} />
-                                                        <span>Escludi questa fonte</span></label> : null}
+                                                        <span>{creating?.sourceKey === source.key ? 'Escludi questa fonte (chiudi prima la creazione)' : 'Escludi questa fonte'}</span></label> : null}
                                                 </td>
                                             </tr>;
                                         })}</tbody>
@@ -1108,20 +1108,20 @@ function NewPatientFromDocument({ group, identityBlocking, busy, linked, creatin
 }) {
     const ids = useId();
     const candidates = dossierCreationCandidates(group);
-    const [choice, setChoice] = useState(candidates[0]?.key ?? '');
+    const choice = useRef<HTMLSelectElement>(null);
     if (!creating) {
         if (identityBlocking || !candidates.length) return null;
         return <div className={styles.actions} data-testid="dossier-new-patient">
             {linked ? null : <strong>Nessuna scheda trovata per questo paziente.</strong>}
             <label htmlFor={`${ids}-source`}>Documento da cui creare la scheda</label>
-            <PrivacyBlur interactive><select {...tooltipProps("Scegli il documento da cui ricavare i dati anagrafici")} id={`${ids}-source`} value={choice} disabled={busy} onChange={(event) => setChoice(event.currentTarget.value)}>
+            <PrivacyBlur interactive><select {...tooltipProps("Scegli il documento da cui ricavare i dati anagrafici")} id={`${ids}-source`} ref={choice} disabled={busy}>
                 {candidates.map((item) => <option key={item.key} value={item.key}>{item.fileName}</option>)}
             </select></PrivacyBlur>
-            <button {...tooltipProps("Avvia la creazione della scheda")} type="button" className="mf-button-secondary" disabled={busy || !choice} onClick={() => onStart(choice)}>Crea nuova scheda</button>
+            <button {...tooltipProps("Avvia la creazione della scheda")} type="button" className="mf-button-secondary" disabled={busy} onClick={() => { if (choice.current?.value) onStart(choice.current.value); }}>Crea nuova scheda</button>
         </div>;
     }
     const source = group.sources.find(item => item.key === creating);
-    return source && <ReviewDossierSource key={source.key} group={group} source={source} blocked={identityBlocking || !candidates.length} onCancel={onCancel} onCreated={onCreated} />;
+    return source && <ReviewDossierSource key={source.key} group={group} source={source} blocked={identityBlocking || !candidates.includes(source)} onCancel={onCancel} onCreated={onCreated} />;
 }
 
 function ReviewDossierSource({ group, source, onCancel, onCreated, blocked = false }: {
