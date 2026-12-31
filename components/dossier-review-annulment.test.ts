@@ -8,7 +8,7 @@ import test from 'node:test';
 import * as reportWait from '../lib/report-wait.ts';
 import * as identity from '../lib/patient-identity.ts';
 import * as formatCount from '../lib/format-count.ts';
-import { element, find, flatten, mountContract, text, type TestNode } from './settings/settings-presentation.test-support.ts';
+import { find, flatten, mountContract, text, type TestNode } from './settings/settings-presentation.test-support.ts';
 
 type Guard = { isCurrent: () => boolean };
 const person = (id: string, firstName: string) => ({ id, firstName, lastName: 'Sintetica', taxCode: '', birthDate: '1980-01-01', diagnoses: [], exemptions: [] });
