@@ -230,7 +230,7 @@ test.describe('Cartelle al tocco', () => {
         await openSyntheticPatient(page, first.taxCode, name, id);
         for (const size of ['100%', '200%']) {
             const style = await page.addStyleTag({ content: 'html { font-size: ' + size + ' !important; }' });
-            for (const width of [320, 390]) {
+            for (const width of [320, 390, 600, 700]) {
                 await page.setViewportSize({ width, height: 844 });
                 const label = link.locator('span').first();
                 await expect(bar.getByRole('link', { name: 'Pazienti', exact: true })).toBeVisible();
