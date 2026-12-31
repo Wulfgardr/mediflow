@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import childProcess, { spawnSync } from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -40,9 +41,12 @@ function recognized(input: Uint8Array, text = 'RISULTATO SINTETICO'): AnyDocAppl
         review: 'required', writes: 0, apply: 'none' });
 }
 
-test('reuses a private Swift cache within one document and removes it without saving the input', { skip: process.platform !== 'darwin' }, async () => {
+test('reuses a private Swift cache within one document and removes it without saving the input', { skip: process.platform !== 'darwin' }, async t => {
     const scope = fs.mkdtempSync(path.join(os.tmpdir(), 'mediflow-vision-artifacts-'));
     const sentinel = 'DOCUMENTO SINTETICO', input = image(sentinel);
+    const worker = t.mock.method(childProcess, 'spawn');
+    syncBuiltinESMExports();
+    t.after(() => { worker.mock.restore(); syncBuiltinESMExports(); });
     let retired = 0;
     const inspect = (directory: string) => {
         for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
@@ -68,6 +72,14 @@ test('reuses a private Swift cache within one document and removes it without sa
         assert.equal(document.status, 'recognized');
         if (document.status !== 'recognized') return;
         assert.equal(document.pages.length, 2);
+        const workers = worker.mock.calls.filter(call => call.arguments[0] === '/usr/bin/sandbox-exec');
+        assert.equal(workers.length, 2);
+        for (const { arguments: [, , options] } of workers) {
+            const root = options.env?.CFFIXED_USER_HOME;
+            assert.ok(root);
+            assert.equal(path.dirname(root), fs.realpathSync(scope));
+            assert.equal(options.env?.TMPDIR, root + path.sep);
+        }
         assert.equal(retired, 1);
         assert.deepEqual(fs.readdirSync(scope), []);
         const [result, second] = document.pages;
