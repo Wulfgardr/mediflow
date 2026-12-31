@@ -1236,6 +1236,37 @@ isolatedTest('Dossier: cambiare scheda nello stesso documento azzera la ricerca 
     await search.fill('Qaw');
     await page.goBack();
     await verify(first, 'Esempio Qax', 'Esempio Qaw');
+    const files = panel.getByTestId('dossier-prepared');
+    const jsonFile = (name: string, day: string) => ({
+        name, mimeType: 'application/json',
+        buffer: Buffer.from(JSON.stringify({ schema: 'mediflow.dossier_prepared_extraction.v1', preparedAt: day, sources: [{ sha256: 'a'.repeat(64) }] })),
+    });
+    await files.evaluate(input => {
+        const original = File.prototype.text;
+        File.prototype.text = async function () {
+            if (this.name !== 'prima.json') return original.call(this);
+            File.prototype.text = original;
+            const source = await original.call(this);
+            return new Promise<string>(resolve => {
+                input.addEventListener('completa-lettura', () => resolve(source), { once: true });
+                input.setAttribute('data-in-attesa', 'si');
+            });
+        };
+    });
+    await files.setInputFiles(jsonFile('prima.json', '2000-01-01'));
+    await expect(files).toHaveAttribute('data-in-attesa', 'si');
+    await panel.getByRole('combobox', { name: 'Scheda', exact: true }).selectOption(second);
+    await expect(panel.getByTestId('dossier-review-patient')).toContainText('Esempio Qaw');
+    await files.setInputFiles(jsonFile('seconda.json', '2000-01-02'));
+    await expect(panel.getByTestId('dossier-prepared-status')).toContainText('2000-01-02');
+    await files.evaluate(input => new Promise<void>(resolve => {
+        input.dispatchEvent(new Event('completa-lettura'));
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    }));
+    await expect(panel.getByTestId('dossier-prepared-status')).toContainText('2000-01-02');
+    await expect(panel.getByTestId('dossier-review-patient')).toContainText('Esempio Qaw');
+    expect(await attachmentCount(page, first)).toBe(0);
+    expect(await attachmentCount(page, second)).toBe(0);
 });
 
 isolatedTest('Dossier WUL-1055: separa gli originali, salva nelle due schede e riprende dalla fonte verificata', async ({ page, isolatedRuntime }, info) => {

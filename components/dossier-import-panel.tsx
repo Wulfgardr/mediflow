@@ -141,10 +141,6 @@ function inputFile(file: File): DossierInputFile {
     };
 }
 
-function inputFiles(list: FileList): DossierInputFile[] {
-    return [...list].map(inputFile);
-}
-
 const ORIGIN_LABEL: Record<DossierFact['origin'], string> = {
     manual: 'Aggiunta dal medico', prepared: 'Estrazione preparata', 'parser:lab': 'Lettura automatica: laboratorio', 'parser:exemption': 'Lettura automatica: esenzione',
     'parser:cda': 'Allegato CDA2', 'parser:icd': 'Lettura automatica: codice ICD', 'parser:section': 'Lettura automatica: sezione', 'parser:scale': 'Lettura automatica: scala', 'parser:document': 'Lettura automatica: documento intero',
@@ -245,7 +241,7 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
     const [view, setView] = useState<PatientDossier | null>(null);
     // Estrazione preparata (ADR 0176): solo in memoria, mai nello storage del browser.
     const preparedInput = useRef<HTMLInputElement>(null);
-    const [prepared, setPrepared] = useState<{ extraction: PreparedExtraction; warnings: string[]; fileName: string } | null>(null);
+    const [prepared, setPrepared] = useState<{ extraction: PreparedExtraction; warnings: string[] } | null>(null);
     const lastSelection = useRef<readonly DossierInputFile[] | null>(null);
     const lastOrigin = useRef<FolderOrigin | undefined>(undefined);
     const [folderUnread, setFolderUnread] = useState(0);
@@ -313,19 +309,22 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
     const readSelection = async (list: FileList | null) => {
         if (!list?.length) return;
         setBackupChoice({ kind: 'pending' });
-        await readFiles(inputFiles(list), prepared?.extraction ?? null);
+        await readFiles(Array.from(list, inputFile), prepared?.extraction ?? null);
     };
 
     const loadPrepared = async (list: FileList | null) => {
         const file = list?.[0];
         if (!file) return;
-        if (file.size > DOSSIER_PREPARED_MAX_BYTES) { setNotice('Estrazione preparata oltre il limite di 20 MiB.'); return; }
-        let parsed: ReturnType<typeof parsePreparedExtraction>;
-        try { parsed = parsePreparedExtraction(await file.text()); } catch { setNotice('Estrazione preparata non leggibile.'); return; }
-        if (!parsed.ok) { setNotice(parsed.error); return; }
-        setPrepared({ extraction: parsed.value, warnings: parsed.warnings, fileName: file.name });
-        // Una cartella già letta si rilegge con le nuove proposte: nessun dato salvato nel frattempo.
-        if (lastSelection.current) await readFiles(lastSelection.current, parsed.value, lastOrigin.current);
+        const op = operation();
+        if (file.size > DOSSIER_PREPARED_MAX_BYTES) return setNotice('Estrazione preparata oltre il limite di 20 MiB.');
+        try {
+            const json = await file.text();
+            if (!op.isCurrent()) return;
+            const parsed = parsePreparedExtraction(json);
+            if (!parsed.ok) return setNotice(parsed.error);
+            setPrepared({ extraction: parsed.value, warnings: parsed.warnings });
+            if (lastSelection.current) await readFiles(lastSelection.current, parsed.value, lastOrigin.current);
+        } catch { if (op.isCurrent()) setNotice('Estrazione preparata non leggibile.'); }
     };
 
     const prepareDestinations = useCallback(async (next: DossierDraftGroup[], op: ReturnType<typeof operation>, origin?: FolderOrigin) => {
@@ -560,7 +559,7 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
                         <button {...tooltipProps("Carica i dati estratti in formato JSON")} type="button" className="mf-button-secondary" disabled={Boolean(busy)} onClick={() => preparedInput.current?.click()}>
                             {prepared ? 'Sostituisci estrazione preparata' : 'Carica estrazione preparata'}</button>
                         {prepared ? <button {...tooltipProps("Escludi i dati preparati")} type="button" className="mf-button-secondary" disabled={Boolean(busy)}
-                            onClick={() => { setPrepared(null); if (lastSelection.current) void readFiles(lastSelection.current, null, lastOrigin.current); }}>Rimuovi estrazione</button> : null}
+                            onClick={() => { operation(); setPrepared(null); if (lastSelection.current) void readFiles(lastSelection.current, null, lastOrigin.current); }}>Rimuovi estrazione</button> : null}
                         <input ref={preparedInput} type="file" hidden accept="application/json,.json" data-testid="dossier-prepared"
                             onChange={(event) => { const list = event.currentTarget.files; void loadPrepared(list); event.currentTarget.value = ''; }} />
                     </div></Disclosure>

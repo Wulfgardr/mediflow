@@ -1,3 +1,4 @@
+import * as preparedParser from '../lib/domain/documents/dossier-prepared.ts';
 import * as session from '../lib/document-dossier-session.ts';
 import { dossierCreationSource } from '../lib/dossier-backup-gate.ts';
 import { evaluateDossierGroupIdentity, excludedProfessionalCode } from '../lib/domain/documents/dossier-import.ts';
@@ -80,7 +81,7 @@ async function workspace(initialPatientId: string | null = A.id, options: Option
             },
             '@/lib/domain/documents/dossier-import': { DOSSIER_FACT_KIND_LABELS: {}, DOSSIER_GAP_LABELS: {}, excludedProfessionalCode, isWrittenOutcome: () => false,
                 buildDossierReceipt: () => ({ measuredStoredBytes: {} }) },
-            '@/lib/domain/documents/dossier-prepared': { PREPARED_CHECK_LABELS: {} },
+            '@/lib/domain/documents/dossier-prepared': preparedParser,
             '@/lib/ai-labels': {},
             '@/lib/dossier-pending-selection': { stagedDossierSelection: (id: string) => options.staged && id === A.id ? { patientId: id, files: [], declaredTaxCode: '', unread: 0 } : null, settleDossierSelection: () => { net.settled++; } },
             '@/lib/dossier-folder-settlement': {},
@@ -428,4 +429,66 @@ test('una ricevuta vecchia non conclude la nuova creazione dalla stessa fonte', 
     await call(old, C.id);
     page.pick('Scheda di destinazione', B.id); await settled();
     assert.equal(creationForm(page).props.creating, 's');
+});
+
+function startPrepared(page: Workspace) {
+    const file = Promise.withResolvers<string>();
+    const input = find(page.draw(), node => node.props['data-testid'] === 'dossier-prepared');
+    call(input.props.onChange, { currentTarget: { files: [{ size: 256, text: () => file.promise }], value: '' } });
+    return file;
+}
+
+const extraction = (day: string) => JSON.stringify({
+    schema: 'mediflow.dossier_prepared_extraction.v1', preparedAt: day, sources: [{ sha256: 'a'.repeat(64) }],
+});
+const preparedStatus = (page: Workspace) => flatten(page.draw()).filter(node => node.props['data-testid'] === 'dossier-prepared-status').map(node => text(node)).join(' ');
+const preparedNotice = (page: Workspace) => flatten(page.draw()).filter(node => node.props.role === 'alert').map(node => text(node)).join(' ');
+
+test('la lettura dell’estrazione terminata dopo il cambio di scheda non riapre la vecchia selezione', async () => {
+    const page = await workspace(A.id, { staged: true });
+    const first = startPrepared(page);
+    page.pick('Scheda', B.id);
+    await settled();
+    assert.equal(page.person(), B);
+    first.resolve(extraction('2000-01-01'));
+    await settled();
+    assert.equal(page.person(), B);
+    assert.equal(page.net.inventories, 1);
+    assert.equal(preparedStatus(page), '');
+    assert.equal(page.net.saves.length, 0);
+});
+
+test('la lettura precedente non sostituisce la selezione più recente e non lascia avvisi', async () => {
+    const page = await ready();
+    const previous = startPrepared(page);
+    const failed = startPrepared(page);
+    startPrepared(page).resolve(extraction('2000-01-02'));
+    await settled();
+    assert.match(preparedStatus(page), /2000-01-02/u);
+    previous.resolve(extraction('2000-01-01'));
+    failed.reject(new Error('lettura precedente'));
+    await settled();
+    assert.match(preparedStatus(page), /2000-01-02/u);
+    assert.equal(page.net.inventories, 2);
+    assert.equal(preparedNotice(page), '');
+});
+
+test('rimuovere l’estrazione annulla anche la sostituzione in corso senza altri file', async () => {
+    const page = await workspace(null);
+    startPrepared(page).resolve(extraction('2000-01-01'));
+    await settled();
+    const replacement = startPrepared(page);
+    call(find(page.draw(), node => node.type === 'button' && text(node).includes('Rimuovi estrazione')).props.onClick);
+    replacement.resolve(extraction('2000-01-02'));
+    await settled();
+    assert.equal(preparedStatus(page), '');
+    assert.equal(page.net.inventories, 0);
+});
+
+test('un errore di lettura corrente resta visibile', async () => {
+    const page = await workspace(null);
+    startPrepared(page).reject(new Error('non leggibile'));
+    await settled();
+    assert.match(preparedNotice(page), /Estrazione preparata non leggibile/u);
+    assert.equal(preparedStatus(page), '');
 });
