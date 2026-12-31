@@ -154,6 +154,17 @@ sezione clinica al testo libero. La trascrizione resta disponibile e il
 medico può compilare la voce a mano. Il formato delle richieste e delle
 risposte è invariato. Il servizio non salva la voce.
 
+**Compatibilità di transizione con il client precedente, specifica 4.4.1.**
+Il 400, già previsto dal contratto, sostituisce il 200 in questi casi
+pericolosi. È una restrizione osservabile sui contenuti accettati. Vale
+anche per i client già installati. Il vecchio editor deve conservare sia
+il dettato sia la voce in corso dopo il rifiuto, senza invii automatici e
+con modifica manuale disponibile. Per verificarlo si provano i due errori
+nel modello Apple preesistente e la risposta della rotta abbinata con
+sessione. Prima di accettare su rete una proposta senza sezioni occorre
+verificare che il client possa mostrarla e inserirla senza introdurre
+un’etichetta clinica. Fino ad allora l’operazione rimane esclusa.
+
 Vincolo trasversale di sanitizzazione: il contenuto HTML delle voci e
 cifrato, quindi il server non puo sanitizzarlo mai. Ogni client che scrive
 HTML deve sanitizzare prima di sigillare, con la stessa allowlist di
