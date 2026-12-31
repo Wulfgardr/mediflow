@@ -187,7 +187,7 @@ async function runOwnedScript(script: string, bytes: Buffer, temporaryRoot: stri
             const child = spawn('/usr/bin/sandbox-exec', ['-p', sandboxProfile, '/usr/bin/xcrun', 'swift',
                 '-module-cache-path', path.join(temporaryRoot, 'Modules'), script], {
                 cwd: path.dirname(script), env: { NODE_ENV: 'production', PATH: '/usr/bin:/bin', LC_ALL: 'C',
-                    TMPDIR: `${temporaryRoot}${path.sep}` },
+                    TMPDIR: `${temporaryRoot}${path.sep}`, CFFIXED_USER_HOME: temporaryRoot },
                 stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, detached: true,
             });
             const output: Buffer[] = []; let outputBytes = 0; let diagnosticBytes = 0;
