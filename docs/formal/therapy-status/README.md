@@ -10,6 +10,20 @@ sono una prova TLA né un'estensione implicita degli invarianti legacy sottostan
 
 Il recovery cifrato supporta lo schema corrente 19 e i predecessori canonici 3, 4, 5, 6, 9, 10, 11, 12, 13, 14, 15, 16, 17 e 18. Le prove di compatibilità sono esterne a TLC, che non copre schema, migrazione, cifratura o ricevute. Restano aperte la verifica verticale Rust-host e quella della GUI.
 
+## Revisione del dossier e stato della terapia (WUL-973)
+
+In `lib/db.ts` la PUT degli allegati verifica la risposta sulla fonte letta.
+Il controllo della revisione e dell’epoca riguarda soltanto gli allegati.
+
+Per le terapie la PUT conserva corpo, versione attesa e gestione delle risposte.
+Un conflitto di versione resta distinto da un rifiuto. Il controller riconosce
+il rifiuto dalla classe dell’errore. Il testo diagnostico è ora comune agli
+aggiornamenti. Se manca la risposta, il controller continua a richiedere
+la rilettura. Il comando di stato, la transazione, l’audit e la ricevuta
+restano invariati. Il modello descrive il cambio di stato della terapia.
+La conferma dell’aggiornamento di un allegato è verificata separatamente
+in [document-dossier-ports.test.ts](../../../lib/document-dossier-ports.test.ts).
+
 ## Raccordo WUL-766. Lettura leggera in chiaro per Cmd-K
 
 `lib/db.ts` aggiunge `listPatientLookup` in sola lettura su `/api/patients?lookup=true` (condividendo `fetchList` con `toArray`) e rifiuta a runtime qualsiasi scrittura (`encryptItem`) di una riga di lookup. Metodi, transizioni, conferme, CAS, audit e ricevute del comando di stato terapia non cambiano; è aggiornato il solo digest di `lib/db.ts`.
