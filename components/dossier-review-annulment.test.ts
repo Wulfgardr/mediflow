@@ -88,7 +88,7 @@ async function workspace(initialPatientId: string | null = A.id, options: Option
             '@/components/fse-folder-button': { default: nothing },
             './diagnosis-code-choice': stub('DiagnosisCodeChoice'),
         },
-        globals: { window: { addEventListener: nothing, removeEventListener: nothing }, console },
+        globals: { Error, window: { addEventListener: nothing, removeEventListener: nothing }, console },
     });
     const draw = () => {
         const [active] = flatten(mounted.render());
@@ -182,6 +182,18 @@ test('la revisione mostra sempre il nome della persona, coperto in modalità ris
     const line = find(page.draw(), node => node.props['data-testid'] === 'dossier-review-patient');
     assert.match(text(line), /Sintetica Qax/u);
     assert.match(text(find(line, node => node.type === 'privacy-blur')), /Sintetica Qax/u);
+});
+
+test('una risposta interna non prova il salvataggio della revisione e non viene mostrata', async () => {
+    const page = await ready();
+    page.net.writing = Promise.reject(new Error('DEMO_INTERNAL_ERROR'));
+    await call(page.document().onSave, (record: unknown) => record);
+    await settled();
+    const notices = flatten(page.draw()).filter(node => node.props.role === 'alert').map(node => text(node)).join(' ');
+    assert.doesNotMatch(notices, /DEMO_INTERNAL_ERROR/u);
+    assert.match(notices, /Salvataggio non verificato. Rileggi il dossier/u);
+    assert.equal(page.net.saves.length, 1);
+    assert.equal(page.person(), A);
 });
 
 test('senza un cambio la revisione resta aperta e salva', async () => {

@@ -97,6 +97,10 @@ legacyArchive('Dossier: con un codice discordante la creazione si ferma senza pe
         const source = group.getByLabel('Documento da cui creare la scheda');
         await expect(source.locator('option:checked')).toHaveText('referto-2.pdf');
         await group.getByRole('button', { name: 'Crea nuova scheda' }).click();
+        await expect(create).toContainText('Una lavorazione da documento richiede verifica');
+        await expect(create.getByRole('button', { name: 'Avvia la revisione del documento' })).toHaveCount(0);
+        await create.getByRole('button', { name: 'Ritira la lavorazione' }).click();
+        await expect(create).toContainText('Lavorazione ritirata. Nessuna scheda creata.');
         await expect(create).toContainText('referto-2.pdf');
         expect(await attachmentCount(page, other)).toBe(0);
     } finally {

@@ -766,7 +766,7 @@ function DossierReview({ view, busy, ports, operation, setBusy, setNotice, reloa
     });
     const save = (document: DossierDocumentView, change: (record: DossierRecord) => DossierRecord) =>
         revise('Salvataggio della revisione…', op => saveDossierReview(ports, { ...target(document), ...op, change }),
-            () => undefined, error => error instanceof Error ? error.message : 'Revisione non salvata.');
+            () => undefined, error => error instanceof DossierStaleError ? error.message : 'Salvataggio non verificato. Rileggi il dossier prima di riprovare.');
     const apply = (document: DossierDocumentView) =>
         revise('Scrittura nella scheda e rilettura…', op => applyDossierDocument(ports, { ...target(document), ...op }),
             result => setResults(current => ({ ...current, [document.attachment.id]: result })),
