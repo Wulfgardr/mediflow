@@ -109,8 +109,20 @@ test('Linguette dei pazienti aperti e testata con il codice fiscale in evidenza'
             };
             await checkLabels();
             if (width === 320) {
-                const style = await page.addStyleTag({ content: 'nav[aria-label="Navigazione principale"] > a > span { letter-spacing: 0.12em; }' });
+                const style = await page.addStyleTag({ content: 'nav[aria-label="Navigazione principale"] span { letter-spacing: 0.12em; }' });
+                const pending = navigation.getByRole('link', { name: 'Da decidere', exact: true }).locator('span');
+                const lines = () => pending.evaluate(node => {
+                    const words = document.createRange();
+                    words.selectNodeContents(node);
+                    return words.getClientRects().length;
+                });
                 await checkLabels();
+                expect.soft(await lines(), 'Da decidere resta su una riga con caratteri larghi').toBe(1);
+                expect.soft(await navigation.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+                const narrow = await page.addStyleTag({ content: 'nav[aria-label="Navigazione principale"] > a[aria-label="Da decidere"] > span { max-inline-size: 7ch; }' });
+                expect.soft(await lines(), 'La prova forza realmente due righe').toBe(2);
+                await checkLabels();
+                await narrow.evaluate(node => { node.parentNode?.removeChild(node); });
                 await style.evaluate(node => { node.parentNode?.removeChild(node); });
             }
         }
@@ -231,13 +243,32 @@ test.describe('Cartelle al tocco', () => {
                 await expect(label).toBeInViewport({ ratio: 1 });
                 expect(await label.evaluate(node => node.scrollHeight <= node.clientHeight && node.scrollWidth <= node.clientWidth)).toBe(true);
                 await expect(bar.getByRole('link', { name: /^Chiudi cartella/ })).toBeInViewport({ ratio: 1 });
-                const offset = await page.getByRole('navigation', { name: 'Navigazione principale' }).evaluate(nav => {
+                const dock = page.getByRole('navigation', { name: 'Navigazione principale' });
+                const alignment = () => dock.evaluate(nav => {
                     const more = nav.querySelector('summary > span')?.getBoundingClientRect();
                     const previous = nav.querySelector(':scope > a[aria-label="Da decidere"] > span')?.getBoundingClientRect();
                     if (!more || !previous) throw new Error('Manca una delle due voci della barra');
                     return Math.abs(more.y + more.height / 2 - previous.y - previous.height / 2);
                 });
-                expect.soft(offset, 'Centro delle voci nell’ultima riga').toBeLessThanOrEqual(1);
+                expect.soft(await alignment(), 'Centro delle voci nell’ultima riga').toBeLessThanOrEqual(1);
+                const pending = dock.getByRole('link', { name: 'Da decidere', exact: true });
+                if (!await pending.locator('small').count()) {
+                    await pending.evaluate(link => {
+                        const count = document.createElement('small');
+                        count.textContent = '12';
+                        link.appendChild(count);
+                    });
+                    expect.soft(await alignment(), `Centro con il contatore a ${width} px e testo ${size}`).toBeLessThanOrEqual(1);
+                    if (size === '200%') {
+                        const space = await pending.evaluate(link => {
+                            const count = link.querySelector('small')?.getBoundingClientRect();
+                            const label = link.querySelector('span')?.getBoundingClientRect();
+                            return label && count ? label.left - count.right : -1;
+                        });
+                        expect.soft(space, 'Il numero non copre il testo').toBeGreaterThanOrEqual(0);
+                    }
+                    await pending.locator('small').evaluate(node => { node.parentNode?.removeChild(node); });
+                }
             }
             await style.evaluate(node => { node.parentNode?.removeChild(node); });
         }
