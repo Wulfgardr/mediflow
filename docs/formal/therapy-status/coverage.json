@@ -35,7 +35,7 @@
     "components/therapy-manager.tsx": "5316c70a9f3622fcb34f813a3475c14d0143110c5c6b86f3dd391107a9267ae3",
     "lib/db.ts": "634c2fd2f0cd8830bf0bf355dda16f72a89b0bb2a39326586e73bab9bdf6183e",
     "lib/security/client-auth-api.ts": "e7242efb204b86bbd0d32f3d17f840a4d31643c42d7514d0f83bd6ae0449efc9",
-    "lib/therapy-write-operation.ts": "45e9cd09b69b15c1421c10ab0ff33fa0724d0bb07c648e43f51ec45b2926d08b",
+    "lib/therapy-write-operation.ts": "c3ea7e10edc222f99222a5091305404d9ca7af7f0fb1d52e791cd9a48711b998",
     "app/api/therapies/[id]/route.ts": "699bdddb852f787b396b99d400e058cdaf5e86fa2e8ed71fd1ee901078a366b8",
     "app/api/therapies/route.ts": "33450266e71bd3c3788cbf22f76cc6a05d2581c520af2c4533b1f64aacc8c9ac",
     "lib/locked-field-guard.ts": "a4b64b4db1968423169937a2b491add2d2a19b6fba2489b1515e37b358a55d3a",
@@ -156,5 +156,5 @@
     }
   },
   "legacyModelSyncCommit": "64e190438da8287928f0903b9b719c18b329a7ec",
-  "filesSha256": "0f5273b608a227ad43cfb7c2267eb8560342f1fbd2aae843606649ac8b6b645b"
+  "filesSha256": "722410ae0072824822afa6e6d0aa46430ce17787bba9d9291bcf76361dd9f0f7"
 }
