@@ -1,3 +1,4 @@
+import { dossierCreationSource } from '../lib/dossier-backup-gate.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as reportWait from '../lib/report-wait.ts';
@@ -55,7 +56,7 @@ async function workspace(initialPatientId: string | null = A.id, options: Option
             '@/lib/dossier-batch-patient-client': { readDossierBatchScope: async () => { await options.scope; return 'ambito'; } },
             '@/components/first-visit-recorder': stub('FirstVisitRecorder'),
             '@/components/dossier-backup-proposal': { ...stub('DossierBackupProposal'), dossierBackupProposed: () => false },
-            '@/lib/dossier-backup-gate': stub('dossierCreationSource'),
+            '@/lib/dossier-backup-gate': { dossierCreationSource },
             '@/lib/dossier-new-patient-entry': { dossierCreationCandidates: () => [] },
             '@/lib/db': { db: { getSessionReadSignal: () => new AbortController().signal, isKeySet: () => true } },
             '@/lib/document-dossier-ports': { createDossierPorts: () => ({ listPatients: async () => net.patients, getPatient: async (id: string) =>
@@ -273,6 +274,10 @@ test('la creazione confermata collega la nuova scheda se la destinazione non è 
     page.net.patients = [A, B, C];
     await call(start().onCreated, C.id);
     assert.equal(find(page.draw(), node => node.props.label === 'Scheda di destinazione').props.value, C.id);
+    assert.equal(start().creating, 's');
+    page.pick('Scheda di destinazione', B.id); await settled();
+    assert.equal(start().creating, null);
+    assert.equal(find(page.draw(), node => node.props.label === 'Scheda di destinazione').props.value, B.id);
 });
 
 for (const staged of [false, true]) {
