@@ -863,9 +863,10 @@ export async function loadPatientDossier(ports: DossierPorts, patientId: string,
 
 // Revisione: CAS sulla revisione mostrata al medico
 
-export class DossierStaleError extends Error { constructor() { super('Il documento è cambiato: rileggi il dossier prima di continuare.'); } }
-export class DossierArtifactTooLarge extends Error { constructor() { super('Artefatto oltre il limite di aggiornamento.'); } }
-export class DossierWriteInFlight extends Error { constructor() { super('Una scrittura di questo fatto è in corso o ha esito da verificare: riprendi l’applicazione prima di modificarlo.'); } }
+export class DossierReviewNotice extends Error {}
+export class DossierStaleError extends DossierReviewNotice { constructor() { super('Il documento è cambiato: rileggi il dossier prima di continuare.'); } }
+export class DossierArtifactTooLarge extends DossierReviewNotice { constructor() { super('Artefatto oltre il limite di aggiornamento.'); } }
+export class DossierWriteInFlight extends DossierReviewNotice { constructor() { super('Una scrittura di questo fatto è in corso o ha esito da verificare: riprendi l’applicazione prima di modificarlo.'); } }
 
 function sameCurrentness(left?: DossierCurrentness, right?: DossierCurrentness): boolean {
     return Boolean(left && right && left.sourceRef === right.sourceRef && left.revision === right.revision && left.freshnessEpoch === right.freshnessEpoch);
@@ -877,7 +878,7 @@ async function rereadDocument(ports: DossierPorts, patientId: string, attachment
     return attachment && read?.status === 'present' ? { attachment, record: read.record } : null;
 }
 
-export class DossierAdmissionBlocked extends Error {
+export class DossierAdmissionBlocked extends DossierReviewNotice {
     constructor(readonly admission: Exclude<DossierAdmission, { status: 'admitted' }>) {
         super(DOSSIER_ADMISSION_LABEL[admission.code]);
     }
@@ -960,19 +961,19 @@ export async function saveDossierReview(
     // Registro, autorizzazioni e provenienza appartengono all'applicazione, mai alla revisione.
     const protectedFields = ({ applied, pendingWrites = [], importId, source, cda, separation, identity, preservation, documentDate }: DossierRecord) =>
         JSON.stringify([applied, pendingWrites, importId, source.sha256, cda, separation, identity, preservation, documentDate]);
-    if (protectedFields(next) !== protectedFields(current.record)) throw new Error('La revisione non può modificare provenienza o registro.');
+    if (protectedFields(next) !== protectedFields(current.record)) throw new DossierReviewNotice('La revisione non può modificare provenienza o registro.');
     for (const fact of next.facts) {
         const before = original.get(fact.factId);
         if (JSON.stringify(before?.cdaEvidence) !== JSON.stringify(fact.cdaEvidence)
             || before?.cdaEvidence && (before.origin !== fact.origin || JSON.stringify(before.evidence) !== JSON.stringify(fact.evidence))) {
-            throw new Error('La revisione non può cambiare il riferimento alla fonte CDA2.');
+            throw new DossierReviewNotice('La revisione non può cambiare il riferimento alla fonte CDA2.');
         }
         if (before && JSON.stringify(before) === JSON.stringify(fact)) continue;
         delete reviewedTherapies[fact.factId];
         if (fact.kind === 'therapy' && fact.decision === 'accepted' && !fact.decidedBy) {
             const unknown = !fact.values.startDate && fact.values.status === 'active' && !fact.values.endDate
                 && validIsoDate(fact.values.confirmedWithoutStartOn) && fact.values.confirmedWithoutStartOn === current.record.documentDate?.value;
-            if (!unknown && (fact.values.startDateSource !== 'manual' || !validIsoDate(fact.values.startDate) || Date.parse(fact.values.startDate) > new Date().setHours(23, 59, 59, 999))) throw new Error('Inserisci a mano una data di inizio valida, entro oggi.');
+            if (!unknown && (fact.values.startDateSource !== 'manual' || !validIsoDate(fact.values.startDate) || Date.parse(fact.values.startDate) > new Date().setHours(23, 59, 59, 999))) throw new DossierReviewNotice('Inserisci a mano una data di inizio valida, entro oggi.');
             fact.recordId = await ports.confirmTherapy(recordFor(fact, input.patientId, input.attachmentId, ports.now(), null)!.record, input.signal);
             reviewedTherapies[fact.factId] = dossierFactFingerprint(fact);
         }
@@ -982,12 +983,10 @@ export async function saveDossierReview(
             next.pendingWrites = next.pendingWrites?.filter(claim => claim.factId !== fact.factId);
         }
         const applied = latestAppliedOutcome(current.record, fact.factId);
-        if (isWrittenOutcome(applied?.outcome)) {
-            throw new Error('Un fatto già scritto non si modifica dal dossier: correggilo nella scheda.');
-        }
+        if (isWrittenOutcome(applied?.outcome)) throw new DossierReviewNotice('Un fatto già scritto non si modifica dal dossier: correggilo nella scheda.');
     }
     for (const before of current.record.facts) {
-        if (!next.facts.some((fact) => fact.factId === before.factId)) throw new Error('Un fatto non si elimina dal dossier: rifiutalo.');
+        if (!next.facts.some((fact) => fact.factId === before.factId)) throw new DossierReviewNotice('Un fatto non si elimina dal dossier: rifiutalo.');
     }
     try { await persistRecord(ports, current.attachment, { ...next, updatedAt: ports.now().toISOString() }, guard); }
     catch (error) { if (error instanceof DossierVersionConflict) throw new DossierStaleError(); throw error; }

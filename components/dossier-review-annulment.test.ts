@@ -1,3 +1,4 @@
+import * as session from '../lib/document-dossier-session.ts';
 import { dossierCreationSource } from '../lib/dossier-backup-gate.ts';
 import { evaluateDossierGroupIdentity, excludedProfessionalCode } from '../lib/domain/documents/dossier-import.ts';
 import { syntheticTaxCode } from '../lib/patient-identity.test-support.ts';
@@ -22,14 +23,13 @@ function call(value: unknown, ...args: unknown[]): unknown {
 type Options = { staged?: boolean; reading?: Promise<void>; scope?: Promise<void>; patients?: typeof A[]; archived?: typeof A; missing?: boolean; broken?: boolean; coded?: boolean; second?: boolean };
 async function workspace(initialPatientId: string | null = A.id, options: Options = {}) {
     const net = { inventories: 0, settled: 0, serial: 0, patients: options.patients ?? [A, B], reads: new Array<string>(), reading: options.reading ?? Promise.resolve(), writing: Promise.resolve(), saves: new Array<Guard>() };
-    class Known extends Error {}
     const group = { key: 'g', sources: [{ key: 's', sha256: 'sha', status: 'ready', fileName: 'referto.pdf', relativePath: 'referto.pdf', taxCodes: options.coded ? [{ value: syntheticTaxCode(903), role: 'patient_cf', checksumValid: true }] : [], facts: [],
         classification: { reason: '' }, extraction: { state: 'stored_only' }, file: {} }] };
     const document = (id: string) => ({ attachment: { id: `doc-${id}`, patientId: id, currentness: { revision: 1, freshnessEpoch: 1 } }, record: { source: { sha256: 'sha' }, facts: [] } });
     const write = async (_ports: unknown, input: Guard) => {
         net.saves.push(input);
         await net.writing;
-        if (!input.isCurrent()) throw new Known('annullata');
+        if (!input.isCurrent()) throw new session.DossierAbortedError();
         return { applied: [], outcomes: [] };
     };
     const stub = (...names: string[]) => Object.fromEntries(names.map(name => [name, nothing]));
@@ -65,7 +65,7 @@ async function workspace(initialPatientId: string | null = A.id, options: Option
                 net.patients.find(patient => patient.id === id) ?? (options.archived?.id === id ? options.archived : undefined) }) },
             '@/lib/hooks/use-report-waits': { useReportWaits: () => ({ open: [], settled: [] }), unconfirmedReportWaits: () => '', settleAcquiredWaits: async () => '' },
             '@/lib/document-dossier-session': {
-                DossierAbortedError: Known, DossierAdmissionBlocked: Known, DossierIdentityBlocked: Known, DossierStaleError: Known, DossierWriteInFlight: Known,
+                ...session,
                 buildDossierInventory: async () => { net.inventories++; return options.second ? [group, { ...group, key: 'g2', sources: [{ ...group.sources[0], key: 's2' }] }] : [group]; }, acquireDossierGroup: write, dossierGroupDestination: (_group: object, _patients: object, link?: string) => link ?? '',
                 dossierImportedShas: async () => new Set(), evaluateDraftGroupIdentity: (value: { sources: Parameters<typeof evaluateDossierGroupIdentity>[0] }, patients: typeof A[], linked: string | null) => evaluateDossierGroupIdentity(value.sources, patients, linked),
                 markImportedSources: (value: object) => value, loadDossierAcquisition: async () => null,
@@ -183,6 +183,26 @@ test('la revisione mostra sempre il nome della persona, coperto in modalità ris
     assert.match(text(line), /Sintetica Qax/u);
     assert.match(text(find(line, node => node.type === 'privacy-blur')), /Sintetica Qax/u);
 });
+
+for (const error of [
+    new session.DossierReviewNotice('Inserisci a mano una data di inizio valida, entro oggi.'),
+    new session.DossierStaleError(),
+    new session.DossierWriteInFlight(),
+    new session.DossierArtifactTooLarge(),
+    new session.DossierAdmissionBlocked({ status: 'blocked', code: 'identity_conflict' }),
+]) {
+    test('la revisione conserva l’avviso specifico per ' + error.constructor.name, async () => {
+        const page = await ready();
+        page.net.writing = Promise.reject(error);
+        await call(page.document().onSave, (record: unknown) => record);
+        await settled();
+        const notices = flatten(page.draw()).filter(node => node.props.role === 'alert').map(node => text(node)).join(' ');
+        assert.ok(notices.includes(error.message), notices);
+        assert.doesNotMatch(notices, /Salvataggio non verificato/u);
+        assert.equal(page.net.saves.length, 1);
+        assert.equal(page.person(), A);
+    });
+}
 
 test('una risposta interna non prova il salvataggio della revisione e non viene mostrata', async () => {
     const page = await ready();

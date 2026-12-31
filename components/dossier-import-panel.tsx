@@ -34,7 +34,7 @@ import { createDossierPorts } from '@/lib/document-dossier-ports';
 import { settleAcquiredWaits, settleReportWaits, unconfirmedReportWaits, useReportWaits } from '@/lib/hooks/use-report-waits';
 import { draftReport, matchReportWaits, reportWaitLabel, storedReport, type ReportWait, type ReportWaitChoices } from '@/lib/report-wait';
 import {
-    DossierAbortedError, DossierAdmissionBlocked, DossierIdentityBlocked, DossierStaleError, acceptVerifiedAndApply, acquireDossierGroup, applyDossierDocument, buildDossierInventory, confirmDossierSeparation,
+    DossierAbortedError, DossierAdmissionBlocked, DossierIdentityBlocked, DossierReviewNotice, DossierStaleError, acceptVerifiedAndApply, acquireDossierGroup, applyDossierDocument, buildDossierInventory, confirmDossierSeparation,
     canReopenDossierFact, invalidateTherapyEdit, dossierGroupDestination, dossierImportedShas, evaluateDraftGroupIdentity, loadDossierAcquisition, markImportedSources, loadPatientDossier, readAdmittedDossierDraft, retryDossierExtraction, saveDossierReview,
     withdrawDossierAcquisition, type DossierAcquisitionReceipt,
     type DossierAcquireOutcome, type DossierApplyResult, type DossierBulkResult, type DossierDocumentView, type DossierDraftGroup, type DossierDraftSource, type DossierInputFile,
@@ -766,7 +766,7 @@ function DossierReview({ view, busy, ports, operation, setBusy, setNotice, reloa
     });
     const save = (document: DossierDocumentView, change: (record: DossierRecord) => DossierRecord) =>
         revise('Salvataggio della revisione…', op => saveDossierReview(ports, { ...target(document), ...op, change }),
-            () => undefined, error => error instanceof DossierStaleError ? error.message : 'Salvataggio non verificato. Rileggi il dossier prima di riprovare.');
+            () => undefined, error => error instanceof DossierReviewNotice ? error.message : 'Salvataggio non verificato. Rileggi il dossier prima di riprovare.');
     const apply = (document: DossierDocumentView) =>
         revise('Scrittura nella scheda e rilettura…', op => applyDossierDocument(ports, { ...target(document), ...op }),
             result => setResults(current => ({ ...current, [document.attachment.id]: result })),

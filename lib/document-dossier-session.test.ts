@@ -5,7 +5,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 
 import {
-    DossierAbortedError, DossierAdmissionBlocked, DossierCollectionChanged, DossierIdentityBlocked, DossierListUnreadable, DossierStaleError, DossierVersionConflict, DossierWriteRejected,
+    DossierAbortedError, DossierAdmissionBlocked, DossierCollectionChanged, DossierIdentityBlocked, DossierListUnreadable, DossierReviewNotice, DossierStaleError, DossierVersionConflict, DossierWriteRejected,
     DossierWriteInFlight, canReopenDossierFact, acceptVerifiedAndApply, acquireDossierGroup, applyDossierDocument, buildDossierInventory, dossierGroupDestination, dossierImportedShas, evaluateDraftGroupIdentity, loadPatientDossier, markImportedSources,
     readAdmittedDossierDraft, readDossierRecordPrescription, retryDossierExtraction, saveDossierReview,
     type DossierAcquireOutcome, type DossierAttachmentMeta, type DossierInputFile, type DossierPatient, type DossierPorts, type DossierRecordTable,
@@ -1664,7 +1664,9 @@ for (const [startDate, prefix, dosage, suffix, drugName = 'Ramipril'] of [
         const proposed = { startDate: '2026-09-01', confirmedStartDate: '2026-09-01' };
         await assert.rejects(confirm(proposed), /inizio/);
         await assert.rejects(confirm({ ...proposed, startDateSource: 'proposed' }), /inizio/);
-        await assert.rejects(confirm({ startDate: '', startDateSource: 'manual' }), /inizio/);
+        await assert.rejects(confirm({ startDate: '', startDateSource: 'manual' }), error =>
+            error instanceof DossierReviewNotice && error.message === 'Inserisci a mano una data di inizio valida, entro oggi.');
+        assert.equal([...records.keys()].filter(key => key.startsWith('therapies:')).length, 0);
         await assert.rejects(confirm({ startDate: '2026-02-30', startDateSource: 'manual' }), /inizio/);
         await assert.rejects(confirm({ confirmedWithoutStartOn: '2026-10-13' }), /inizio/);
         await confirm({ startDate: start, startDateSource: 'manual' });
