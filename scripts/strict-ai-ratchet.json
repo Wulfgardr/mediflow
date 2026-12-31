@@ -397,7 +397,7 @@
   },
   "components/document-upload.tsx": {
     "catch-discards-error": 2,
-    "exact-optional-property-types": 3,
+    "exact-optional-property-types": 2,
     "no-misused-promises": 3
   },
   "components/document-viewer-image-header.ts": {
@@ -670,9 +670,6 @@
   "components/patient-sheet-menu.tsx": {
     "type-assertion": 2
   },
-  "components/patient-sheet-sources.tsx": {
-    "exact-optional-property-types": 1
-  },
   "components/patient-synoptic-sheet.tsx": {
     "exact-optional-property-types": 3
   },
@@ -729,8 +726,7 @@
   },
   "components/runtime-twin-workspace.tsx": {
     "catch-discards-error": 1,
-    "exact-optional-property-types": 1,
-    "no-unchecked-indexed-access": 3
+    "exact-optional-property-types": 1
   },
   "components/scale-engine.tsx": {
     "catch-discards-error": 1
@@ -1351,7 +1347,7 @@
   },
   "e2e/patient-tabs-header.spec.ts": {
     "exact-optional-property-types": 1,
-    "no-unchecked-indexed-access": 21,
+    "no-unchecked-indexed-access": 17,
     "type-assertion": 1
   },
   "e2e/patient-timeline-composition.spec.ts": {
