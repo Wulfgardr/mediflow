@@ -8,7 +8,7 @@ import Database from 'better-sqlite3';
 import { agentVisitPassphrase, agentVisitPin, createSyntheticAgentMandate } from './agent-visit-utils';
 import { completeAgentPairing, loadAgentVisitContext, prepareAndDepositAgentVisit, requestAgentVisitConfirmation, requestAgentPairing, retrieveAgentMandate } from '../packages/agent-client/src/visit-client';
 import { sealAgentItemNode } from '../packages/agent-client/src/cassette-crypto';
-import { documentRequests } from './fixtures/trusted-web-request';
+import { documentRequests, fetchInterceptedRequest } from './fixtures/trusted-web-request';
 import { assertSummaryLabelColumn } from './utils';
 
 const fiscalCode = demoIdentifier(7);
@@ -831,6 +831,45 @@ test('WUL-852: la visita aperta mostra cinque righe dalla scheda, una scheda all
     await known.getByRole('link', { name: /Allergie non registrate/u }).click();
     await expect(page).toHaveURL(new RegExp(`/patients/${patient.id}/modules#clinica$`, 'u'));
     await expect(page.locator('#clinica').getByRole('region', { name: /^Allergie/u })).toContainText('Allergie non registrate.');
+});
+
+test('una risposta persa dopo Tieni lascia la decisione incerta senza ripetere la scrittura', async ({ page, isolatedRuntime }, info) => {
+    const { visit, patient, extra: [id] } = await openVisitDecisionFixture(page, isolatedRuntime, info, [
+        [['note', { text: 'Prima nota sintetica.' }], ['transcription', { text: 'Seconda voce sintetica.' }]],
+    ]);
+    if (!id) throw new Error('Visita sintetica mancante');
+    const note = visit(id).locator('article').filter({ hasText: 'Prima nota sintetica.' });
+    let requests = 0;
+    const endpoint = '**/api/agent-mandates/incoming/items';
+    let release: () => void = () => undefined;
+    const delayed = new Promise<void>(resolve => { release = resolve; });
+    await page.route('**/api/agent-mandates/incoming**', async route => {
+        if (requests && route.request().method() === 'GET') await delayed;
+        await route.fallback();
+    });
+    await page.route(endpoint, async route => {
+        requests += 1;
+        if (requests === 1) {
+            const response = await fetchInterceptedRequest(route);
+            expect(response.status()).toBe(200);
+            const receipt = await response.json();
+            expect(receipt).toMatchObject({ visitId: id, status: 'decided', decision: 'keep', visitState: 'partial' });
+            const database = new Database(path.join(isolatedRuntime.dataDirectory, 'medical.db'), { readonly: true, fileMustExist: true });
+            try {
+                const events = database.prepare("SELECT event_id, subject_ref, json_extract(redacted_metadata, '$.resourceVersion') AS version FROM audit_events WHERE request_id=? AND event_type='agent.item.applied'").all(id);
+                expect(events).toEqual([{ event_id: receipt.eventId, subject_ref: receipt.itemId, version: receipt.patientVersion }]);
+                expect(database.prepare('SELECT version FROM patients WHERE id=?').get(patient.id)).toEqual({ version: receipt.patientVersion });
+            } finally { database.close(); }
+        }
+        await route.abort('internetdisconnected');
+    });
+    try {
+        await note.getByRole('button', { name: 'Tieni', exact: true }).click();
+        await expect(note.getByRole('alert')).toHaveText('Ricevuta non verificabile. Controlla la visita prima di decidere di nuovo.');
+        await expect(visit(id).locator('[data-decision="saving"]')).toHaveCount(0);
+    } finally { release(); }
+    await expect(visit(id).getByRole('region', { name: 'Voci decise' })).toContainText('ne resta 1', { timeout: 20000 });
+    expect(requests).toBe(1);
 });
 
 test('WUL-976: Tieni, la visita singola e tutte le visite pronte mostrano attesa ed esito, anche quando la rete cade', async ({ page, isolatedRuntime }, info) => {
