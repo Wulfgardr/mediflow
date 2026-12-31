@@ -868,6 +868,18 @@ test('Dossier: dose o inizio diversi non duplicano una terapia in corso, anche s
     assert.equal(readBack(patientId, therapyId).allPatientTherapies.length, 2);
 });
 
+test('Dossier: marca e principio attivo della stessa terapia non aprono una seconda riga in corso', async () => {
+    const { patientId, therapyId } = seed('brand', false);
+    const post = (body: Record<string, unknown>) => webCreate.POST(request('POST', { patientId, startDate: '2026-05-01', ...body }, 'web'));
+    assert.equal((await post({ drugName: 'Marca sintetica', activePrinciple: 'Principio sintetico', dosage: '5 mg' })).status, 201);
+    const body = { drugName: 'Principio sintetico compresse 10 mg', dosage: '1 cp' };
+    const { id } = await (await post({ ...body, dossierReview: true })).json();
+    const before = readBack(patientId, id);
+    assert.equal((await post({ ...body, id, dossierReview: 'commit' })).status, 409);
+    assert.deepEqual(readBack(patientId, id), before);
+    assert.equal(readBack(patientId, therapyId).allPatientTherapies.length, 1);
+});
+
 test('Dossier: un ciclo chiuso precedente resta distinto da quello in corso', async () => {
     const { patientId, therapyId } = seed('earlier', false);
     const ongoing = { patientId, drugName: 'Farmaco sintetico', dosage: '5 mg', status: 'active', startDate: '2026-05-01' };
@@ -882,7 +894,10 @@ test('Dossier: un ciclo chiuso precedente resta distinto da quello in corso', as
         assert.equal((await post({ ...previous, id, dossierReview: 'commit' })).status, status);
         if (status === 409) assert.deepEqual(readBack(patientId, id), before);
     }
-    assert.equal(readBack(patientId, therapyId).allPatientTherapies.length, 2);
+    const other = { ...previous, dosage: '10 mg' };
+    const { id } = await (await post({ ...other, dossierReview: true })).json();
+    assert.equal((await post({ ...other, id, dossierReview: 'commit' })).status, 201);
+    assert.equal(readBack(patientId, therapyId).allPatientTherapies.length, 3);
 });
 
 test('reported therapy stays active without start until explicitly dated', async () => {

@@ -132,8 +132,7 @@ export function updateTherapyOperationInTransaction(tx: Tx, input: TherapyUpdate
         : tx.select().from(therapies).where(input.mode === 'v1'
             ? and(eq(therapies.id, input.therapyId), eq(therapies.patientId, input.patientId!))
             : eq(therapies.id, input.therapyId)).get();
-    if (!existing) return { status: 404, value: { error: 'Not found' } };
-    if (!activeParentExists(tx, existing.patientId)) return { status: 404, value: { error: 'Not found' } };
+    if (!existing || !activeParentExists(tx, existing.patientId)) return { status: 404, value: { error: 'Not found' } };
     if (existing.version !== input.expectedVersion) return { status: 409,
         value: buildVersionConflictPayload('therapy', input.expectedVersion, input.therapyId, existing) as unknown as Record<string, unknown> };
     // WUL-800: passaggio di stato e data di fine coerenti; gli alias salvati valgono come lo stato canonico.

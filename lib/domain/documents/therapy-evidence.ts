@@ -1,6 +1,6 @@
 import { isTherapyTransitionAllowed } from '../../clinical-status-transitions';
 import { clinicalSentenceRange, labelSource, therapyInformant, visitSubject } from './clinical-context-lexicon';
-import { normalizeDosage, sameDay, sameDrug } from './dossier-clinical-equality';
+import { clinicalDay, normalizeDosage, sameDay, sameDrug } from './dossier-clinical-equality';
 import { AGENT_DOSAGE_NOT_STATED } from '../../agent-visit-review-labels';
 import { parseTherapyStatus } from '../../status-normalization';
 
@@ -58,7 +58,8 @@ export function doseRecorded(stored: Medicine, dosage?: string | null) {
 
 const sameMedicine = (first: Medicine, second: Medicine) => sameDrug(first, second)
     || sameDrug({ ...first, drugName: bareName(first.drugName) }, { ...second, drugName: bareName(second.drugName) });
-const presentation = (drug: Medicine) => ({ drugName: bareName(drug.drugName)?.replace(/\s+(?:cpr?|cps|compress[ea]|capsul[ea]|fial[ae]|bustin[ae]|gocce|cerott[oi]|\d+(?:[.,]\d+)?\s*(?:(?:micro|milli)?gramm[oi]|millilitr[oi]))\b.*/iu, '') });
+const plainName = (name?: string | null) => bareName(name)?.replace(/\s+(?:da|cpr?|cps|compress[ea]|capsul[ea]|fial[ae]|bustin[ae]|gocce|cerott[oi]|\d+(?:[.,]\d+)?\s*(?:(?:micro|milli)?gramm[oi]|millilitr[oi]))\b.*/iu, '');
+const presentation = (drug: Medicine) => ({ drugName: plainName(drug.drugName), activePrinciple: plainName(drug.activePrinciple) });
 export const relatedMedicine = (a: Medicine, b: Medicine) => sameMedicine(a, b) || sameDrug(presentation(a), presentation(b));
 function samePack(stored: Medicine, proposed: Medicine, included = doseIncluded) {
     const pack = nameDose(proposed.drugName), own = nameDose(stored.drugName);
@@ -75,23 +76,25 @@ export function compareTherapies<T extends TherapyRow>(rows: T[], drug: Record<s
     const current = ['active', 'suspended'].map(having).find(found => found.length), matches = current ?? having('unverified');
     const candidates = status === 'active' ? matches : sameCourse;
     const targets = current ?? candidates.filter(row => covers(row, drug, doseRecorded)), [row] = targets;
-    const equivalent = (!row || status === 'unverified' || parseTherapyStatus(row.status) === status) && sameCourse.some(found => covers(found, drug, doseRecorded));
+    const equivalent = (status === 'unverified' || parseTherapyStatus(row?.status) === status) && sameCourse.some(found => covers(found, drug, doseRecorded));
     const ambiguous = [...rows, ...sameVisit].some(other => parseTherapyStatus(other.status) !== 'completed' && !sameMedicine(other, drug) && sameDrug(presentation(other), presentation(drug)));
     const conflict = ambiguous ? 'Il nome o la confezione sono simili a una terapia in scheda. Controlla i due medicinali nella scheda.'
         : others.some(other => !covers(other, drug) && !covers(drug, other)) ? 'Due dosi diverse per lo stesso farmaco.'
         : status === 'unverified' && !equivalent && [...same, ...others].some(other => parseTherapyStatus(other.status) === 'active')
             ? 'Questa terapia è già in corso. Scegli «In corso» o scarta la proposta.' : undefined;
-    if (conflict) return { matches, equivalent: false, changes: {}, reason: conflict };
-    if (!equivalent && (row ? (status !== 'suspended' || sameCourse.includes(row)) && !doseRecorded(row, dosage) : candidates.length))
-        return { matches, equivalent: false, changes: {}, reason: 'La dose è diversa. Controlla la fonte e modifica la terapia nella scheda.' };
+    if (conflict || equivalent) return { matches, equivalent: !conflict, changes: {}, reason: conflict };
+    if (status === 'completed' && clinicalDay(row?.startDate) && clinicalDay(drug.startDate) && !sameDay(row?.startDate, drug.startDate))
+        return { matches, equivalent, changes: {}, reason: 'Le date di inizio sono diverse. Controlla il periodo della terapia nella scheda.' };
+    if (row ? (status !== 'suspended' || sameCourse.includes(row)) && !doseRecorded(row, dosage) : candidates.length)
+        return { matches, equivalent, changes: {}, reason: 'La dose è diversa. Controlla la fonte e modifica la terapia nella scheda.' };
     const wrongPack = row && !samePack(row, drug, doseRecorded);
-    const target = !equivalent && targets.length === 1 && row?.version && status && !wrongPack && isTherapyTransitionAllowed(row.status ?? '', status)
+    const target = targets.length === 1 && row?.version && !wrongPack && isTherapyTransitionAllowed(row.status ?? '', status)
         ? { therapyId: row.id, expectedVersion: row.version } : undefined;
-    const reason = !equivalent && status && !target && (row || drug.documentedSuspension)
+    const reason = status && !target && (row || drug.documentedSuspension)
         ? targets.length > 1 ? 'Ci sono più terapie compatibili. Verifica quale modificare nella scheda.'
         : wrongPack ? 'La dose riferita non corrisponde al nome del farmaco in scheda. Modifica la terapia nella scheda.'
         : 'Non trovo una sola terapia in corso da modificare.'
-        : !equivalent && !row && (status === 'suspended' || status === 'completed') && !drug.startDate
+        : !row && ['suspended', 'completed'].includes(status) && !drug.startDate
             ? 'Per una terapia sospesa o conclusa serve la data di inizio. Premi Correggi e compila «Dal», oppure scegli «Da verificare».' : undefined;
     return { matches, equivalent, target, changes: target ? { status } : {}, reason };
 }
