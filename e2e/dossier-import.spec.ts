@@ -45,6 +45,40 @@ async function previewWithoutCode(page: Page, root: string) {
     return { panel, group, destination, create };
 }
 
+legacyArchive('Dossier: con un codice discordante la creazione si ferma senza perdere il modulo', async ({ page }) => {
+    legacyArchive.setTimeout(120_000);
+    await bootstrapUnlockedSession(page, legacyPin);
+    const root = mkdtempSync(path.join(tmpdir(), 'mediflow-dossier-discordant-'));
+    try {
+        const other = await createPatient(page, CF_A);
+        writeFileSync(path.join(root, 'referto.pdf'), await textPdf(['Referto sintetico per una nuova scheda', 'Cognome: Zsample', 'Nome: Xone',
+            `Codice fiscale paziente: ${CF_C}`, 'Data referto: 05/05/2025'], 40));
+        await openUnlockedDocument(page, '/patients/import/dossier', legacyPin);
+        const panel = page.getByTestId('dossier-import');
+        await panel.getByTestId('dossier-folder').setInputFiles(root);
+        const group = panel.getByTestId('dossier-group');
+        await expect(group).toHaveAttribute('data-identity', 'unmatched_cf', { timeout: 60_000 });
+        await group.getByRole('button', { name: 'Crea nuova scheda' }).click();
+        const create = group.getByTestId('patient-document-create');
+        await create.getByRole('button', { name: 'Avvia la revisione del documento' }).click();
+        const name = create.getByLabel('Nome', { exact: true });
+        await expect(name).toBeVisible({ timeout: 60_000 });
+        await name.fill('Xone');
+        const destination = group.getByLabel('Scheda di destinazione');
+        await destination.selectOption(other);
+        await expect(group).toHaveAttribute('data-identity', 'discordant');
+        await expect(name).toHaveValue('Xone');
+        await expect(name).toBeDisabled();
+        await expect(create.getByRole('button', { name: 'Prosegui alla conferma' })).toBeDisabled();
+        await destination.selectOption('');
+        await expect(name).toBeEnabled();
+        await expect(name).toHaveValue('Xone');
+        expect(await attachmentCount(page, other)).toBe(0);
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
 legacyArchive('Dossier senza CF: il cambio di destinazione mantiene la ricevuta in arrivo senza spostare il documento', async ({ page }) => {
     legacyArchive.setTimeout(120_000);
     await bootstrapUnlockedSession(page, legacyPin);

@@ -1,4 +1,6 @@
 import { dossierCreationSource } from '../lib/dossier-backup-gate.ts';
+import { evaluateDossierGroupIdentity, excludedProfessionalCode } from '../lib/domain/documents/dossier-import.ts';
+import { syntheticTaxCode } from '../lib/patient-identity.test-support.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as reportWait from '../lib/report-wait.ts';
@@ -17,11 +19,11 @@ function call(value: unknown, ...args: unknown[]): unknown {
     return value(...args);
 }
 
-type Options = { staged?: boolean; reading?: Promise<void>; scope?: Promise<void>; patients?: typeof A[]; archived?: typeof A; missing?: boolean; broken?: boolean };
+type Options = { staged?: boolean; reading?: Promise<void>; scope?: Promise<void>; patients?: typeof A[]; archived?: typeof A; missing?: boolean; broken?: boolean; coded?: boolean; second?: boolean };
 async function workspace(initialPatientId: string | null = A.id, options: Options = {}) {
     const net = { inventories: 0, settled: 0, serial: 0, patients: options.patients ?? [A, B], reads: new Array<string>(), reading: options.reading ?? Promise.resolve(), writing: Promise.resolve(), saves: new Array<Guard>() };
     class Known extends Error {}
-    const group = { key: 'g', sources: [{ key: 's', sha256: 'sha', status: 'ready', fileName: 'referto.pdf', relativePath: 'referto.pdf', taxCodes: [], facts: [],
+    const group = { key: 'g', sources: [{ key: 's', sha256: 'sha', status: 'ready', fileName: 'referto.pdf', relativePath: 'referto.pdf', taxCodes: options.coded ? [{ value: syntheticTaxCode(903), role: 'patient_cf', checksumValid: true }] : [], facts: [],
         classification: { reason: '' }, extraction: { state: 'stored_only' }, file: {} }] };
     const document = (id: string) => ({ attachment: { id: `doc-${id}`, patientId: id, currentness: { revision: 1, freshnessEpoch: 1 } }, record: { source: { sha256: 'sha' }, facts: [] } });
     const write = async (_ports: unknown, input: Guard) => {
@@ -57,15 +59,15 @@ async function workspace(initialPatientId: string | null = A.id, options: Option
             '@/components/first-visit-recorder': stub('FirstVisitRecorder'),
             '@/components/dossier-backup-proposal': { ...stub('DossierBackupProposal'), dossierBackupProposed: () => false },
             '@/lib/dossier-backup-gate': { dossierCreationSource },
-            '@/lib/dossier-new-patient-entry': { dossierCreationCandidates: () => [] },
+            '@/lib/dossier-new-patient-entry': { dossierCreationCandidates: (value: typeof group) => value.sources },
             '@/lib/db': { db: { getSessionReadSignal: () => new AbortController().signal, isKeySet: () => true } },
             '@/lib/document-dossier-ports': { createDossierPorts: () => ({ listPatients: async () => net.patients, getPatient: async (id: string) =>
                 net.patients.find(patient => patient.id === id) ?? (options.archived?.id === id ? options.archived : undefined) }) },
             '@/lib/hooks/use-report-waits': { useReportWaits: () => ({ open: [], settled: [] }), unconfirmedReportWaits: () => '', settleAcquiredWaits: async () => '' },
             '@/lib/document-dossier-session': {
                 DossierAbortedError: Known, DossierAdmissionBlocked: Known, DossierIdentityBlocked: Known, DossierStaleError: Known, DossierWriteInFlight: Known,
-                buildDossierInventory: async () => { net.inventories++; return [group]; }, acquireDossierGroup: write, dossierGroupDestination: (_group: object, _patients: object, link?: string) => link ?? '',
-                dossierImportedShas: async () => new Set(), evaluateDraftGroupIdentity: () => ({ status: 'no_document_cf', blocking: false, message: '', candidatePatientIds: [], documentPatientCodes: [] }),
+                buildDossierInventory: async () => { net.inventories++; return options.second ? [group, { ...group, key: 'g2', sources: [{ ...group.sources[0], key: 's2' }] }] : [group]; }, acquireDossierGroup: write, dossierGroupDestination: (_group: object, _patients: object, link?: string) => link ?? '',
+                dossierImportedShas: async () => new Set(), evaluateDraftGroupIdentity: (value: { sources: Parameters<typeof evaluateDossierGroupIdentity>[0] }, patients: typeof A[], linked: string | null) => evaluateDossierGroupIdentity(value.sources, patients, linked),
                 markImportedSources: (value: object) => value, loadDossierAcquisition: async () => null,
                 loadPatientDossier: async (_ports: object, id: string) => {
                     net.reads.push(id); const serial = ++net.serial;
@@ -76,7 +78,7 @@ async function workspace(initialPatientId: string | null = A.id, options: Option
                 },
                 saveDossierReview: write, applyDossierDocument: write, acceptVerifiedAndApply: write,
             },
-            '@/lib/domain/documents/dossier-import': { DOSSIER_FACT_KIND_LABELS: {}, DOSSIER_GAP_LABELS: {}, isWrittenOutcome: () => false,
+            '@/lib/domain/documents/dossier-import': { DOSSIER_FACT_KIND_LABELS: {}, DOSSIER_GAP_LABELS: {}, excludedProfessionalCode, isWrittenOutcome: () => false,
                 buildDossierReceipt: () => ({ measuredStoredBytes: {} }) },
             '@/lib/domain/documents/dossier-prepared': { PREPARED_CHECK_LABELS: {} },
             '@/lib/ai-labels': {},
@@ -345,4 +347,53 @@ for (const label of ['Scheda di destinazione', 'Scheda']) test(`${label}: il cam
     page.pick(label, B.id); await settled();
     assert.equal(form().creating, null);
     assert.doesNotMatch(notices(), /Scheda creata dal documento/u);
+});
+
+function creationForm(page: Workspace, index = 0) {
+    const node = flatten(page.draw()).filter(node => typeof node.type === 'function' && node.type.name === 'NewPatientFromDocument')[index];
+    assert.ok(node);
+    return node;
+}
+
+test('la destinazione discordante lascia montato il modulo, ne ferma i comandi e non riceve il documento', async () => {
+    const page = await workspace(null, { coded: true, patients: [{ ...B, taxCode: syntheticTaxCode(902) }] });
+    page.files(); await settled();
+    const view = () => {
+        const node = creationForm(page);
+        return flatten(call(node.type, node.props)).find(child => typeof child.type === 'function' && child.type.name === 'ReviewDossierSource');
+    };
+    call(creationForm(page).props.onStart, 's');
+    assert.ok(view());
+    page.pick('Scheda di destinazione', B.id); await settled();
+    assert.equal(creationForm(page).props.identityBlocking, true);
+    assert.ok(view());
+    assert.equal(view()?.props.blocked, true);
+    page.net.patients = [A, B, { ...C, taxCode: syntheticTaxCode(903) }];
+    await call(creationForm(page).props.onCreated, C.id);
+    assert.ok(view());
+    assert.equal(find(page.draw(), node => node.props.label === 'Scheda di destinazione').props.value, B.id);
+    page.pick('Scheda di destinazione', A.id); await settled();
+    assert.equal(creationForm(page).props.creating, null);
+    assert.equal(view(), undefined);
+});
+
+test('la seconda creazione aspetta la conclusione della prima', async () => {
+    const page = await workspace(null, { second: true });
+    page.files(); await settled();
+    call(creationForm(page).props.onStart, 's');
+    assert.equal(creationForm(page, 1).props.busy, true);
+    await call(creationForm(page).props.onCreated, C.id);
+    assert.equal(creationForm(page, 1).props.busy, false);
+});
+
+test('una ricevuta vecchia non conclude la nuova creazione dalla stessa fonte', async () => {
+    const page = await workspace(null);
+    page.files(); await settled();
+    call(creationForm(page).props.onStart, 's');
+    const old = creationForm(page).props.onCreated;
+    call(creationForm(page).props.onCancel);
+    call(creationForm(page).props.onStart, 's');
+    await call(old, C.id);
+    page.pick('Scheda di destinazione', B.id); await settled();
+    assert.equal(creationForm(page).props.creating, 's');
 });

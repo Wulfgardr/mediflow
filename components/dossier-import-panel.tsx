@@ -685,7 +685,7 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
                                         {identity.missingPhysicianTaxCode ? <> <Link href="/settings/profilo" {...tooltipProps("Verifica i dati del medico")} data-testid="dossier-profile-link">Apri Profilo</Link></> : null}
                                     </p>}
                                     {match ? <p role="status" data-testid="dossier-patient-match">{transcript ? 'Scheda di destinazione · ' : 'Scheda già presente trovata: '}<PrivacyBlur>{patientLabel(match)}</PrivacyBlur></p> : null}
-                                    {first && identity.candidatePatientIds.length ? null : <NewPatientFromDocument group={group} identityBlocking={identity.blocking} busy={Boolean(busy) || backupProposed} linked={Boolean(linked)}
+                                    {first && identity.candidatePatientIds.length ? null : <NewPatientFromDocument group={group} identityBlocking={identity.blocking} busy={Boolean(busy) || backupProposed || Boolean(creating && !creating.created)} linked={Boolean(linked)}
                                         creating={dossierCreationSource(creating, group.key, backupProposed)}
                                         onStart={(sourceKey) => setCreating({ groupKey: group.key, sourceKey, isCurrent: operation().isCurrent })}
                                         onCancel={() => { if (creating?.isCurrent()) operation(); setCreating(null); }}
@@ -1109,8 +1109,8 @@ function NewPatientFromDocument({ group, identityBlocking, busy, linked, creatin
     const ids = useId();
     const candidates = dossierCreationCandidates(group);
     const [choice, setChoice] = useState(candidates[0]?.key ?? '');
-    if (identityBlocking || !candidates.length) return null;
     if (!creating) {
+        if (identityBlocking || !candidates.length) return null;
         return <div className={styles.actions} data-testid="dossier-new-patient">
             {linked ? null : <strong>Nessuna scheda trovata per questo paziente.</strong>}
             <label htmlFor={`${ids}-source`}>Documento da cui creare la scheda</label>
@@ -1121,11 +1121,11 @@ function NewPatientFromDocument({ group, identityBlocking, busy, linked, creatin
         </div>;
     }
     const source = group.sources.find(item => item.key === creating);
-    return source && <ReviewDossierSource key={source.key} group={group} source={source} onCancel={onCancel} onCreated={onCreated} />;
+    return source && <ReviewDossierSource key={source.key} group={group} source={source} blocked={identityBlocking || !candidates.length} onCancel={onCancel} onCreated={onCreated} />;
 }
 
-function ReviewDossierSource({ group, source, onCancel, onCreated }: {
-    group: DossierDraftGroup; source: DossierDraftSource; onCancel: () => void;
+function ReviewDossierSource({ group, source, onCancel, onCreated, blocked = false }: {
+    group: DossierDraftGroup; source: DossierDraftSource; onCancel: () => void; blocked?: boolean;
 } & ({ firstVisit: true; onCreated?: never } | { firstVisit?: false; onCreated: (patientId: string) => Promise<void> })) {
     const [prepared, setPrepared] = useState<{ key: string; file: File } | { key: string; error: string } | null>(null);
     const preparation = prepared?.key === source.key ? prepared : null;
@@ -1141,9 +1141,9 @@ function ReviewDossierSource({ group, source, onCancel, onCreated }: {
         return () => { live = false; };
     }, [source]);
     return <div className={onCreated ? styles.section : undefined} data-testid="dossier-new-patient">
-        {file ? <PatientDocumentCreate dossier={{ file, proposals: groupIdentityProposals(group, source.key),
+        {file ? <fieldset disabled={blocked} className="m-0 min-w-0 border-0 p-0"><PatientDocumentCreate dossier={{ file, proposals: groupIdentityProposals(group, source.key),
             ...(onCreated ? { onCreated: ({ patientId }) => { void onCreated(patientId); } } : { returnToVoice: onCancel }),
-        }} /> : <p role="status">{preparation && 'error' in preparation ? preparation.error : 'Preparazione del documento…'}</p>}
+        }} /></fieldset> : <p role="status">{preparation && 'error' in preparation ? preparation.error : 'Preparazione del documento…'}</p>}
         {onCreated || !file ? <div className={styles.actions}><button {...tooltipProps("Chiudi la revisione in corso")} type="button" className="mf-button-secondary" onClick={onCancel}>
             {onCreated ? 'Chiudi la creazione' : 'Torna alla registrazione'}
         </button></div> : null}
