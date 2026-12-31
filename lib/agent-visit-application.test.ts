@@ -752,6 +752,7 @@ for (const form of ['compresse 10 mg', 'cpr 10 mg', '10 milligrammi', 'capsule d
 
 for (const [label, stored, proposed] of [
     ['marca in scheda, principio attivo proposto', ['Marca', 'Principio'], ['Principio compresse 10 mg', null]],
+    ['dose nel principio attivo', ['Marca', 'Principio compresse 5 mg'], ['Principio', null]],
     ['principio attivo in scheda, marca proposta', ['Principio compresse 5 mg', null], ['Marca', 'Principio']],
     ['dose preceduta da «da»', ['Principio', null], ['Principio da 10 mg', null]],
 ] as const) test('Server, terapia: nessuna seconda terapia in corso, ' + label, async () => {
@@ -770,9 +771,11 @@ for (const [label, stored, proposed] of [
 
 for (const [label, stored, proposed, outcome] of [
     ['un ciclo concluso con altro inizio non chiude quella in corso', { status: 'active' }, { status: 'completed', startDate: '2026-02-01', endDate: '2026-02-20' }, 'refused'],
+    ['una fine anteriore senza inizio non chiude quella in corso', { status: 'active' }, { status: 'completed', startDate: null, endDate: '2026-03-01', reportedOn: '2026-06-01', reportSource: 'document' }, 'refused'],
+    ['una fine senza inizio mantiene il giorno indicato', { status: 'active' }, { status: 'completed', startDate: null, endDate: '2026-05-20', reportedOn: '2026-06-01', reportSource: 'document' }, 'closed'],
     ['un ciclo concluso con lo stesso inizio la chiude', { status: 'active' }, { status: 'completed', startDate: '2026-05-01', endDate: '2026-05-20' }, 'closed'],
     ['una confezione simile già conclusa non blocca quella nuova', { status: 'completed' }, { status: 'active', form: ' compresse 10 mg' }, 'created'],
-] as const) test('Server, terapia: ' + label, async () => {
+] as const) for (const decision of ['keep', 'correct'] as const) test('Server, terapia: ' + label + ' (' + decision + ')', async () => {
     const drugName = 'Zeroprova ' + randomUUID(), id = randomUUID();
     const plan = (await visit()).whole();
     const proposal = plan.items.find(item => item.kind === 'therapy') ?? assert.fail();
@@ -782,7 +785,7 @@ for (const [label, stored, proposed, outcome] of [
     const item = { ...proposal, values: { ...proposal.values, drugName: drugName + form, dosage: '5 mg', ...dates },
         ...(outcome !== 'created' && { therapyTarget: { therapyId: id, expectedVersion: 1 } }) };
     const decide = () => decideAgentVisitItem(request, fixture.session, { visitId: plan.visitId, cassetteRevision: plan.cassetteRevision,
-        patientId: fixture.patientId, expectedVersion: plan.expectedVersion, decision: 'keep', item });
+        patientId: fixture.patientId, expectedVersion: plan.expectedVersion, decision, item });
     const read = (row: string) => database.prepare('SELECT status, dosage, version FROM therapies WHERE id=?').get(row);
     const before = snapshot();
     if (outcome === 'refused') {
@@ -792,6 +795,8 @@ for (const [label, stored, proposed, outcome] of [
         return;
     }
     decide();
+    if (outcome === 'closed') assert.deepEqual(database.prepare('SELECT end_date FROM therapies WHERE id=?').get(id),
+        { end_date: Date.parse(proposed.endDate) / 1000 });
     assert.deepEqual(read(id), { status: 'completed', dosage: '5 mg', version: outcome === 'closed' ? 2 : 1 });
     assert.deepEqual(read(proposal.id), outcome === 'created' ? { status: 'active', dosage: '5 mg', version: 1 } : undefined);
 });

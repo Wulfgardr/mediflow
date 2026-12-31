@@ -225,6 +225,7 @@ for (const [name, stored, drug, expected] of [
     ['microgrammi scritti in altro modo', [['Levotiroxina 75 µg', '1 cp/die', 'active']], ['levotiroxina', '75 mcg', 'active'], 'equivalent'],
     ['associazione con la dose per intero', [['Olmesartan/amlodipina 40/5 mg', '1 cp', 'active']], ['Olmesartan/amlodipina', '40/5 mg', 'active'], 'equivalent'],
     ['associazione con la seconda dose sola', [['Olmesartan/amlodipina 40/5 mg', '1 cp', 'active']], ['Olmesartan/amlodipina', '5 mg', 'active'], 'reason'],
+    ['confezione dubbia anche con una corrispondenza', [['Zeroprova', '5 mg', 'active'], ['Zeroprova compresse 10 mg', '10 mg', 'active']], ['Zeroprova', '5 mg', 'active'], 'reason'],
     ['stesso stato da verificare', [['Ramipril', '5 mg', 'unverified']], ['ramipril', '5 mg', 'unverified'], 'equivalent'],
     ['dose diversa da verificare', [['Ramipril', '5 mg', 'unverified']], ['ramipril', '10 mg', 'unverified'], 'reason'],
     ['da verificare ma già in corso', [['Ramipril', '5 mg', 'active']], ['ramipril', '5 mg', 'unverified'], 'reason'],
@@ -236,4 +237,15 @@ for (const [name, stored, drug, expected] of [
         assert.deepEqual(result.changes, expected);
         assert.deepEqual(result.target, { therapyId: '0', expectedVersion: 2 });
     } else assert.deepEqual([result.equivalent, Boolean(result.reason), Boolean(result.target)], [expected === 'equivalent', expected === 'reason', false]);
+});
+
+test('un ciclo passato equivalente non nasconde quello in corso con un altro inizio', () => {
+    const drug = { drugName: 'Zeroprova', dosage: '5 mg', startDate: '2026-02-01', status: 'completed' };
+    const result = compareTherapies([
+        { ...drug, id: 'storico', version: 1 },
+        { ...drug, id: 'corrente', version: 2, status: 'active', startDate: '2026-05-01' },
+    ], drug);
+    assert.ok(result.reason);
+    assert.equal(result.equivalent, false);
+    assert.equal(result.target, undefined);
 });

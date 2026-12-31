@@ -57,9 +57,8 @@ function matchesTherapyCreate(tx: Tx, input: CreateInput, existing: typeof thera
         if (value instanceof Date) return (values[key] as Date | null)?.getTime() === Math.floor(value.getTime() / 1000) * 1000;
         return (values[key] ?? null) === (value ?? null);
     });
-    if (!sameFields) return false;
     const pairedFlag = input.audit.flags.find(flag => flag.startsWith('paired-client:'));
-    if (!pairedFlag || !input.audit.archiveGeneration) return false;
+    if (!sameFields || !pairedFlag || !input.audit.archiveGeneration) return false;
     const receipt = tx.select({ metadata: auditEvents.redactedMetadata }).from(auditEvents).where(and(
         eq(auditEvents.actorRef, input.audit.actorRef), eq(auditEvents.sourceSurface, 'native'),
         eq(auditEvents.eventType, 'therapy.created'), eq(auditEvents.outcome, 'success'),
