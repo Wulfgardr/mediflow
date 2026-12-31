@@ -5,7 +5,7 @@ import { rejectUnreadFieldWrite } from './locked-field-read-proof';
 import type { NetworkPatientCommitGuard } from './network-patient-commit-authority';
 /* one ordinary therapy create/update authority; no generic clinical CRUD or headless path. */
 import { sameDay, sameDosage } from './domain/documents/dossier-clinical-equality';
-import { sameMedicine } from './domain/documents/therapy-evidence';
+import { relatedMedicine } from './domain/documents/therapy-evidence';
 import { and, eq, isNull } from 'drizzle-orm';
 import { dbServer } from './db-server';
 import { activePatients } from './patient-lifecycle';
@@ -88,14 +88,11 @@ export function createTherapyOperationInTransaction(tx: Tx, input: CreateInput):
     if (!source) return reconciliationConflict;
     const duplicate = tx.select().from(therapies).where(eq(therapies.id, input.therapyId)).get();
     if ((input.dossier || input.reconciliation !== undefined) && tx.select().from(therapies).where(and(eq(therapies.patientId, input.patientId), isNull(therapies.deletedAt))).all()
-        .some(row => sameMedicine(row, input.values) && (parseTherapyStatus(row.status) !== 'completed'
+        .some(row => relatedMedicine(row, input.values) && (parseTherapyStatus(input.values.status) !== 'completed' && parseTherapyStatus(row.status) !== 'completed'
             || sameDay(row.startDate, input.values.startDate) && sameDosage(row.dosage, input.values.dosage)))) return { status: 409, value: { error: 'Conflict' } };
-    if (duplicate) {
-        if (input.mode === 'network' && matchesTherapyCreate(tx, input, duplicate)) {
-            return { status: 200, value: { id: input.therapyId, version: 1, idempotent: true } };
-        }
-        return { status: 409, value: { error: 'Conflict' } };
-    }
+    if (duplicate) return input.mode === 'network' && matchesTherapyCreate(tx, input, duplicate)
+        ? { status: 200, value: { id: input.therapyId, version: 1, idempotent: true } }
+        : { status: 409, value: { error: 'Conflict' } };
     const values = parseTherapyStatus(input.values.status) === 'completed' && !input.values.endDate
         ? { ...input.values, endDate: new Date() } : input.values;
     if (values.status === 'unverified' && (values.endDate || values.reportedOn || values.reportSource)) {
