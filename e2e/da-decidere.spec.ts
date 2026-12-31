@@ -987,9 +987,14 @@ test('WUL-849 tre voci chiare, due da decidere e scelta del codice', async ({ pa
         const saved = { id: therapyId, start_date: Date.parse('2026-10-01T08:00:00.000Z') / 1000 };
         expect(rows()).toEqual([{ ...saved, dosage: '2,5 mg', version: 1 }]);
         await expect(visit.getByText(/In scheda: Ramipril: 2,5 mg/)).toBeVisible();
-        await visit.getByRole('button', { name: 'Aggiorna la terapia in scheda' }).click();
-        await expect.poll(applied).toBe(5);
-        expect(rows()).toEqual([{ ...saved, dosage: '5 mg', version: 2 }]);
+        await expect(visit.getByText('La dose è diversa. Controlla la fonte e modifica la terapia nella scheda.')).toBeVisible();
+        await expect(visit.getByRole('button', { name: 'Aggiorna la terapia in scheda' })).toHaveCount(0);
+        const changed = visit.locator('article').filter({ hasText: 'Ramipril' });
+        await expect(changed.getByRole('button', { name: 'Tieni', exact: true })).toBeDisabled();
+        await expect(changed.getByRole('button', { name: 'Correggi', exact: true })).toBeEnabled();
+        await expect(changed.getByRole('button', { name: 'Scarta', exact: true })).toBeEnabled();
+        expect(applied()).toBe(4);
+        expect(rows()).toEqual([{ ...saved, dosage: '2,5 mg', version: 1 }]);
         await expect(visit.getByRole('radio', { name: 'Da verificare' })).toBeVisible();
     } finally { database.close(); }
 });

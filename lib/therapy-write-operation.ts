@@ -4,7 +4,8 @@ import { rejectLockedFieldWrite } from './locked-field-write-admission';
 import { rejectUnreadFieldWrite } from './locked-field-read-proof';
 import type { NetworkPatientCommitGuard } from './network-patient-commit-authority';
 /* one ordinary therapy create/update authority; no generic clinical CRUD or headless path. */
-import { sameDay, sameDosage, sameDrug } from './domain/documents/dossier-clinical-equality';
+import { sameDay, sameDosage } from './domain/documents/dossier-clinical-equality';
+import { sameMedicine } from './domain/documents/therapy-evidence';
 import { and, eq, isNull } from 'drizzle-orm';
 import { dbServer } from './db-server';
 import { activePatients } from './patient-lifecycle';
@@ -86,9 +87,9 @@ export function createTherapyOperationInTransaction(tx: Tx, input: CreateInput):
     const source = input.reconciliation === undefined ? {} : currentReconciliation(tx, input.patientId, input.reconciliation, 'therapy');
     if (!source) return reconciliationConflict;
     const duplicate = tx.select().from(therapies).where(eq(therapies.id, input.therapyId)).get();
-    if (input.dossier && tx.select().from(therapies).where(and(eq(therapies.patientId, input.patientId), isNull(therapies.deletedAt))).all()
-        .some(row => sameDay(row.startDate, input.values.startDate) && sameDosage(row.dosage, input.values.dosage)
-            && sameDrug(row, input.values))) return { status: 409, value: { error: 'Conflict' } };
+    if ((input.dossier || input.reconciliation !== undefined) && tx.select().from(therapies).where(and(eq(therapies.patientId, input.patientId), isNull(therapies.deletedAt))).all()
+        .some(row => sameMedicine(row, input.values) && (parseTherapyStatus(row.status) !== 'completed'
+            || sameDay(row.startDate, input.values.startDate) && sameDosage(row.dosage, input.values.dosage)))) return { status: 409, value: { error: 'Conflict' } };
     if (duplicate) {
         if (input.mode === 'network' && matchesTherapyCreate(tx, input, duplicate)) {
             return { status: 200, value: { id: input.therapyId, version: 1, idempotent: true } };

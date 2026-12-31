@@ -812,7 +812,13 @@ for (const [label, stored, dosage, status, extra, outcome] of therapyCases) test
         assert.throws(() => update(2));
         assert.deepEqual(snapshot(), before);
         if (outcome === 'blocked') {
-            assert.throws(() => update(1));
+            assert.throws(() => update(1), error => error instanceof AgentApplicationDenied && error.status === 409);
+            for (const decision of ['keep', 'correct']) for (const inRecord of [true, undefined]) for (const therapyTarget of [undefined, { therapyId: id, expectedVersion: 1 }]) {
+                assert.throws(() => decideAgentVisitItem(request, fixture.session, { visitId: plan.visitId, cassetteRevision: plan.cassetteRevision,
+                    patientId: fixture.patientId, expectedVersion: plan.expectedVersion, decision, item: { ...item, inRecord, therapyTarget } }),
+                    error => error instanceof AgentApplicationDenied && [409, 412].includes(error.status));
+            }
+            assert.deepEqual(agentAppliedItemIds(plan.visitId), []);
             assert.deepEqual(snapshot(), before);
             return;
         }

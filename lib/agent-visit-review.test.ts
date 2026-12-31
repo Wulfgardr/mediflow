@@ -664,8 +664,7 @@ test('lo stato scelto confronta la dose prima della decisione', async () => {
         assert.deepEqual(review.itemNeeds.get(id), ['status']);
         const choice = { status: 'active' };
         assert.equal(await prepareAgentApplication(review, signal, undefined, {}, { [id]: choice }), null);
-        const single = await prepareAgentItemDecision(review, id, 'keep', signal, choice);
-        assert.ok(single && single.decision === 'keep' && single.item.kind === 'therapy');
-        assert.deepEqual(single.item.therapyTarget, { therapyId: 'a', expectedVersion: 3 });
+        assert.equal(await prepareAgentItemDecision(review, id, 'keep', signal, choice), null);
+        assert.equal(await prepareAgentItemDecision(review, id, 'correct', signal, { ...choice, dosage: '10 mg' }), null);
     } finally { query.mock.restore(); get.mock.restore(); f.close(); }
 });

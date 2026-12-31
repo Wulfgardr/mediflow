@@ -850,17 +850,20 @@ for (const scenario of ['concurrent', 'manual', 'suspended', 'ordinary']) {
     });
 }
 
-test('Dossier admits a different dosage, start day or drug for the same patient', async () => {
+test('Dossier: dose o inizio diversi non duplicano una terapia in corso, anche se il nome contiene la dose', async () => {
     const { patientId, therapyId } = seed('distinct', false);
     const original = { patientId, drugName: 'Ramipril', dosage: '5 mg', startDate: '2026-08-15' };
-    for (const change of [{}, { dosage: '10 mg' }, { startDate: '2026-08-16' }, { drugName: 'Bisoprololo' }]) {
+    for (const [change, expected] of [[{}, 201], [{ dosage: '10 mg' }, 409], [{ startDate: '2026-08-16' }, 409],
+        [{ drugName: 'Ramipril 5 mg', dosage: '1 cp' }, 409], [{ drugName: 'Bisoprololo' }, 201]] as const) {
         const body = { ...original, ...change };
         const review = await webCreate.POST(request('POST', { ...body, dossierReview: true }, 'web'));
         assert.equal(review.status, 200);
         const { id } = await review.json();
-        assert.equal((await webCreate.POST(request('POST', { ...body, id, dossierReview: 'commit' }, 'web'))).status, 201);
+        const before = readBack(patientId, id);
+        assert.equal((await webCreate.POST(request('POST', { ...body, id, dossierReview: 'commit' }, 'web'))).status, expected);
+        if (expected === 409) assert.deepEqual(readBack(patientId, id), before);
     }
-    assert.equal(readBack(patientId, therapyId).allPatientTherapies.length, 4);
+    assert.equal(readBack(patientId, therapyId).allPatientTherapies.length, 2);
 });
 test('reported therapy stays active without start until explicitly dated', async () => {
     const ids = seed('unknown-start', false);
