@@ -179,7 +179,7 @@ test('S: riepilogo con fonti, documento arrivato dopo la visita e visita nuova c
     await document.getByRole('button', { name: new RegExp(`${derivedDrug}.*pagina 1`) }).click();
     await expect(page.getByTestId('document-preview-text')).toHaveText(original);
     await shot(page, 'dopo-fonte-aperta-1440');
-    await page.getByTestId('document-viewer').getByRole('button', { name: 'Chiudi', exact: true }).click();
+    await page.getByTestId('document-viewer').getByRole('button', { name: 'Chiudi documento', exact: true }).click();
 
     const therapyRow = page.getByRole('table', { name: 'Terapie attive', exact: true }).getByRole('row').filter({ hasText: derivedDrug });
     await expect(therapyRow.getByRole('button', { name: /pagina 1/ })).toBeVisible();
@@ -215,7 +215,7 @@ test('S: riepilogo con fonti, documento arrivato dopo la visita e visita nuova c
     await expect(sheet).toContainText('Confronto incompleto. Alcuni dati non sono disponibili.');
     for (const unread of [line('Cambiato dall’ultima visita'), latest, pending]) await expect(unread).toContainText('Prestazioni non lette');
     await expect(unclear).toContainText('Terapia sintetica di lungo corso');
-    await page.getByTestId('document-viewer').getByRole('button', { name: 'Chiudi', exact: true }).click();
+    await page.getByTestId('document-viewer').getByRole('button', { name: 'Chiudi documento', exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/patients/${patient.id}/modules$`, 'u'));
     await page.reload();
     await unlockIfNeeded(page, process.env.E2E_PIN || '1234');

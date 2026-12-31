@@ -146,7 +146,7 @@ export default function DocumentViewer({ file, fileName, onClose, inline = false
         <header className={inline ? undefined : fromDraft ? styles.draftViewerHeader : 'flex items-center justify-between gap-3 p-4 graphite-divider'}>
             <div className="flex min-w-0 items-center gap-3"><FileText size={18} aria-hidden /><h3 id={titleId}><PrivacyBlur>{fileName}</PrivacyBlur></h3></div>
             {fromDraft ? save : null}
-            <button ref={closeButton} type="button" onClick={close} className={styles.control} aria-label={closeLabel} {...tooltipProps(closeLabel)}>{closeLabel === 'Chiudi' ? <X size={18} aria-hidden /> : closeLabel}</button>
+            <button ref={closeButton} type="button" onClick={close} className={styles.control} aria-label={closeLabel} {...tooltipProps(closeLabel)}>{['Chiudi', 'Chiudi documento'].includes(closeLabel) ? <X size={18} aria-hidden /> : closeLabel}</button>
         </header>
         {fromDraft ? null : save}
         {evidence ? <div className="flex flex-wrap items-center gap-3 p-3 graphite-divider">

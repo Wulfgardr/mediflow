@@ -21,17 +21,20 @@
   }
 }
 .directoryTab { display: inline-flex; align-items: center; min-height: var(--lume-control-height); min-width: var(--lume-control-height); padding: 8px 16px; font-size: 0.75rem; color: var(--lume-ink-muted); }
+.directoryTab > svg { display: none; }
 .openRecords > .directoryTab { flex: none; padding: 8px 0 8px 2px; margin-inline-end: 6px; }
 .openRecords > .directoryTab[aria-current] { color: var(--lume-ink); }
 .openRecords:has(.recordTab) > .directoryTab::after { content: ''; width: 1px; height: 16px; margin-inline-start: 12px; background: var(--lume-rule-strong); }
-.recordTab { display: flex; align-items: center; flex: none; gap: 2px; max-width: 240px; border: 1px solid var(--lume-record-island-rule); border-radius: var(--lume-radius-control); padding-right: 2px; color: var(--lume-ink-muted); background: transparent; }
-.recordTab:hover { color: var(--lume-ink); border-color: var(--lume-rule-strong); }
-.recordTab > a:first-child { display: inline-flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; min-height: var(--twin-touch-size, calc(var(--lume-control-height) - 2px)); padding: 0 6px 0 12px; font: var(--type-record-meta); white-space: nowrap; }
+.recordTab { position: relative; isolation: isolate; display: flex; align-items: center; flex: none; gap: 2px; max-width: 240px; color: var(--lume-ink-muted); }
+.recordTab::before { content: ''; position: absolute; inset: 4px 4px 4px 0; pointer-events: none; z-index: -1; border: 1px solid var(--lume-record-island-rule); border-radius: var(--lume-radius-control); }
+.recordTab:is(:hover, [data-active='true']) { color: var(--lume-ink); }
+.recordTab:hover::before { border-color: var(--lume-rule-strong); }
+.recordTab[data-active='true']::before { border-color: var(--lume-rule-strong); border-bottom: 2px solid currentColor; background: var(--lume-surface-field); }
+.recordTab > a:first-child { display: inline-flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; min-height: var(--twin-touch-size, var(--lume-control-height)); padding: 6px 0 6px 16px; font: var(--type-record-meta); white-space: nowrap; }
 .recordTab > a:first-child > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.recordTab > :last-child { display: grid; place-items: center; flex: none; width: var(--twin-touch-size, calc(var(--lume-control-height) - 4px)); height: var(--twin-touch-size, calc(var(--lume-control-height) - 4px)); border-radius: calc(var(--lume-radius-control) - 2px); }
+.recordTab > :last-child { display: grid; place-items: center; flex: none; width: var(--twin-touch-size, var(--lume-control-height)); height: var(--twin-touch-size, var(--lume-control-height)); border-radius: var(--lume-radius-control); }
 .recordTab > :last-child:hover { background: var(--lume-surface-hover); }
-.recordTab[data-active='true'] { color: var(--lume-ink); border-color: var(--lume-rule-strong); background: var(--lume-surface-field); }
-.recordTab[data-active='true'] > a:first-child { font: var(--type-record-label); }
+.openRecords .recordTab :is(a, button):focus-visible { outline-offset: -2px; }
 .pageCrumb { display: inline-flex; align-items: center; flex: none; min-height: var(--lume-control-height); padding: 8px 6px; font-size: 0.75rem; color: var(--lume-ink-muted); white-space: nowrap; }
 /* preserve the shared toggle's touch target inside the 48px header. */
 .privacy { width: 44px !important; height: 44px !important; min-width: 44px !important; border-radius: var(--lume-radius-control) !important; border: 0 !important; padding: 0 !important; flex: none; }
@@ -75,8 +78,9 @@
   .navigation > a, .mobileMore > summary { position: relative; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 3px; min-height: 56px; padding: 6px 2px; font-size: 0.75rem; border-radius: 10px; color: var(--lume-ink-muted); cursor: pointer; }
   .navigation > a > small { position: absolute; top: 4px; inset-inline-end: 6px; padding: 0 5px; border-radius: 10px; border: 1px solid var(--lume-rule-strong); background: var(--lume-surface-focal); color: var(--lume-ink); font: var(--type-record-label); font-variant-numeric: tabular-nums; }
   .rail:has(.mobileMore[open]) { z-index: 2; }
-  .mobileMore { display: block; }
+  .mobileMore { display: grid; grid-template-rows: 1fr; }
   .mobileMore summary { list-style: none; }
+  .mobileMore summary svg { width: 17px; height: 17px; }
   .workspace[data-rail-open='false'] .mobileMore span { display: inline; }
   .moreCount { margin-inline-start: 4px; color: var(--lume-ink); font: var(--type-meta); }
   .mobileMore summary::-webkit-details-marker { display: none; }
@@ -88,10 +92,16 @@
     .navigation > a:has(> small) { flex-wrap: wrap; }
     .navigation > a > small { position: static; }
   }
-  .workspaceBar { height: auto; min-height: 48px; flex-basis: auto; padding-inline: 8px; }
+  .workspaceBar { height: auto; min-height: 48px; flex-basis: auto; padding-inline: 8px; container-type: inline-size; }
+  @container (width < 18rem) {
+    .openRecords:has(.recordTab) > .directoryTab { width: 44px; min-height: 44px; margin: 0; padding: 0; justify-content: center; }
+    .openRecords:has(.recordTab) > .directoryTab > svg { display: block; }
+    .openRecords:has(.recordTab) > .directoryTab > span,
+    .openRecords:has(.recordTab) > .directoryTab::after { display: none; }
+  }
+  .recordTab { --twin-touch-size: 44px; }
   .openRecords:has(.recordTab:only-of-type) > .directoryTab::after { content: none; }
   .recordTab:only-of-type { flex-shrink: 1; min-width: 0; }
-  .recordTab:only-of-type > a:first-child { padding-inline: 4px; }
   .recordTab:only-of-type > a:first-child > span:first-child { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; }
   .patientNavigation { padding-inline: 12px; gap: 0; }
   .patientNavigation > a, .moreSections > button { padding: 12px 8px; font-size: 0.8125rem; }
@@ -180,15 +190,15 @@
   .workspace[data-unified-shell='true'][data-rail-open='false'] :is(.brand strong, .recordSearch span, .recordSearch kbd, .railGroup, .operator, .initials, .proposalNav small) { display: none; }
   .workspace[data-unified-shell='true'][data-rail-open='false'] .account { justify-content: center; padding: 3px; }
   .workspace[data-unified-shell='true'] .workspaceBar {
-    height: var(--twin-tabs-height, 36px); flex: none; padding: var(--twin-tabs-inset, 6px) 24px 0;
+    min-height: var(--twin-tabs-height, 36px); height: auto; flex: none; padding: var(--twin-tabs-inset, 6px) 24px 0;
     gap: 4px; background: var(--record-field); color: var(--record-hint); border: 0;
   }
   .workspace[data-unified-shell='true'] .workspaceBar .openRecords { align-self: stretch; gap: 6px; flex: 0 1 auto; }
   .workspace[data-unified-shell='true'] .workspaceBar .directoryTab { padding: 0 0 0 2px; min-height: var(--twin-touch-size, 28px); height: auto; min-width: auto; font: var(--type-record-meta); }
-  .workspace[data-unified-shell='true'] .workspaceBar .recordTab > a:first-child { padding: 0 6px 0 10px; min-height: var(--twin-touch-size, 26px); height: auto; min-width: 0; }
-  .workspace[data-unified-shell='true'] .recordTab { max-width: 216px; color: var(--record-hint); border-color: var(--record-line); background: transparent; }
-  .workspace[data-unified-shell='true'] .recordTab:hover { color: var(--lume-ink); border-color: var(--lume-rule-strong); }
-  .workspace[data-unified-shell='true'] .recordTab[data-active='true'] { color: var(--lume-ink); border-color: var(--lume-rule-strong); background: var(--record-soft); }
+  .workspace[data-unified-shell='true'] .workspaceBar .recordTab > a:first-child { padding: 0 0 0 12px; min-height: var(--twin-touch-size, 28px); }
+  .workspace[data-unified-shell='true'] .recordTab { max-width: 216px; }
+  .workspace[data-unified-shell='true'] .recordTab::before { inset-inline-end: 1px; inset-block: max(0px, var(--twin-touch-size, 28px) / 2 - 17px); }
+  .workspace[data-unified-shell='true'] .recordTab[data-active='true']::before { background: var(--record-soft); }
   .workspace[data-unified-shell='true'] .workspaceBar .recordTab > :last-child { width: var(--twin-touch-size, 26px); height: var(--twin-touch-size, 26px); border-radius: calc(var(--lume-radius-control) - 4px); }
   .workspace[data-unified-shell='true'] .workspaceBar .recordTab > :last-child:hover { background: var(--record-field); }
   .workspace[data-unified-shell='true'] .workspaceBar .pageCrumb { padding: 0 4px 0 0; min-height: 22px; font: var(--type-record-meta); color: var(--record-hint); }

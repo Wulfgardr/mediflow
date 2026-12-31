@@ -3,7 +3,7 @@ import { registerHooks } from 'node:module';
 import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { Attachment, ClinicalEntry, Patient } from '@/lib/db';
+import type { Attachment, ClinicalEntry, Observation, Patient } from '@/lib/db';
 import { projectPatientSummary, type PatientSummary, type PatientSummaryInput } from '@/lib/patient-summary';
 import { projectVisitReference } from '@/lib/patient-therapy-changes';
 
@@ -164,4 +164,33 @@ test('un documento ancora in lettura non si dice mancante', async () => {
     assert.doesNotMatch(pane(true, undefined), /Fonte non disponibile/u);
     assert.match(pane(false, []), /Fonte non disponibile\./u);
     assert.match(pane(true, undefined, 'entry'), /Fonte non disponibile\./u);
+});
+
+test('il giorno della misura a Roma rimane accanto al suo valore in entrambe le viste', async context => {
+    const tz = process.env.TZ;
+    context.after(() => { if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz; });
+    process.env.TZ = 'UTC';
+    const measure = (id: string, value: number, when: string): Observation => ({
+        id, patientId, display: 'Misura sintetica', codeSystem: 'LOINC', code: 'prova', unitSystem: 'UCUM',
+        unitCode: 'mg/dL', value, refHigh: '6', observedAt: new Date(when), createdAt: new Date(when),
+    });
+    const read = { observations: [measure('prima', 7, '2026-11-08T23:30:00Z'), measure('ultima', 9, '2026-11-19T23:30:00Z')] };
+    const shown = summary(read);
+    const latest = text(line(await draw(shown, () => {}), 'Ultimi risultati'));
+    assert.match(latest, /9 mg\/dL · misurata il 20\/11\/2026/u);
+    assert.match(latest, /Precedente 7 mg\/dL alto · misurata il 09\/11\/2026/u);
+    const changes = text(await drawBand(shown, read));
+    assert.match(changes, /20 novembre/u);
+    assert.match(changes, /Misura del 20\/11\/2026/u);
+    assert.match(changes, /7 mg\/dL \( 09\/11\/2026 \)/u);
+});
+
+test('il messaggio senza cambiamenti riporta il giorno della visita a Roma', async context => {
+    const tz = process.env.TZ;
+    context.after(() => { if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz; });
+    process.env.TZ = 'UTC';
+    const seen = new Date('2026-11-09T23:30:00Z');
+    const reference = projectVisitReference(patientId, [{ ...visit, date: seen, createdAt: seen }], readAt);
+    const changed = line(await draw(summary({ attachments: [], reference }), () => {}), 'Cambiato dall’ultima visita');
+    assert.match(text(changed), /dopo il 10\/11\/2026/u);
 });

@@ -236,9 +236,12 @@ test('i referti si confrontano con il giorno più recente fra le visite registra
     assert.deepEqual(changes(day(20), day(23), [other('storica', 5)]), ['Farmaco nuova', 'Esame dopo']);
 });
 
-test('la data del valore precedente è scritta in italiano', () => {
+test('l’ultima misura e quella precedente hanno ognuna la propria data e il proprio segnale', () => {
     const [weight] = line(bare({ observations: [value('ieri', { code: 'peso', observedAt: day(20) }), value('prima', { code: 'peso', value: 9, refHigh: '6', observedAt: new Date(Date.UTC(2026, 1, 23, 12)) })] }), 'risultati').shown;
-    assert.equal(weight!.detail, '5 mg/dL · precedente 9 mg/dL alto misurata il 23/02/2026');
+    assert.equal(weight!.detail, '5 mg/dL');
+    assert.equal(weight!.flag, undefined);
+    assert.deepEqual(weight!.dates, [{ role: 'misurata', at: day(20) }]);
+    assert.deepEqual(weight!.previous, { detail: '9 mg/dL alto', at: new Date(Date.UTC(2026, 1, 23, 12)) });
 });
 
 test('una visita con la data di registrazione futura o assente non diventa «nessuna visita»', () => {

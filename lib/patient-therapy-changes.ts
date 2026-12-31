@@ -1,3 +1,4 @@
+import { clinicalDayNumberInRome } from './clinical-date';
 import type { ClinicalEntry, Therapy } from '@/lib/db';
 
 export function recordDate(value: Date | null | undefined): Date | null {
@@ -35,7 +36,7 @@ export function projectTherapyRecordUpdates(patientId: string, therapies: readon
         const date = therapyRecordDate(therapy);
         if (!date || date > readAt) return [];
         const label = therapy.status === 'unverified' ? 'Da verificare' : therapy.status === 'suspended' ? 'Sospesa' : therapy.status === 'completed' ? 'Conclusa' : changed ? 'Aggiornata'
-            : recordDate(therapy.startDate)?.toISOString().slice(0, 10) === date.toISOString().slice(0, 10) ? 'Avviata' : 'Registrata';
+            : clinicalDayNumberInRome(therapy.startDate) === clinicalDayNumberInRome(date) ? 'Avviata' : 'Registrata';
         return [{ therapy, date, label }];
     }).sort((a, b) => b.date.getTime() - a.date.getTime());
 }

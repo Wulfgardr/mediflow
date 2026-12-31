@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { createConceptPatient } from './fixtures/concept-patient';
 import { openSyntheticPatient, unlockSyntheticSheet } from './fixtures/synthetic-sheet';
 import { assertNoHorizontalOverflow, openPatientSection } from './utils';
@@ -15,7 +15,9 @@ const viewports = [
     { name: '1440', width: 1440, height: 900 },
     { name: '1280', width: 1280, height: 720 },
     { name: '768', width: 768, height: 1024 },
+    { name: '1024', width: 1024, height: 768 },
     { name: '390', width: 390, height: 844 },
+    { name: '320', width: 320, height: 720 },
 ] as const;
 
 type Box = { top: number; bottom: number; left: number; right: number };
@@ -79,6 +81,32 @@ test('Linguette dei pazienti aperti e testata con il codice fiscale in evidenza'
     }
     await page.setViewportSize({ width: 1440, height: 900 });
 
+    const current = tabs.locator('[data-active="true"]');
+    for (const width of [320, 390, 700, 701, 768, 1001, 1440]) {
+        await page.setViewportSize({ width, height: 844 });
+        await expect(current.locator('a').first()).toHaveAttribute('aria-current', 'page');
+        const geometry = await current.evaluate(tab => {
+            const border = getComputedStyle(tab, '::before');
+            const bounds = tab.getBoundingClientRect();
+            const close = tab.lastElementChild!.getBoundingClientRect();
+            const label = tab.querySelector('a > span')!.getBoundingClientRect();
+            const icon = tab.querySelector('svg')!.getBoundingClientRect();
+            return { frame: parseFloat(border.height), target: close.width, height: close.height,
+                start: label.left - bounds.left, end: icon.left - label.right, clipped: label.top < bounds.top || label.bottom > bounds.bottom };
+        });
+        expect.soft(geometry.clipped).toBe(false);
+        if (width <= 700) {
+            expect.soft(Math.min(geometry.target, geometry.height), 'Conserva il bersaglio della chiusura').toBeGreaterThanOrEqual(44);
+            expect.soft(geometry.frame, 'Linguetta distinta dal bersaglio').toBeLessThanOrEqual(36);
+            expect.soft(geometry.start, 'Respiro prima del nome').toBeGreaterThanOrEqual(12);
+            expect.soft(Math.abs(geometry.start - geometry.end), 'Margini del nome').toBeLessThanOrEqual(5);
+            const baseline = await page.getByRole('navigation', { name: 'Navigazione principale' }).locator(':scope > a > span:visible, summary > span:visible')
+                .evaluateAll(labels => labels.map(el => el.getBoundingClientRect().top));
+            expect.soft(baseline).toHaveLength(4);
+            expect.soft(Math.max(...baseline) - Math.min(...baseline), 'Allineamento di Altro').toBeLessThanOrEqual(0.5);
+        }
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
     const taxCode = header.getByRole('button', { name: `Copia codice fiscale ${concept.taxCode}`, exact: true });
     await expect(taxCode).toBeVisible();
     await expect(taxCode.locator('.type-code')).toHaveCSS('font-family', /mono|registro/i);
@@ -105,13 +133,15 @@ test('Linguette dei pazienti aperti e testata con il codice fiscale in evidenza'
         expect(overlaps(bar, toolbar), `Linguette sopra i comandi a ${viewport.name}`).toBe(false);
         const active = tabs.locator('[data-active="true"]');
         const inactive = tabs.locator('[data-active="false"]').first();
-        const [activeStyle, inactiveStyle] = await Promise.all([active, inactive].map(tab => tab.evaluate(el => {
-            const style = getComputedStyle(el);
+        const tabStyle = (tab: Locator) => tab.evaluate(el => {
+            const style = getComputedStyle(el, '::before');
             const label = getComputedStyle(el.querySelector('a')!);
-            return { background: style.backgroundColor, border: style.borderTopColor, weight: label.fontWeight, color: label.color };
-        })));
+            return { background: style.backgroundColor, line: style.borderBottomWidth, weight: label.fontWeight };
+        });
+        const [activeStyle, inactiveStyle] = await Promise.all([tabStyle(active), tabStyle(inactive)]);
         expect(activeStyle.background).not.toBe(inactiveStyle.background);
-        expect(Number(activeStyle.weight)).toBeGreaterThan(Number(inactiveStyle.weight));
+        expect(activeStyle.weight).toBe(inactiveStyle.weight);
+        expect(parseFloat(activeStyle.line)).toBeGreaterThan(parseFloat(inactiveStyle.line));
         const tabBoxes = await tabs.locator('[data-active]').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect()).map(({ left, right }) => ({ left, right })));
         for (let index = 1; index < tabBoxes.length; index += 1) {
             expect(tabBoxes[index].left - tabBoxes[index - 1].right, `Spazio fra linguette a ${viewport.name}`).toBeGreaterThanOrEqual(4);
@@ -163,4 +193,61 @@ test('Linguette dei pazienti aperti e testata con il codice fiscale in evidenza'
             expect(await textCollisions(page, `#${section}`), `Testi sovrapposti in ${section} a ${viewport.name}`).toEqual([]);
         }
     }
+});
+
+test.describe('Cartelle al tocco', () => {
+    test.use({ hasTouch: true });
+    test('nome lungo, scelta da tastiera, riservatezza, chiusura e annullamento', async ({ page, baseURL }) => {
+        const fixture = await unlockSyntheticSheet(page, baseURL);
+        expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true);
+        const first = { lastName: 'Fantasia Esempio Prova', firstName: 'Esempio', taxCode: 'TABN' + runTag(), birthDate: '1965-03-14' };
+        const id = await fixture.post('patients', first);
+        const name = first.lastName + ' ' + first.firstName;
+        const other = await createConceptPatient(fixture, 'TABL' + runTag());
+        const bar = page.getByRole('navigation', { name: 'Cartelle aperte', exact: true });
+        const link = bar.getByRole('link', { name, exact: true });
+        await openSyntheticPatient(page, first.taxCode, name, id);
+        for (const size of ['100%', '200%']) {
+            const style = await page.addStyleTag({ content: 'html { font-size: ' + size + ' !important; }' });
+            for (const width of [320, 390]) {
+                await page.setViewportSize({ width, height: 844 });
+                const label = link.locator('span').first();
+                await expect(bar.getByRole('link', { name: 'Pazienti', exact: true })).toBeVisible();
+                const code = page.getByRole('button', { name: 'Copia codice fiscale ' + first.taxCode });
+                expect(await code.locator('abbr').evaluate(node => {
+                    const words = document.createRange();
+                    words.selectNodeContents(node);
+                    return words.getClientRects().length;
+                })).toBe(1);
+                await expect(label).toBeInViewport({ ratio: 1 });
+                expect(await label.evaluate(node => node.scrollHeight <= node.clientHeight && node.scrollWidth <= node.clientWidth)).toBe(true);
+                await expect(bar.getByRole('link', { name: /^Chiudi cartella/ })).toBeInViewport({ ratio: 1 });
+                const offset = await page.getByRole('navigation', { name: 'Navigazione principale' }).evaluate(nav => {
+                    const more = nav.querySelector('summary > span')?.getBoundingClientRect();
+                    const previous = nav.querySelector(':scope > a[aria-label="Da decidere"] > span')?.getBoundingClientRect();
+                    if (!more || !previous) throw new Error('Manca una delle due voci della barra');
+                    return Math.abs(more.y + more.height / 2 - previous.y - previous.height / 2);
+                });
+                expect.soft(offset, 'Centro delle voci nell’ultima riga').toBeLessThanOrEqual(1);
+            }
+            await style.evaluate(node => { node.parentNode?.removeChild(node); });
+        }
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await openSyntheticPatient(page, other.taxCode, 'Sintetica Nomett', other.id);
+        const before = await link.evaluate(node => node.parentElement!.getBoundingClientRect().width);
+        await link.press('Enter');
+        await expect(link).toHaveAttribute('aria-current', 'page');
+        expect(await link.evaluate(node => node.parentElement!.getBoundingClientRect().width)).toBe(before);
+        await page.getByRole('button', { name: 'Attiva modalità riservata', exact: true }).click();
+        await expect(bar.getByRole('link', { name: /Dato nascosto/ })).toHaveCount(2);
+        await expect(link).toHaveCount(0);
+        await page.setViewportSize({ width: 390, height: 844 });
+        await bar.getByRole('link', { name: /^Chiudi cartella/ }).tap();
+        await expect(bar.getByRole('link', { name: /Dato nascosto/ })).toHaveCount(1);
+        await page.getByRole('link', { name: 'Annulla', exact: true }).tap();
+        await expect(bar.getByRole('link', { name: /Dato nascosto/ })).toHaveCount(2);
+        await expect(page).toHaveURL(new RegExp('/patients/' + id + '/modules$'));
+        await page.getByRole('button', { name: 'Disattiva modalità riservata', exact: true }).click();
+        await expect(link).toHaveAttribute('aria-current', 'page');
+    });
 });

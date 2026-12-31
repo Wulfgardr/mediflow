@@ -44,3 +44,11 @@ test('therapy rows report current status and record timestamp without inferring 
         ['suspended', 'Sospesa', 9], ['same-day', 'Avviata', 7], ['reported', 'Registrata', 6], ['new', 'Registrata', 5],
     ]);
 });
+
+test('la dicitura di avvio distingue i giorni di Roma ai due lati della mezzanotte', () => {
+    const registered = new Date('2026-07-05T00:15:00Z');
+    const same = new Date('2026-07-04T22:30:00Z');
+    const prior = new Date('2026-07-04T21:59:00Z');
+    const rows = [same, prior, null].map((startDate, index) => therapy(String(index), { startDate, createdAt: registered }));
+    assert.deepEqual(projectTherapyRecordUpdates('synthetic', rows, date(16)).map(row => row.label), ['Avviata', 'Registrata', 'Registrata']);
+});

@@ -1,5 +1,6 @@
 'use client';
 
+import { clinicalDayInRome, clinicalDayNumberInRome, italianDayInRome } from '@/lib/clinical-date';
 import type { ClinicalEntry, Observation, Therapy } from '@/lib/db';
 import { diaryContactsAfter, diaryTypeLabel, outOfRangeAfter } from '@/lib/patient-sheet-activity';
 import { projectTherapyRecordUpdates, type projectVisitReference, recordDate, therapyRecordDate } from '@/lib/patient-therapy-changes';
@@ -18,13 +19,13 @@ type TherapyUpdate = ReturnType<typeof projectTherapyRecordUpdates>[number];
 type VisitReference = ReturnType<typeof projectVisitReference>;
 
 export function SheetDate({ date }: { date: Date }) {
-    return <time dateTime={date.toISOString()}>{date.toLocaleDateString('it-IT')}</time>;
+    return <time dateTime={date.toISOString()}>{italianDayInRome(date)}</time>;
 }
 
 function DayLabel({ date, now }: { date: Date; now: Date }) {
-    const options: Intl.DateTimeFormatOptions = date.getFullYear() === now.getFullYear()
+    const options: Intl.DateTimeFormatOptions = clinicalDayInRome(date).slice(0, 4) === clinicalDayInRome(now).slice(0, 4)
         ? { day: 'numeric', month: 'long' } : { day: 'numeric', month: 'long', year: 'numeric' };
-    return <time dateTime={date.toISOString()}>{date.toLocaleDateString('it-IT', options)}</time>;
+    return <time dateTime={date.toISOString()}>{date.toLocaleDateString('it-IT', { ...options, timeZone: 'Europe/Rome' })}</time>;
 }
 
 export function therapyChangesSinceVisit(patientId: string, therapies: readonly Therapy[] | undefined, reference: VisitReference | undefined, now: Date) {
@@ -60,7 +61,7 @@ function TherapyDetails({ update, entries, openDiary, grouped, started }: {
     const { therapy, date, label } = update;
     const start = recordDate(therapy.startDate);
     const end = recordDate(therapy.endDate);
-    const sameDay = entries.filter(entry => !entry.deletedAt && recordDate(entry.createdAt)?.toDateString() === date.toDateString());
+    const sameDay = entries.filter(entry => !entry.deletedAt && clinicalDayNumberInRome(entry.createdAt) === clinicalDayNumberInRome(date));
     const [more, setMore] = useState(false);
     const moreId = `altri-dettagli-${useId().replace(/:/g, '')}`;
     return <ChangeRow name={<DrugLabel name={therapy.drugName} />} {...(started ? { detail: <>inizio <SheetDate date={started} /></> } : {})} status={grouped ? undefined : label}>
@@ -68,17 +69,17 @@ function TherapyDetails({ update, entries, openDiary, grouped, started }: {
         <Fact label="Prima">Non conservato.</Fact>
         {therapy.motivation ? <Fact label="Nota clinica"><PrivacyBlur>{therapy.motivation}</PrivacyBlur></Fact> : null}
         {sameDay.length ? <Fact label="Stesso giorno"><span className={styles.sameDay}>{sameDay.map(entry => <button key={entry.id} type="button" className={styles.sourceLink}
-            aria-label={`Diario del ${date.toLocaleDateString('it-IT')} · ${diaryTypeLabel(entry.type)}`} onClick={() => openDiary(entry.id)}>
+            aria-label={`Diario del ${italianDayInRome(date)} · ${diaryTypeLabel(entry.type)}`} onClick={() => openDiary(entry.id)}>
             {diaryTypeLabel(entry.type)}
         </button>)}</span></Fact> : null}
         <div className={styles.moreFacts}>
-            <button type="button" aria-expanded={more} aria-controls={moreId} onClick={() => setMore(value => !value)}>{more ? 'Meno dettagli' : 'Altri dettagli'}</button>
-            <dl id={moreId} hidden={!more}>
+            <dt><button type="button" aria-expanded={more} aria-controls={moreId} onClick={() => setMore(value => !value)}>{more ? 'Meno dettagli' : 'Altri dettagli'}</button></dt>
+            <dd><dl id={moreId} hidden={!more}>
                 {therapy.status !== 'active' && therapy.dosage ? <Fact label="Posologia registrata"><PrivacyBlur>{therapy.dosage}</PrivacyBlur></Fact> : null}
                 {start ? <Fact label="Inizio"><SheetDate date={start} /></Fact> : null}
                 {end ? <Fact label="Fine"><SheetDate date={end} /></Fact> : null}
                 <Fact label="Nella scheda"><SheetDate date={date} /></Fact>
-            </dl>
+            </dl></dd>
         </div>
     </ChangeRow>;
 }
@@ -88,19 +89,6 @@ const statusRank: Record<string, number> = { Sospesa: 0, Conclusa: 1, [UNCERTAIN
 const FLAG_TONES: Record<string, 'change' | 'critical' | undefined> = { alto: 'critical', basso: 'critical', 'da verificare': 'change' };
 
 type ActivityRow = { id: string; date: Date; status: string; tone: 'change' | 'critical' | 'neutral'; content: (grouped: boolean) => ReactNode };
-
-function groupActivity(rows: ActivityRow[]) {
-    const days = new Map<string, { date: Date; statuses: Map<string, ActivityRow[]> }>();
-    for (const row of rows) {
-        const dayKey = row.date.toDateString();
-        const day = days.get(dayKey) ?? { date: row.date, statuses: new Map<string, ActivityRow[]>() };
-        days.set(dayKey, day);
-        const group = day.statuses.get(row.status) ?? [];
-        group.push(row);
-        day.statuses.set(row.status, group);
-    }
-    return days;
-}
 
 const statusWords: Record<string, string> = {
     Avviata: 'Avviate', Registrata: 'Registrate', Aggiornata: 'Aggiornate', Sospesa: 'Sospese', Conclusa: 'Concluse', 'Valore nuovo': 'Valori nuovi', [UNCERTAIN_NUMBER]: 'Numeri da verificare', Refertata: 'Refertate', Eseguita: 'Eseguite', Prenotata: 'Prenotate', Richiesta: 'Richieste',
@@ -168,7 +156,8 @@ export function PatientSheetActivity({ patientId, reference, now, entries, thera
         patientEntries.some(entry => !entry.deletedAt && !recordDate(entry.createdAt))
         || (therapies ?? []).some(therapy => therapy.patientId === patientId && !therapy.deletedAt && !therapyRecordDate(therapy))
     ));
-    const hasActivity = rows.length > 0 || contacts.length > 0;
+    const days = Map.groupBy(rows, row => clinicalDayInRome(row.date));
+    const hasActivity = days.size > 0 || contacts.length > 0;
     const heading = visit ? <>Dall&apos;ultima visita · <SheetDate date={visit.date} />{visit.author ? <> · <PrivacyBlur>{visit.author}</PrivacyBlur></> : null}</> : null;
     const therapyCount = changed.length;
 
@@ -190,9 +179,9 @@ export function PatientSheetActivity({ patientId, reference, now, entries, thera
                 } : undefined}>{contacts.join(' · ')}</a> : null}
             </p> : null}
             {partial ? <p className={styles.readState} role="status">Confronto incompleto. Alcuni dati non sono disponibili.</p> : null}
-            <ul className={styles.changeList}>{Array.from(groupActivity(rows), ([key, day]) => <li key={key} className={styles.changeDateGroup}>
-                <span className={styles.changeDay}><DayLabel date={day.date} now={now} /></span>
-                {Array.from(day.statuses, ([status, items]) => {
+            <ul className={styles.changeList}>{Array.from(days, ([key, day]) => <li key={key} className={styles.changeDateGroup}>
+                {day[0] && <span className={styles.changeDay}><DayLabel date={day[0].date} now={now} /></span>}
+                {Array.from(Map.groupBy(day, row => row.status), ([status, items]) => {
                     const grouped = items.length > 1;
                     return <div key={status} className={styles.changeGroup} data-grouped={grouped ? 'true' : undefined}>
                         <ul className={styles.changeItems}>{items.map(row => <li key={row.id} data-change-item>{row.content(grouped)}</li>)}</ul>

@@ -180,7 +180,7 @@
 .diaryTools { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
 .diaryTools button { padding: 3px 0; text-align: start; font: var(--type-meta); color: var(--lume-accent); font-weight: 600; scroll-margin-block-start: var(--record-column-reserve, 212px); }
 .diaryTools button:hover { text-decoration: underline; }
-@media (pointer: coarse) { .changeItems .changeDetails summary, .diaryTools button, .moreFacts > button, .sameDay .sourceLink { min-height: 44px; } }
+@media (pointer: coarse) { .changeItems .changeDetails summary, .diaryTools button, .moreFacts button, .sameDay .sourceLink { min-height: 44px; } }
 .comparison, .noComparison {
     border: 1px solid var(--lume-rule-strong);
     border-radius: var(--lume-radius-control);
@@ -225,9 +225,9 @@
 .sameDay { display: flex; flex-wrap: wrap; gap: 2px 12px; }
 .sameDay .sourceLink { display: inline; }
 .untilToday::before { content: ' → ' / ''; }
-.moreFacts { grid-column: 1 / -1; }
-.moreFacts > button { padding: 0; color: var(--lume-accent); font: var(--type-meta); }
-.moreFacts > button:hover { text-decoration: underline; }
+.moreFacts > dd { margin: 0; }
+.moreFacts button { padding: 0; color: var(--lume-accent); font: var(--type-meta); }
+.moreFacts button:hover { text-decoration: underline; }
 .moreFacts dl:not([hidden]) { display: grid; gap: 4px; margin: 4px 0 0; }
 .changeDateGroup { padding-bottom: 2px; }
 .changeGroup { display: flex; align-items: flex-start; gap: 0 8px; }
@@ -253,7 +253,8 @@
 .activityToggle { display: flex; align-items: center; gap: 8px; padding-top: 8px; color: var(--lume-ink-muted); font: var(--type-meta); }
 .readState { margin-block: 6px; color: var(--lume-ink-muted); font: var(--type-meta); }
 .recentTherapies .changeDetails summary { padding-block: 4px; }
-.sourcePane { min-width: 0; overflow-wrap: anywhere; }
+.sourceDetails > span + span::before { content: ' · ' / ''; }
+.sourcePane { min-width: 0; margin-block-end: 20px; overflow-wrap: anywhere; }
 .sourceButton { display: flex; gap: 8px; align-items: center; text-align: start; width: 100%; min-height: 40px; padding: 4px 2px; border-bottom: 1px solid var(--lume-rule); overflow-wrap: anywhere; }
 .sourceButton svg { flex: none; }
 .sourceButton:hover { color: var(--lume-accent); }

@@ -8,6 +8,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { CalendarDays, ChevronDown, CircleHelp, Inbox, LockKeyhole, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Settings2, Search, Sun, Users, X } from 'lucide-react';
+import { clinicalDayInRome } from '@/lib/clinical-date';
 import { formatCountLabel } from '@/lib/format-count';
 import { db, type Patient } from '@/lib/db';
 import { currentWorkspaceDestination, openPatientRecordId } from '@/lib/workspace-destination';
@@ -29,8 +30,9 @@ import { WorkspaceIntentLink } from './workspace-intent-link';
 import { useExpiry } from '@/lib/hooks/effects/use-expiry';
 import { recordUndoMs } from '@/lib/ui/clinical-tactile';
 
+const today = { href: '/?area=turno', label: 'Oggi', icon: CalendarDays };
 const destinations = [
-  { href: '/?area=turno', label: 'Oggi', icon: CalendarDays },
+  today,
   { href: '/?area=incarico', label: 'Pazienti', icon: Users },
   { href: '/da-decidere', label: 'Da decidere', icon: Inbox },
   { href: '/settings', label: 'Impostazioni', icon: Settings2 },
@@ -126,7 +128,7 @@ export function RuntimeTwinWorkspace({ children }: { children: ReactNode }) {
   const [shellPalette, setShellPalette] = useState<CommandCenterMode>(null);
   const registerCommand = useCallback((handler: CommandHandler) => setOpenCommands(() => handler), []);
   const currentDestinationHref = currentWorkspaceDestination(pathname, area);
-  const activeDestination = destinations.find(({ href }) => href === currentDestinationHref) ?? destinations[0];
+  const activeDestination = destinations.find(({ href }) => href === currentDestinationHref) ?? today;
   const [recordLabel, setRecordLabel] = useState<RecordCrumb | null>(null);
   const [pageCrumb, setPageCrumb] = useState<WorkspaceCrumb | null>(null);
   const [scrolledRecord, setScrolledRecord] = useState<string | null>(null);
@@ -251,7 +253,7 @@ export function RuntimeTwinWorkspace({ children }: { children: ReactNode }) {
     <header className={styles.workspaceBar}>
           {!unifiedShell ? railToggle : null}
           <nav className={styles.openRecords} aria-label="Cartelle aperte">
-            <WorkspaceIntentLink className={styles.directoryTab} href={activeDestination.href} aria-label={activeDestination.label} aria-current={!patientId && currentDestinationHref !== null ? 'page' : undefined}>{activeDestination.label}</WorkspaceIntentLink>
+            <WorkspaceIntentLink className={styles.directoryTab} href={activeDestination.href} aria-label={activeDestination.label} aria-current={!patientId && currentDestinationHref !== null ? 'page' : undefined}><activeDestination.icon size={18} aria-hidden /><span>{activeDestination.label}</span></WorkspaceIntentLink>
             {records.filter(patient => opened.includes(patient.id)).map((patient, index) => <span className={styles.recordTab} key={patient.id} data-active={patient.id === patientId} ref={patient.id === patientId ? keepActiveRecordInView : undefined}>
               <WorkspaceIntentLink href={`/patients/${patient.id}/modules`} aria-current={patient.id === patientId ? 'page' : undefined}><PrivacyBlur>{patientDisplayName(patient)}</PrivacyBlur><DraftMarker patientId={patient.id} /></WorkspaceIntentLink>
               {patient.id === patientId ? pageCrumbLink : null}
@@ -357,8 +359,7 @@ const serverRecordWidth = () => false;
 const patientTabLabels: Record<string, string> = { '#quadro': 'Riepilogo', '#parametri': 'Parametri', '#follow-up': 'Controlli' };
 
 function elapsedSince(date: Date, today: Date) {
-  const civilDay = (day: Date) => Date.UTC(day.getFullYear(), day.getMonth(), day.getDate());
-  const days = Math.round((civilDay(today) - civilDay(date)) / 86_400_000);
+  const days = (Date.parse(clinicalDayInRome(today)) - Date.parse(clinicalDayInRome(date))) / 86_400_000;
   return days <= 0 ? 'oggi' : days === 1 ? 'ieri' : `${days} giorni fa`;
 }
 
@@ -388,6 +389,6 @@ export function RuntimeTwinPatientNavigation({ items, active, lastVisit, today }
           aria-current={active === item.href.slice(1) ? 'location' : undefined}><span>{item.label}</span>{item.meta !== undefined ? <small>{item.meta}</small> : null}</a>)}
       </PatientSheetMenu>
     </div>
-    {lastVisit ? <small className={styles.lastVisit}>Ultima visita <time dateTime={lastVisit.date.toISOString()}>{lastVisit.date.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' })}</time>{today ? <> · <span>{elapsedSince(lastVisit.date, today)}</span></> : null}{lastVisit.author ? <> · <PrivacyBlur>{lastVisit.author}</PrivacyBlur></> : null}</small> : null}
+    {lastVisit ? <small className={styles.lastVisit}>Ultima visita <time dateTime={lastVisit.date.toISOString()}>{lastVisit.date.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Rome' })}</time>{today ? <> · <span>{elapsedSince(lastVisit.date, today)}</span></> : null}{lastVisit.author ? <> · <PrivacyBlur>{lastVisit.author}</PrivacyBlur></> : null}</small> : null}
   </nav>;
 }

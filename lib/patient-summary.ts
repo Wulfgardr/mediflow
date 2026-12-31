@@ -44,6 +44,7 @@ export type SummaryRow = Readonly<{
     label: string;
     title: string;
     detail?: string;
+    previous?: Readonly<{ detail: string; at: Date }>;
     date: Date | null;
     dates: readonly SummaryDate[];
     gaps?: readonly SummaryDateGap[];
@@ -338,13 +339,13 @@ function serviceSources(index: ProvenanceIndex, prescription: ServicePrescriptio
 function latestResults(input: PatientSummaryInput, index: ProvenanceIndex): SummaryRow[] {
     const values: SummaryRow[] = [];
     for (const [key, list] of bySeries(liveObservations(input))) {
-        const [latest] = list, previous = list.slice(1, 2);
-        const value = observationValue(latest);
+        const [latest, prior] = list;
+        const value = observationValue(latest), old = prior && observationValue(prior);
         values.push({
             key: `latest_value:${key}`, kind: 'latest_value', label: value.flag ? FLAG_LABELS[value.flag] : 'Ultimo valore', title: observationTitle(latest),
-            ...value, detail: [value.detail, ...previous.map(item => ['precedente', observationValue(item).detail, observationValue(item).flag, `misurata il ${recordDate(item.observedAt)!.toLocaleDateString('it-IT')}`].filter(Boolean).join(' '))].join(' · '),
-            ...dated([['misurata', latest.observedAt]]),
-            sources: sources(record('observations', latest.id), [...previous.map(item => record('observations', item.id)), ...sourcesForRecord(index, 'observation', latest.id)]),
+            ...value, ...dated([['misurata', latest.observedAt]]),
+            ...(old && { previous: { detail: [old.detail, old.flag].filter(Boolean).join(' '), at: recordDate(prior.observedAt)! } }),
+            sources: sources(record('observations', latest.id), [...list.slice(1, 2).map(item => record('observations', item.id)), ...sourcesForRecord(index, 'observation', latest.id)]),
         });
     }
     return [...values, ...reportRows(input, index)]

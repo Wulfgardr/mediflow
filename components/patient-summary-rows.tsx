@@ -26,33 +26,36 @@ export function VisitContextSwitch({ value }: { value: VisitContext }) {
 }
 
 const SECTION_ANCHORS: Partial<Record<Extract<SummarySource, { kind: 'record' }>['table'], string>> = {
-    therapies: '#terapie', observations: '#parametri', checkups: '#follow-up', service_prescriptions: '#prestazioni',
+    entries: '#diario', therapies: '#terapie', observations: '#parametri', checkups: '#follow-up', service_prescriptions: '#prestazioni',
     prosthetic_prescriptions: '#protesica', attachments: '#documenti',
 };
+
+const isDiaryEntry = (source: SummarySource): source is Extract<SummarySource, { kind: 'record' }> & { table: 'entries' } =>
+    source.kind === 'record' && source.table === 'entries';
+const opensSource = (source: SummarySource) => source.kind === 'document' || isDiaryEntry(source);
 
 export function summarySourceAnchor(source: SummarySource): string | null {
     if (source.kind === 'document') return null;
     if (source.table === 'patients') return source.kind === 'record' && source.field === 'exemptions' ? '#amministrazione' : '#clinica';
-    if (source.table === 'entries') return '#diario';
     return SECTION_ANCHORS[source.table] ?? null;
 }
 
 export function summarySourceHref(sheet: string, source: SummarySource): string {
     if (source.kind === 'document') return `${sheet}?documento=${encodeURIComponent(source.attachmentId)}`;
-    return sheet + (source.kind === 'record' && source.table === 'entries' ? `?voce=${encodeURIComponent(source.id)}` : summarySourceAnchor(source) ?? '');
+    return sheet + (isDiaryEntry(source) ? `?voce=${encodeURIComponent(source.id)}` : summarySourceAnchor(source) ?? '');
 }
 
 export function summarySourceLabel(source: SummarySource): string {
     if (source.kind === 'document') return source.page !== null ? `Documento, pagina ${source.page}` : 'Documento';
-    if (source.kind === 'record' && source.table === 'entries') return source.assessmentLabel ?? 'Diario';
+    if (isDiaryEntry(source)) return source.assessmentLabel ?? 'Diario';
     return 'Scheda';
 }
 
 export function SummarySourceButtons({ sources, open }: { sources: readonly SummarySource[]; open: SummarySourceTarget }) {
-    const linked = sources.filter(source => source.kind === 'document' || (source.kind === 'record' && source.table === 'entries'));
+    const linked = sources.filter(opensSource);
     if (!linked.length) return null;
     return <span className={styles.summarySources}>{linked.map(source => {
-        const key = source.kind === 'document' ? `${source.attachmentId}:${source.page}:${source.step}` : `entry:${source.kind === 'record' ? source.id : ''}`;
+        const key = source.kind === 'document' ? `${source.attachmentId}:${source.page}:${source.step}` : `entry:${source.id}`;
         const shared = { ...tooltipProps('Apre la fonte di questa riga'), className: styles.sourceLink, children: summarySourceLabel(source) };
         return typeof open === 'function' ? <button key={key} type="button" {...shared} onClick={() => open(source)} />
             : <Link key={key} {...shared} href={summarySourceHref(open.sheet, source)} />;
@@ -74,9 +77,9 @@ function RowBody({ row }: { row: SummaryRow }) {
         <span className={row.flag ? FLAG_CHIPS[row.flag] : row.kind === 'missing' ? styles.summaryMissingMark : styles.chipNeutralStatic}>{row.label}</span>
         <span className={styles.summaryText}>
             <strong><PrivacyBlur>{row.title}</PrivacyBlur></strong>
-            {row.detail ? <span><PrivacyBlur>{row.detail}</PrivacyBlur></span> : null}
+            {row.detail ? <span><PrivacyBlur>{row.detail}</PrivacyBlur><SummaryRowDates row={row} inline /></span> : <SummaryRowDates row={row} />}
+            {row.previous && <span>Precedente <PrivacyBlur>{row.previous.detail}</PrivacyBlur> · misurata il <SheetDate date={row.previous.at} /></span>}
             {row.children?.length ? <span>{formatCountLabel(row.children.length, 'voce ricavata', 'voci ricavate')}</span> : null}
-            <SummaryRowDates row={row} />
         </span>
     </>;
 }
@@ -85,7 +88,7 @@ export function SummaryRowAction({ row, open }: { row: SummaryRow; open: Summary
     const primary = row.sources[0];
     if (typeof open !== 'function') return <Link {...tooltipProps('Apre la fonte di questa riga')} className={styles.summaryRow} href={summarySourceHref(open.sheet, primary)}><RowBody row={row} /></Link>;
     const anchor = summarySourceAnchor(primary);
-    if (primary.kind === 'document' || (primary.kind === 'record' && primary.table === 'entries')) {
+    if (opensSource(primary)) {
         return <button {...tooltipProps('Apre la fonte di questa riga')} type="button" className={styles.summaryRow} onClick={() => open(primary)}><RowBody row={row} /></button>;
     }
     return anchor ? <a {...tooltipProps('Porta alla sezione della scheda')} className={styles.summaryRow} href={anchor}><RowBody row={row} /></a> : <span className={styles.summaryRow}><RowBody row={row} /></span>;
@@ -98,7 +101,7 @@ export function SummaryRegister({ name, rows, open, children }: { name: string; 
         <InkSectionHeading count={rows.length}>{name}</InkSectionHeading>
         <ul className={styles.summaryList}>{rows.map(row => <li key={row.key}>
             <SummaryRowAction row={row} open={open} />
-            {row.sources.length > 1 ? <SummarySourceButtons sources={row.sources.slice(1)} open={open} /> : null}
+            <SummarySourceButtons sources={row.sources.slice(1)} open={open} />
         </li>)}</ul>
         {children}
     </section>;

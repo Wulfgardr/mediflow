@@ -1,3 +1,4 @@
+import { italianDayInRome } from './clinical-date';
 import { formatCountLabel } from './format-count';
 import { SUMMARY_SECTION_TITLES, summarySection, type PatientSummary, type SummaryRow, type SummarySectionId } from './patient-summary';
 
@@ -25,7 +26,7 @@ export function summaryInFiveLines(summary: PatientSummary): readonly SummaryLin
         const rest = rows.slice(2), allergies = rest.filter(row => row.kind === 'allergy');
         const unread = missing.filter(row => reads.some(read => row.key === UNREAD + read));
         return {
-            id, title, shown: rows.slice(0, 2), rest, unread, empty: rows.length || unread.length ? null : empty.replace('VISITA', `${summary.lastVisit?.date.toLocaleDateString('it-IT')}`),
+            id, title, shown: rows.slice(0, 2), rest, unread, empty: rows.length || unread.length ? null : empty.replace('VISITA', summary.lastVisit ? italianDayInRome(summary.lastVisit.date) : ''),
             more: rest.length ? `+${rest.length}${allergies.length ? `, di cui ${formatCountLabel(allergies.length, 'allergia', 'allergie')}` : ''}` : null,
             hiddenAllergies: allergies.map(row => row.title).join(', '),
         };
