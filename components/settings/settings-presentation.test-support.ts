@@ -53,6 +53,7 @@ export function mountContract(file: string, name: string, options: {
     props?: Record<string, unknown>;
     imports?: Record<string, unknown>;
     globals?: Record<string, unknown>;
+    shallow?: boolean;
 } = {}) {
     const values = new Map<number, unknown>(Object.entries(options.states ?? {}).map(([key, value]) => [Number(key), value]));
     const refs = new Map<number, { current: unknown }>();
@@ -123,7 +124,8 @@ export function mountContract(file: string, name: string, options: {
     }
     function render() {
         cursor = 0; refCursor = 0; idCursor = 0; effects.length = 0;
-        return expand((testModule.exports[name] as (props: Record<string, unknown>) => unknown)(options.props ?? {}));
+        const tree = (testModule.exports[name] as (props: Record<string, unknown>) => unknown)(options.props ?? {});
+        return options.shallow ? tree : expand(tree);
     }
     return { render, values, effects };
 }

@@ -485,6 +485,9 @@ test('Dossier: cartella sintetica, aggiornamento di una scheda, nuova scheda da 
         expect(await attachmentCount(page, patientB)).toBe(5);
         expect((await observations(page, patientB)).filter((item) => item.patientId === patientB)).toHaveLength(1);
 
+        await expect(panel.getByTestId('dossier-document')).toHaveCount(0);
+        await panel.getByLabel('Scheda', { exact: true }).selectOption(patientB);
+        await expect(panel.getByTestId('dossier-document')).toHaveCount(5, { timeout: 30_000 });
         const receipt = await panel.getByTestId('dossier-receipt').textContent();
         for (const forbidden of [CF_A, CF_B, CF_C, 'Zcase', 'Zsample', 'esami.pdf', patientB]) expect(receipt).not.toContain(forbidden);
     } finally {
@@ -1096,6 +1099,38 @@ for (const { title, kind, readSql, cases } of preparedWriteCases) {
     });
 }
 
+isolatedTest('Dossier: cambiare scheda nello stesso documento azzera la ricerca e la revisione', async ({ page }) => {
+    const pin = '314159';
+    await bootstrapUnlockedSession(page, pin);
+    const first = await createPatient(page, fixtureTaxCode(545), { firstName: 'Qax', lastName: 'Esempio' });
+    const second = await createPatient(page, fixtureTaxCode(546), { firstName: 'Qaw', lastName: 'Esempio' });
+    const url = (id: string) => `/patients/import/dossier?patientId=${encodeURIComponent(id)}`;
+    await openUnlockedDocument(page, url(first), pin);
+    const panel = page.getByTestId('dossier-import');
+    const search = panel.getByRole('searchbox');
+    const started = await page.evaluate(() => performance.timeOrigin);
+    const verify = async (id: string, name: string, other: string) => {
+        await expect(page).toHaveURL(url(id));
+        await expect(panel.getByRole('combobox', { name: 'Scheda', exact: true })).toHaveValue(id);
+        await expect(panel.getByTestId('dossier-review-patient')).toContainText(name);
+        await expect(panel.getByTestId('dossier-review-patient')).not.toContainText(other);
+        await expect(panel.getByTestId('dossier-empty')).toBeVisible();
+        await expect(search).toHaveValue('');
+        expect(await page.evaluate(() => performance.timeOrigin)).toBe(started);
+    };
+    await verify(first, 'Esempio Qax', 'Esempio Qaw');
+    await search.fill('Qax');
+    await page.evaluate(href => {
+        const next = Reflect.get(window, 'next');
+        if (typeof next?.router?.push !== 'function') throw new Error('Navigazione non pronta');
+        next.router.push(href);
+    }, url(second));
+    await verify(second, 'Esempio Qaw', 'Esempio Qax');
+    await search.fill('Qaw');
+    await page.goBack();
+    await verify(first, 'Esempio Qax', 'Esempio Qaw');
+});
+
 isolatedTest('Dossier WUL-1055: separa gli originali, salva nelle due schede e riprende dalla fonte verificata', async ({ page, isolatedRuntime }, info) => {
     isolatedTest.setTimeout(150_000);
     const pin = '314159';
@@ -1145,13 +1180,20 @@ isolatedTest('Dossier WUL-1055: separa gli originali, salva nelle due schede e r
             const save = group.getByRole('button', { name: 'Salva 1 originale nella scheda', exact: true });
             await expect(destination).toHaveValue(patientId);
             await destination.selectOption(patientId === firstId ? secondId : firstId);
+            await expect(panel.getByTestId('dossier-document')).toHaveCount(0);
+            await expect(panel.getByLabel('Scheda', { exact: true })).toHaveValue('');
             await expect(group).toHaveAttribute('data-identity', 'discordant');
             await expect(save).toBeDisabled();
             await destination.selectOption(patientId);
             await group.getByLabel('Ho controllato le fonti e confermo che appartengono alla scheda scelta.').check();
             await save.click();
             await expect(group.getByTestId('dossier-acquire-outcome')).toHaveText('Originale salvato e riletto identico', { timeout: 60_000 });
+            await expect(panel.getByTestId('dossier-document')).toHaveCount(1);
+            await expect(panel.getByTestId('dossier-review-patient')).toContainText(patientId === firstId ? 'Esempio Qax' : 'Esempio Qaw');
         }
+        await page.getByRole('button', { name: 'Attiva modalità riservata', exact: true }).click();
+        await expect(panel.getByTestId('dossier-review-patient').locator('[data-privacy-masked="true"]')).toHaveCount(1);
+        await page.getByRole('button', { name: 'Disattiva modalità riservata', exact: true }).click();
         await isolatedRuntime.restart();
         await page.reload();
         await unlockIfNeeded(page, pin);
@@ -1168,6 +1210,8 @@ isolatedTest('Dossier WUL-1055: separa gli originali, salva nelle due schede e r
             await expect(sourceText).not.toContainText('Nota di stampa');
         }
         await panel.getByTestId('dossier-folder').setInputFiles(root);
+        await expect(panel.getByTestId('dossier-document')).toHaveCount(0);
+        await expect(panel.getByLabel('Scheda', { exact: true })).toHaveValue('');
         await expect(groups.getByTestId('dossier-source')).toHaveAttribute('data-source-status', 'blocked', { timeout: 60_000 });
         expect(await attachmentCount(page, firstId)).toBe(1);
         expect(await attachmentCount(page, secondId)).toBe(1);

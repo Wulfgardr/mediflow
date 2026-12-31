@@ -1,0 +1,317 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import * as reportWait from '../lib/report-wait.ts';
+import * as identity from '../lib/patient-identity.ts';
+import * as formatCount from '../lib/format-count.ts';
+import { element, find, flatten, mountContract, text, type TestNode } from './settings/settings-presentation.test-support.ts';
+
+type Guard = { isCurrent: () => boolean };
+const person = (id: string, firstName: string) => ({ id, firstName, lastName: 'Sintetica', taxCode: '', birthDate: '1980-01-01', diagnoses: [], exemptions: [] });
+const A = person('a', 'Qax'), B = person('b', 'Qaw'), C = person('c', 'Qav');
+const settled = async () => { for (let turn = 0; turn < 12; turn++) await new Promise(resolve => setImmediate(resolve)); };
+const nothing = () => null;
+
+function call(value: unknown, ...args: unknown[]): unknown {
+    assert.ok(typeof value === 'function');
+    return value(...args);
+}
+
+type Options = { staged?: boolean; reading?: Promise<void>; scope?: Promise<void>; patients?: typeof A[]; archived?: typeof A; missing?: boolean; broken?: boolean };
+async function workspace(initialPatientId: string | null = A.id, options: Options = {}) {
+    const net = { inventories: 0, settled: 0, serial: 0, patients: options.patients ?? [A, B], reads: new Array<string>(), reading: options.reading ?? Promise.resolve(), writing: Promise.resolve(), saves: new Array<Guard>() };
+    class Known extends Error {}
+    const group = { key: 'g', sources: [{ key: 's', sha256: 'sha', status: 'ready', fileName: 'referto.pdf', relativePath: 'referto.pdf', taxCodes: [], facts: [],
+        classification: { reason: '' }, extraction: { state: 'stored_only' }, file: {} }] };
+    const document = (id: string) => ({ attachment: { id: `doc-${id}`, patientId: id, currentness: { revision: 1, freshnessEpoch: 1 } }, record: { source: { sha256: 'sha' }, facts: [] } });
+    const write = async (_ports: unknown, input: Guard) => {
+        net.saves.push(input);
+        await net.writing;
+        if (!input.isCurrent()) throw new Known('annullata');
+        return { applied: [], outcomes: [] };
+    };
+    const stub = (...names: string[]) => Object.fromEntries(names.map(name => [name, nothing]));
+    const mounted = mountContract('components/dossier-import-panel.tsx', 'DossierFolderReview', {
+        shallow: true, props: { initialPatientId },
+        imports: {
+            '@/lib/patient-identity': identity, '@/lib/format-count': formatCount, '@/lib/report-wait': reportWait,
+            'react-dom': { flushSync: (run: () => void) => run() },
+            '@/lib/domain/documents/dossier-admission': { DOSSIER_ADMISSION_LABEL: {} },
+            '@/components/dossier-separation': stub('DossierSeparation'),
+            '@/components/dossier-evidence': stub('DossierEvidenceText', 'splitDossierPassage'),
+            '@/components/kree8/kree8-workspace-shell': stub('Kree8WorkspaceShell'),
+            '@/components/privacy-blur': { default: 'privacy-blur' },
+            './dossier-cda-evidence': stub('DossierCdaEvidence'),
+            '@/lib/domain/documents/dossier-cda-facts': stub('cdaFactIsSupported', 'dossierCdaReferences'),
+            '@/components/ui/confirm-dialog': { useConfirm: () => async () => ({ confirmed: true }) },
+            './dossier-acquisition-review': stub('DossierAcquisitionReview'),
+            './dossier-acquisition-coverage': { dossierReviewCoverage: () => ({ complete: false, gaps: [] }) },
+            './dossier-acquisition-presentation': stub('acquisitionEvidence'),
+            './dossier-source-button': stub('DossierSourceButton'),
+            './report-wait-choice': stub('PatientReportWaits', 'ReportWaitChoice'),
+            '@/components/security-provider': { useSecurity: () => ({ isAuthenticated: true, isLocked: false, user: { id: 'medico' }, authRecoveryState: 'ready' }) },
+            '@/components/patient-document-create': { default: nothing },
+            '@/components/dossier-batch-patients': { default: 'batch' },
+            '@/lib/dossier-batch-patients': { dossierBatchProposals: () => [] },
+            '@/lib/dossier-batch-patient-client': { readDossierBatchScope: async () => { await options.scope; return 'ambito'; } },
+            '@/components/first-visit-recorder': stub('FirstVisitRecorder'),
+            '@/components/dossier-backup-proposal': { ...stub('DossierBackupProposal'), dossierBackupProposed: () => false },
+            '@/lib/dossier-backup-gate': stub('dossierCreationSource'),
+            '@/lib/dossier-new-patient-entry': { dossierCreationCandidates: () => [] },
+            '@/lib/db': { db: { getSessionReadSignal: () => new AbortController().signal, isKeySet: () => true } },
+            '@/lib/document-dossier-ports': { createDossierPorts: () => ({ listPatients: async () => net.patients, getPatient: async (id: string) =>
+                net.patients.find(patient => patient.id === id) ?? (options.archived?.id === id ? options.archived : undefined) }) },
+            '@/lib/hooks/use-report-waits': { useReportWaits: () => ({ open: [], settled: [] }), unconfirmedReportWaits: () => '', settleAcquiredWaits: async () => '' },
+            '@/lib/document-dossier-session': {
+                DossierAbortedError: Known, DossierAdmissionBlocked: Known, DossierIdentityBlocked: Known, DossierStaleError: Known, DossierWriteInFlight: Known,
+                buildDossierInventory: async () => { net.inventories++; return [group]; }, acquireDossierGroup: write, dossierGroupDestination: (_group: object, _patients: object, link?: string) => link ?? '',
+                dossierImportedShas: async () => new Set(), evaluateDraftGroupIdentity: () => ({ status: 'no_document_cf', blocking: false, message: '', candidatePatientIds: [], documentPatientCodes: [] }),
+                markImportedSources: (value: object) => value, loadDossierAcquisition: async () => null,
+                loadPatientDossier: async (_ports: object, id: string) => {
+                    net.reads.push(id); const serial = ++net.serial;
+                    await net.reading;
+                    if (options.broken) throw new Error('lettura');
+                    if (options.missing || !net.patients.some(patient => patient.id === id) && options.archived?.id !== id) return null;
+                    return { serial, patient: [A, B, C].find(item => item.id === id), documents: [document(id)], invalidDocuments: 0, assessments: new Map(), exemptionCodes: new Set() };
+                },
+                saveDossierReview: write, applyDossierDocument: write, acceptVerifiedAndApply: write,
+            },
+            '@/lib/domain/documents/dossier-import': { DOSSIER_FACT_KIND_LABELS: {}, DOSSIER_GAP_LABELS: {}, isWrittenOutcome: () => false,
+                buildDossierReceipt: () => ({ measuredStoredBytes: {} }) },
+            '@/lib/domain/documents/dossier-prepared': { PREPARED_CHECK_LABELS: {} },
+            '@/lib/ai-labels': {},
+            '@/lib/dossier-pending-selection': { stagedDossierSelection: (id: string) => options.staged && id === A.id ? { patientId: id, files: [], declaredTaxCode: '', unread: 0 } : null, settleDossierSelection: () => { net.settled++; } },
+            '@/lib/dossier-folder-settlement': {},
+            '@/lib/territorial-pack-client': { useTerritorialPacks: () => ({ lombardy: false }) },
+            '@/components/fse-folder-button': { default: nothing },
+            './diagnosis-code-choice': stub('DiagnosisCodeChoice'),
+        },
+        globals: { window: { addEventListener: nothing, removeEventListener: nothing }, console },
+    });
+    const draw = () => {
+        const [active] = flatten(mounted.render());
+        return call(active?.type, active?.props);
+    };
+    const named = (name: string) => (node: TestNode) => typeof node.type === 'function' && node.type.name === name;
+    const review = () => flatten(draw()).find(named('DossierReview'));
+    const person = () => {
+        const view = review()?.props.view;
+        return [A, B, C].find(item => typeof view === 'object' && view !== null && 'patient' in view && view.patient === item);
+    };
+    const opened = () => {
+        const node = review();
+        assert.ok(node);
+        return { reload: () => call(node.props.reload), tree: call(node.type, node.props) };
+    };
+    draw();
+    for (const effect of [...mounted.effects]) effect();
+    await settled();
+    return {
+        net, draw, person, opened, serial: () => {
+            const view = review()?.props.view;
+            return typeof view === 'object' && view && 'serial' in view ? view.serial : undefined;
+        },
+        document: () => find(opened().tree, named('DossierDocument')).props,
+        pick: (label: string, id: string) => call(find(draw(), node => named('PatientPicker')(node) && node.props.label === label).props.onChange, id),
+        files: () => call(find(draw(), node => node.props['data-testid'] === 'dossier-files').props.onChange,
+            { currentTarget: { files: [{ name: 'altro.pdf', size: 1, type: 'application/pdf', lastModified: 1 }], value: '' } }),
+        refresh: () => call(find(draw(), node => node.type === 'batch').props.onCreated, {}),
+    };
+}
+type Workspace = Awaited<ReturnType<typeof workspace>>;
+const departures: [string, (page: Workspace) => unknown][] = [
+    ['cambia la scheda della revisione', page => page.pick('Scheda', B.id)],
+    ['svuota la scheda della revisione', page => page.pick('Scheda', '')],
+    ['cambia la scheda di destinazione', page => page.pick('Scheda di destinazione', B.id)],
+    ['sceglie altri file', page => page.files()],
+    ['la scheda non è più nell’elenco', async page => { page.net.patients = [B]; await page.refresh(); }],
+];
+
+async function ready() {
+    const page = await workspace(null);
+    page.files();
+    await settled();
+    page.pick('Scheda', A.id);
+    await settled();
+    assert.equal(page.person(), A);
+    return page;
+}
+
+for (const [name, leave] of departures) {
+    test(`${name}: la revisione aperta si annulla e una scrittura in attesa si ferma`, async () => {
+        for (const start of [
+            (page: Workspace) => call(page.document().onSave, (record: unknown) => record),
+            (page: Workspace) => call(page.document().onApply),
+        ]) {
+            const page = await ready();
+            const writing = Promise.withResolvers<void>();
+            page.net.writing = writing.promise;
+            void start(page);
+            const reads = page.net.reads.filter(id => id === A.id).length;
+            await leave(page);
+            await settled();
+            assert.equal(page.net.saves[0]?.isCurrent(), false);
+            writing.resolve();
+            await settled();
+            assert.equal(page.net.reads.filter(id => id === A.id).length, reads);
+            assert.notEqual(page.person(), A);
+        }
+    });
+
+    test(`${name}: una rilettura tardiva non riporta la revisione precedente`, async () => {
+        const page = await ready();
+        const { reload } = page.opened();
+        const reading = Promise.withResolvers<void>();
+        page.net.reading = reading.promise;
+        void reload();
+        await leave(page);
+        const reads = page.net.reads.length;
+        void reload();
+        await settled();
+        assert.equal(page.net.reads.length, reads);
+        reading.resolve();
+        await settled();
+        assert.notEqual(page.person(), A);
+    });
+}
+
+test('la revisione mostra sempre il nome della persona, coperto in modalità riservata', async () => {
+    const page = await workspace();
+    const line = find(page.draw(), node => node.props['data-testid'] === 'dossier-review-patient');
+    assert.match(text(line), /Sintetica Qax/u);
+    assert.match(text(find(line, node => node.type === 'privacy-blur')), /Sintetica Qax/u);
+});
+
+test('senza un cambio la revisione resta aperta e salva', async () => {
+    const page = await ready();
+    await call(page.document().onSave, (record: unknown) => record);
+    await settled();
+    assert.deepEqual([page.net.saves.length, page.net.reads], [1, [A.id, A.id]]);
+    assert.equal(page.person(), A);
+});
+
+const saveOf = (page: Workspace) => {
+    const node = flatten(page.draw()).find(item => typeof item.props.children === 'function' && 'patientId' in item.props && 'choices' in item.props);
+    assert.ok(node);
+    return find(call(node.props.children, {}), item => typeof item.props.onClick === 'function').props.onClick;
+};
+
+test('selezione in attesa, preparata per A non parte se durante la lettura si passa a B', async () => {
+    const reading = Promise.withResolvers<void>();
+    const page = await workspace(A.id, { staged: true, reading: reading.promise });
+    page.pick('Scheda', B.id);
+    reading.resolve(); await settled();
+    assert.equal(page.net.inventories, 0);
+    assert.equal(page.net.settled, 0);
+    assert.equal(page.person(), B);
+});
+test('selezione in attesa, senza cambio parte una volta e viene consumata', async () => {
+    const page = await workspace(A.id, { staged: true });
+    assert.deepEqual([page.net.inventories, page.net.settled, page.person()], [1, 1, A]);
+});
+test('ritorno alla prima scheda, la prima lettura di A arriva per ultima e non sostituisce la seconda', async () => {
+    const page = await workspace(null);
+    page.files(); await settled();
+    const first = Promise.withResolvers<void>(); page.net.reading = first.promise;
+    page.pick('Scheda', A.id);
+    page.net.reading = Promise.resolve();
+    page.pick('Scheda', B.id);
+    page.pick('Scheda', A.id); await settled();
+    const shown = page.serial(); assert.ok(shown);
+    first.resolve(); await settled();
+    assert.equal(page.serial(), shown);
+});
+test('una scheda assente dall’elenco non resta in revisione', async () => {
+    const page = await workspace(A.id, { patients: [B] });
+    assert.equal(page.person(), undefined);
+});
+test('la scheda assente non consuma la selezione preparata', async () => {
+    const page = await workspace(A.id, { patients: [B], staged: true });
+    assert.deepEqual([page.net.inventories, page.net.settled], [0, 0]);
+});
+test('un elenco tardivo non chiude la scheda creata dopo né ferma la sua scrittura', async () => {
+    const scope = Promise.withResolvers<void>();
+    const page = await workspace(null, { patients: [A], scope: scope.promise });
+    page.net.patients = [A, C];
+    page.files(); await settled();
+    page.pick('Scheda', C.id); await settled();
+    const writing = Promise.withResolvers<void>(); page.net.writing = writing.promise;
+    void call(page.document().onSave, (record: unknown) => record);
+    scope.resolve(); await settled();
+    const alive = page.net.saves[0]?.isCurrent();
+    writing.resolve(); await settled();
+    assert.equal(alive, true);
+});
+test('la risposta della creazione non ferma il salvataggio avviato dopo', async () => {
+    const page = await workspace(null);
+    page.files(); await settled();
+    page.pick('Scheda di destinazione', A.id); await settled();
+    const start = () => find(page.draw(), node => typeof node.type === 'function' && node.type.name === 'NewPatientFromDocument').props;
+    call(start().onStart, 's');
+    const create = start();
+    const writing = Promise.withResolvers<void>(); page.net.writing = writing.promise;
+    call(saveOf(page));
+    assert.equal(page.net.saves.length, 1);
+    page.net.patients = [A, B, C];
+    await call(create.onCreated, C.id);
+    const alive = page.net.saves[0]?.isCurrent();
+    writing.resolve(); await settled();
+    assert.equal(alive, true);
+});
+
+for (const options of [{ missing: true }, { broken: true }]) {
+    test(`se il dossier è ${'missing' in options ? 'assente' : 'illeggibile'} la selezione resta disponibile`, async () => {
+        const page = await workspace(A.id, { ...options, staged: true });
+        assert.deepEqual([page.net.inventories, page.net.settled, page.person()], [0, 0, undefined]);
+    });
+}
+
+test('la creazione confermata collega la nuova scheda se la destinazione non è cambiata', async () => {
+    const page = await workspace(null);
+    page.files(); await settled();
+    const start = () => find(page.draw(), node => typeof node.type === 'function' && node.type.name === 'NewPatientFromDocument').props;
+    call(start().onStart, 's');
+    page.net.patients = [A, B, C];
+    await call(start().onCreated, C.id);
+    assert.equal(find(page.draw(), node => node.props.label === 'Scheda di destinazione').props.value, C.id);
+});
+
+for (const staged of [false, true]) {
+    test(`la scheda archiviata aperta dal suo indirizzo resta leggibile${staged ? ' con una selezione preparata' : ''}`, async () => {
+        const page = await workspace(A.id, { patients: [B], archived: A, staged });
+        assert.equal(page.person(), A);
+        assert.equal(page.net.settled, Number(staged));
+        const picker = (label: string) => {
+            const patients = find(page.draw(), node => node.props.label === label).props.patients;
+            assert.ok(Array.isArray(patients));
+            return [...patients];
+        };
+        assert.deepEqual(picker('Scheda'), [B, A]);
+        if (staged) assert.deepEqual(picker('Scheda di destinazione'), [B]);
+        page.pick('Scheda', B.id); await settled();
+        assert.equal(page.person(), B);
+        assert.deepEqual(picker('Scheda'), [B]);
+    });
+}
+
+test('la scheda iniziale eliminata durante la revisione si chiude', async () => {
+    const page = await workspace(A.id);
+    assert.equal(page.person(), A);
+    page.net.patients = [B];
+    await page.refresh(); await settled();
+    assert.equal(page.person(), undefined);
+});
+
+test('la scheda creata dopo un’altra azione compare fra le destinazioni', async () => {
+    const page = await workspace(null);
+    page.files(); await settled();
+    const form = () => find(page.draw(), node => typeof node.type === 'function' && node.type.name === 'NewPatientFromDocument').props;
+    call(form().onStart, 's');
+    page.pick('Scheda', A.id); await settled();
+    page.net.patients = [A, B, C];
+    await call(form().onCreated, C.id); await settled();
+    const picker = find(page.draw(), node => node.props.label === 'Scheda di destinazione').props;
+    assert.equal(page.person(), A);
+    assert.equal(picker.value, '');
+    assert.ok(Array.isArray(picker.patients));
+    assert.deepEqual([...picker.patients], [A, B, C]);
+});

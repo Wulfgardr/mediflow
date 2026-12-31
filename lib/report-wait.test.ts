@@ -194,6 +194,14 @@ test('la chiusura porta la versione del documento letta e si ferma se l’origin
     assert.deepEqual(replaced.sent, []);
 });
 
+test('se la revisione si annulla durante la rilettura del documento nessuna attesa cambia', async t => {
+    const { sent, ports } = host(t);
+    let current = true;
+    ports.readAttachmentBytes = async () => { current = false; return new Uint8Array([1]); };
+    await settleReportWaits(ports, 'p', stored, 'letto', [abdomen, blood], new AbortController().signal, () => current);
+    assert.deepEqual(sent, []);
+});
+
 test('un documento già in scheda chiude solo se è ancora il file scelto', async t => {
     const reused = { key: 'k', status: 'reused', attachmentId: 'doc', verified: true } as const;
     for (const record of ['altro', 'letto']) {
