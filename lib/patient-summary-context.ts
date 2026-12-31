@@ -41,6 +41,7 @@ export function describeSummarySource(source: SummarySource): string {
 function rowText(row: SummaryRow): string {
     return [
         `${row.label}: ${row.title}`, row.detail, row.flag, ...row.dates.map(describeSummaryDate), ...(row.gaps ?? []).map(gap => SUMMARY_DATE_GAP_LABELS[gap]),
+        row.previous && `precedente ${row.previous.detail} misurata il ${isoDay(row.previous.at)}`,
     ].filter(Boolean).join(' · ');
 }
 

@@ -39,20 +39,22 @@ export function PatientSheetSources({ patientId, selection, entries, data, loadi
     const file = !loading && !error && source?.kind === 'document' ? files?.find(item => item.id === source.id) : undefined;
     const entry = source?.kind === 'entry' ? entries?.find(item => item.id === source.id && item.patientId === patientId && !item.deletedAt) : undefined;
     const registered = recordDate(entry?.createdAt);
+    const kind = entry && diaryTypeLabel(entry.type);
     const widePdf = Boolean(draftPreview && file?.type === 'application/pdf');
     const pane = useCallback((element: HTMLDivElement | null) => { if (source && !widePdf) element?.focus(); }, [source, widePdf]);
     const closePane = () => { close(); onCloseSource?.(); };
     return <section aria-label="Documenti recenti" data-source-open={Boolean(source) && !widePdf}>
         {source ? <div ref={pane} tabIndex={-1} className={styles.sourcePane}>
             {file ? <DocumentOriginal key={file.id} patientId={patientId} attachment={file}
-                inline={!widePdf} closeLabel={widePdf ? undefined : closeLabel} draftPreview={widePdf ? draftPreview : undefined}
+                inline={!widePdf} closeLabel={widePdf ? 'Chiudi documento' : closeLabel ?? 'Chiudi documento'} draftPreview={widePdf ? draftPreview : undefined}
                 onClose={closePane} onRefreshList={() => { closePane(); onRefresh(); }} />
                 : <>
-                    <button type="button" className="mf-button-secondary" onClick={closePane}>{closeLabel ?? 'Chiudi'}</button>
+                    <button type="button" className="mf-button-secondary" onClick={closePane}>{closeLabel ?? (source.kind === 'entry' ? 'Chiudi voce del diario' : 'Chiudi documento')}</button>
                     {entry ? <section aria-label="Voce del diario">
                         <InkSectionHeading><PrivacyBlur>{entry.title}</PrivacyBlur></InkSectionHeading>
-                        <p>{diaryTypeLabel(entry.type)}{registered ? <> · Registrata il <SheetDate date={registered} /></> : null}
-                            {entry.recordedBy ? <> · <PrivacyBlur>{entry.recordedBy}</PrivacyBlur></> : null}</p>
+                        <p className={styles.sourceDetails}>{(isPrivacyMode || entry.title.trim() !== kind) && <span>{kind} </span>}
+                            {registered && <span>Registrata il <SheetDate date={registered} /> </span>}
+                            {entry.recordedBy && <PrivacyBlur>{entry.recordedBy}</PrivacyBlur>}</p>
                         <PrivacyBlur><ClinicalRichTextContent content={entry.content} /></PrivacyBlur>
                     </section> : <p role="status">{loading && source.kind === 'document' ? 'Caricamento del documento…' : 'Fonte non disponibile.'}</p>}
                 </>}

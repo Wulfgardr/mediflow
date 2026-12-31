@@ -3,6 +3,8 @@
 import { Fragment, type ReactNode, type Ref } from 'react';
 import { Activity, Heart, Pill, type LucideIcon } from 'lucide-react';
 import type { Checkup, Diagnosis, Observation, Therapy } from '@/lib/db';
+import { recordDate } from '@/lib/patient-therapy-changes';
+import { italianDayInRome } from '@/lib/clinical-date';
 import { formatCountLabel } from '@/lib/format-count';
 import { UNCERTAIN_NUMBER } from '@/lib/observation-range';
 import { projectQuadroMeasures } from '@/lib/patient-quadro';
@@ -70,9 +72,8 @@ function Section<T>({ name, read, count, empty, children, icon: Icon, action, sh
 }
 
 function DateCell({ date, prefix = '', missing = null }: { date?: Date | null; prefix?: string; missing?: string | null }) {
-    const value = date ? new Date(date) : null;
-    if (!value || !Number.isFinite(value.getTime())) return missing;
-    return <time dateTime={value.toISOString()}>{prefix}{value.toLocaleDateString('it-IT')}</time>;
+    const value = recordDate(date);
+    return value ? <time dateTime={value.toISOString()}>{prefix}{italianDayInRome(value)}</time> : missing;
 }
 
 const outOfRange = { tone: register.critical, spoken: reading.visuallyHidden };

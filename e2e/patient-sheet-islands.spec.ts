@@ -5,6 +5,8 @@ import { expect, test, type Page } from '@playwright/test';
 import { diaryEntrySealer } from './fixtures/sealed-diary-entry';
 import { assertNoHorizontalOverflow, bootstrapUnlockedSession, openUnlockedDocument } from './utils';
 
+declare const axe: typeof import('axe-core');
+
 test.describe.configure({ retries: 0 });
 
 test.beforeEach(({ baseURL }) => {
@@ -54,7 +56,7 @@ async function seedReturningPatient(page: Page, { sparse = false } = {}) {
             kept.push((await post('therapies', { patientId: patient.id, drugName, atc, dosage, status: 'active', startDate: '2020-06-02T09:00:00Z' })).id);
         }
         await post('entries', { patientId: patient.id, type: 'phone', date: phone, title: 'Telefonata con la figlia', content: 'Potassio 5,6: sospeso spironolattone. Ricontrollo elettroliti tra 7 giorni.' });
-        await post('entries', { patientId: patient.id, type: 'access', date: phone, title: 'Nota ADI', content: 'Edemi declivi ++, peso 71,4 kg. Concordato controllo del peso quotidiano.' });
+        await post('entries', { patientId: patient.id, type: 'access', date: phone, title: 'Accesso', content: 'Edemi declivi ++, peso 71,4 kg. Concordato controllo del peso quotidiano.' });
         await post('entries', { patientId: patient.id, type: 'note', date: phone, title: 'Esami', content: 'Esami del 10/11 acquisiti in cartella.' });
         const measures = [];
         const previous = [];
@@ -125,12 +127,23 @@ async function islandContract(page: Page) {
 }
 
 test('isole del riepilogo: ritorno con variazioni, dettaglio, fonte e due temi', async ({ page }) => {
+    await page.addInitScript({ path: join(process.cwd(), 'node_modules/axe-core/axe.min.js') });
     await page.setViewportSize({ width: 1320, height: 880 });
     await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
     const { patient } = await seedReturningPatient(page);
     await openUnlockedDocument(page, `/patients/${patient.id}/modules`);
     const changes = page.getByRole('region', { name: 'Variazioni dall’ultima visita', exact: true });
     await expect(changes).toContainText('Spironolattone 25 mg cpr');
+    const weight = page.getByRole('group', { name: 'Ultimi risultati', exact: true }).getByRole('listitem').filter({ hasText: '71,4 kg' });
+    await expect(weight).toHaveCount(1);
+    const readings = weight.locator('a > span > span').filter({ has: page.locator('time') });
+    await expect(readings).toHaveCount(2);
+    for (const [index, value, date] of [[0, '71,4 kg', at(8)], [1, '70,2 kg', visitAt]] as const) {
+        const reading = readings.nth(index);
+        await expect(reading).toContainText(value);
+        await expect(reading.locator('time')).toHaveCount(1);
+        expect((await reading.locator('time').getAttribute('datetime'))?.slice(0, 19)).toBe(date.toISOString().slice(0, 19));
+    }
     await expect(page.locator('#diario')).toContainText('sospeso spironolattone');
 
     for (const theme of ['light', 'dark'] as const) {
@@ -169,7 +182,20 @@ test('isole del riepilogo: ritorno con variazioni, dettaglio, fonte e due temi',
     await expect(spironolattone).toContainText('Stato attuale: Sospesa');
     const state = spironolattone.locator('dt').filter({ hasText: 'Stato attuale' }).locator('..').locator('dd');
     await expect(state).toHaveText('Sospesa');
-    await spironolattone.getByRole('button', { name: 'Altri dettagli' }).click();
+    const toggle = spironolattone.getByRole('button', { name: 'Altri dettagli' });
+    await toggle.focus();
+    await toggle.press('Enter');
+    await expect(toggle).toHaveCount(0);
+    const expanded = spironolattone.getByRole('button', { name: 'Meno dettagli' });
+    await expect(expanded).toHaveAttribute('aria-expanded', 'true');
+    await expect(expanded).toBeFocused();
+    expect.soft(await spironolattone.locator('dl > div').evaluateAll(nodes =>
+        nodes.every(node => node.firstElementChild?.tagName === 'DT' && node.lastElementChild?.tagName === 'DD'))).toBe(true);
+    const violations = await spironolattone.evaluate(async node => {
+        const result = await axe.run(node, { runOnly: ['definition-list', 'dlitem', 'button-name', 'aria-valid-attr-value', 'aria-allowed-attr'] });
+        return result.violations.map(issue => issue.id);
+    });
+    expect(violations).toEqual([]);
     await expect(spironolattone.locator('dt').filter({ hasText: 'Posologia registrata' }).locator('..')).toContainText('1 cp al mattino');
     await spironolattone.getByRole('button', { name: 'Meno dettagli' }).click();
     await expect(spironolattone.locator('dt').filter({ hasText: 'Prima' }).locator('..')).toContainText('Non conservato.');
@@ -183,10 +209,45 @@ test('isole del riepilogo: ritorno con variazioni, dettaglio, fonte e due temi',
     await sourceButton.click();
     await expect(page.getByRole('region', { name: 'Voce del diario' })).toContainText('sospeso spironolattone');
     await shot(page, 'fonte-1320-light');
-    await page.getByRole('button', { name: 'Chiudi', exact: true }).click();
+    const pane = page.getByRole('region', { name: 'Voce del diario' });
+    await expect(pane).toContainText('Telefonata con la figlia');
+    await expect(pane.locator('p').first()).toContainText(/Telefonata\s.*Registrata il/u);
+    await expect(page.getByRole('button', { name: 'Chiudi voce del diario', exact: true })).toHaveCount(1);
+    await page.getByRole('button', { name: 'Chiudi voce del diario', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Voce del diario' })).toHaveCount(0);
     await expect(sourceButton).toBeVisible();
     await expect(sourceButton).toBeFocused();
+    const access = spironolattone.getByRole('button', { name: /Diario del.*Accesso/ });
+    await access.click();
+    await expect(pane).toContainText('Edemi declivi');
+    await expect(pane).toContainText('Registrata il');
+    expect.soft((await pane.innerText()).match(/Accesso/gu)).toHaveLength(1);
+    const heading = page.getByRole('heading', { name: /Documenti recenti/ }).first();
+    const bottom = await pane.evaluate(el => el.getBoundingClientRect().bottom);
+    expect.soft(await heading.evaluate(el => el.getBoundingClientRect().top) - bottom).toBeGreaterThanOrEqual(16);
+    await page.getByRole('button', { name: 'Chiudi voce del diario', exact: true }).click();
+    await expect(access).toBeFocused();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await access.click();
+    await expect(pane).toContainText('Edemi declivi');
+    await page.getByRole('button', { name: 'Attiva modalità riservata', exact: true }).click();
+    await expect(pane.locator('p').first()).toContainText(/Accesso\s.*Registrata il/u);
+    const mask = pane.locator('[data-privacy-masked="true"]').filter({ hasText: 'Edemi declivi' });
+    await expect(mask.locator('[aria-hidden="true"][inert]')).toContainText('Edemi declivi');
+    await expect(mask).toHaveCSS('user-select', 'none');
+    const exposed = await pane.evaluate(region => {
+        const copy = region.cloneNode(true);
+        if (!(copy instanceof HTMLElement)) throw new Error('Manca la voce del diario');
+        copy.querySelectorAll('[data-privacy-masked="true"] [aria-hidden="true"][inert]').forEach(node => node.remove());
+        return copy.textContent;
+    });
+    expect(exposed).not.toContain('Edemi declivi');
+    const blur = await mask.evaluate(node => Number(/blur\(([\d.]+)px\)/u.exec(getComputedStyle(node).filter)?.[1]));
+    expect(blur).toBeGreaterThanOrEqual(8);
+    await page.getByRole('button', { name: 'Disattiva modalità riservata', exact: true }).click();
+    await page.getByRole('button', { name: 'Chiudi voce del diario', exact: true }).click();
+    await expect(access).toBeFocused();
+    await page.setViewportSize({ width: 1320, height: 900 });
 
     const middle = page.locator('[data-record-tray="cambiato"]');
     const before = await middle.evaluate(node => ({ box: node.getBoundingClientRect().toJSON(), scrollable: node.scrollHeight > node.clientHeight }));

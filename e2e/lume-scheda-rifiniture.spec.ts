@@ -114,7 +114,7 @@ test('scheda paziente: schede aperte, testata, diario e sezioni restano nel sist
     const tabs = openRecords.locator(':scope > [data-active]');
     await expect(tabs).toHaveCount(3);
     const geometry = await tabs.evaluateAll(nodes => nodes.map(node => {
-        const style = getComputedStyle(node);
+        const style = getComputedStyle(node, '::before');
         const box = node.getBoundingClientRect();
         return { radius: parseFloat(style.borderTopLeftRadius), border: style.borderTopWidth, left: box.left, right: box.right,
             background: style.backgroundColor, active: node.getAttribute('data-active') === 'true' };

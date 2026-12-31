@@ -1,4 +1,5 @@
 import type { ProstheticPrescription, ServicePrescription, Therapy } from '@/lib/db';
+import { clinicalDayInRome as isoDay } from './clinical-date';
 import { recordDate } from './patient-therapy-changes';
 
 export type SummaryDateRole =
@@ -32,9 +33,7 @@ export type SummaryDate = Readonly<{ role: SummaryDateRole; at: Date }>;
 
 export type SummaryDating = Readonly<{ date: Date | null; dates: readonly SummaryDate[]; gaps?: readonly SummaryDateGap[] }>;
 
-export function isoDay(date: Date): string {
-    return date.toISOString().slice(0, 10);
-}
+export { isoDay };
 
 export function dated(entries: ReadonlyArray<readonly [SummaryDateRole, Date | null | undefined]>, gaps: readonly SummaryDateGap[] = []): SummaryDating {
     const dates = entries.flatMap(([role, value]) => {

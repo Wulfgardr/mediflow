@@ -48,7 +48,7 @@ function rejectionMessages(rejected: FileRejection[]): string[] {
 type OriginalResult = Readonly<{ metadata: Attachment; signal: AbortSignal }> &
     (Readonly<{ file: Attachment }> | Readonly<{ error: string; refreshList?: boolean }>);
 
-export function DocumentOriginal({ patientId, attachment, onClose, onRefreshList, inline = true, closeLabel, draftPreview }: {
+export function DocumentOriginal({ patientId, attachment, onClose, onRefreshList, inline = true, closeLabel = 'Chiudi', draftPreview }: {
     patientId: string; attachment: Attachment; onClose: () => void; onRefreshList: () => void; inline?: boolean; closeLabel?: string; draftPreview?: ReactNode;
 }) {
     const [result, setResult] = useState<OriginalResult | null>(null);
@@ -105,8 +105,8 @@ export function DocumentOriginal({ patientId, attachment, onClose, onRefreshList
         {current?.refreshList && <button {...tooltipProps("Aggiorna gli allegati della scheda")} type="button" className={disclosure.documentAction} data-lume-action="quiet"
             onClick={onRefreshList}>Rileggi elenco</button>}
     </>;
-    if (draftPreview) return <DocumentViewer fileName={attachment.name} onClose={onClose} draftPreview={draftPreview} pending={status} />;
-    return <>{status}<button {...tooltipProps("Chiudi la vista del documento")} type="button" className={disclosure.documentAction} data-lume-action="quiet" onClick={onClose}>{closeLabel ?? 'Chiudi'}</button></>;
+    if (draftPreview) return <DocumentViewer closeLabel={closeLabel} fileName={attachment.name} onClose={onClose} draftPreview={draftPreview} pending={status} />;
+    return <>{status}<button {...tooltipProps("Chiudi la vista del documento")} type="button" className={disclosure.documentAction} data-lume-action="quiet" onClick={onClose}>{closeLabel}</button></>;
 }
 
 function DocumentUploadSession({ patientId, children }: DocumentUploadProps) {

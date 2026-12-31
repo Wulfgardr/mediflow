@@ -174,11 +174,20 @@ test('all’apertura l’ultimo valore di ogni serie compare con la sua data e i
     assert.deepEqual(summarySection(firstVisit, 'cambiato').rows, []);
     const values = summarySection(firstVisit, 'risultati').rows.filter(row => row.kind === 'latest_value');
     assert.deepEqual(values.map(row => line(firstVisit, row.key)), [
-        'Ultimo valore: Creatinina · 1,1 mg/dL · precedente 1,2 mg/dL misurata il 09/11/2026 · misurata il 2026-11-19',
+        'Ultimo valore: Creatinina · 1,1 mg/dL · misurata il 2026-11-19 · precedente 1,2 mg/dL misurata il 2026-11-09',
         'Ultimo valore: Potassio (K) · 4,1 mmol/L · misurata il 2026-11-09',
     ]);
     assert.deepEqual(values[0].sources.map(source => source.kind === 'document' ? source.attachmentId : source.kind === 'record' ? source.id : source.kind),
         ['creatinina-doc', 'creatinina-dopo', 'lettera']);
+});
+
+test('le due misure dopo mezzanotte mantengono il giorno clinico italiano', () => {
+    const opening = at({ kind: 'chart_opening' }, { entries: [], attachments: [], reference: projectVisitReference(P, [], readAt),
+        observations: [observation('prima', 9, { value: 1.2, observedAt: new Date('2026-11-09T00:30:00+01:00') }),
+            observation('dopo', 19, { value: 1.1, observedAt: new Date('2026-11-19T00:30:00+01:00') })] });
+    const row = summarySection(opening, 'risultati').rows.find(item => item.kind === 'latest_value');
+    assert.ok(row);
+    assert.equal(line(opening, row.key), 'Ultimo valore: Creatinina · 1,1 mg/dL · misurata il 2026-11-19 · precedente 1,2 mg/dL misurata il 2026-11-09');
 });
 
 test('ogni momento applica la sua regola dichiarata di selezione e di ordinamento', () => {
@@ -269,4 +278,34 @@ test('il riscontro non vale come inizio e una data aggiunta resta esplicita anch
     const reported = therapy('riferita', { startDate: null, reportedOn: '2026-11-02', reportSource: 'document' });
     assert.deepEqual(therapyDating(reported, true).gaps, ['inizio_non_noto']);
     assert.equal(therapyDating({ ...reported, startDate: day(2) }, true).dates[0]?.role, 'iniziata');
+});
+
+test('due misure nello stesso giorno romano conservano istanti e fonti anche invertendo l’ingresso', () => {
+    const prima = observation('a', 20, { observedAt: new Date('2026-07-04T00:05:00+02:00'), value: 1.6 });
+    const ultima = observation('z', 10, { observedAt: new Date('2026-07-04T17:15:00+02:00'), value: 1.3 });
+    for (const observations of [[prima, ultima], [ultima, prima]]) {
+        const opening = at({ kind: 'chart_opening' }, { observations, attachments: [], entries: [] });
+        const row = summarySection(opening, 'risultati').rows.find(item => item.kind === 'latest_value');
+        assert.ok(row);
+        assert.equal(row.date?.toISOString(), '2026-07-04T15:15:00.000Z');
+        assert.equal(row.previous?.at.toISOString(), '2026-07-03T22:05:00.000Z');
+        const context = serializePatientSummaryContext(opening).lines.find(item => item.kind === 'latest_value');
+        assert.equal(context?.text, 'Ultimo valore: Creatinina · 1,3 mg/dL · misurata il 2026-07-04 · precedente 1,6 mg/dL misurata il 2026-07-04');
+        assert.deepEqual(context?.sources, ['parametri: z', 'parametri: a']);
+    }
+});
+
+test('una misura interposta in altra unità ha una serie e una fonte proprie', () => {
+    const observations = [
+        observation('interposta', 15, { unitCode: 'mg/L', value: 13 }),
+        observation('scartata', 2, { value: 1.5 }),
+        observation('ultima', 19, { value: 1.1, observedAt: new Date('2026-11-19T00:01:00+01:00') }),
+        observation('prima', 9, { value: 1.4, observedAt: new Date('2026-11-09T00:01:00+01:00') }),
+    ];
+    const opening = at({ kind: 'chart_opening' }, { observations, attachments: [], entries: [] });
+    const values = serializePatientSummaryContext(opening).lines.filter(item => item.kind === 'latest_value');
+    assert.deepEqual(values.map(item => [item.text, item.sources]), [
+        ['Ultimo valore: Creatinina · 1,1 mg/dL · misurata il 2026-11-19 · precedente 1,4 mg/dL misurata il 2026-11-09', ['parametri: ultima', 'parametri: prima']],
+        ['Ultimo valore: Creatinina · 13 mg/L · misurata il 2026-11-15', ['parametri: interposta']],
+    ]);
 });

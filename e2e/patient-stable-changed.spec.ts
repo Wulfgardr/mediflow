@@ -212,7 +212,7 @@ test('D: dalla lista, primo sguardo al ritorno e cartella senza storico al cambi
     await expect(changes).toContainText('Prima: Non conservato.');
     await changes.getByRole('button', { name: /Diario del.*Telefonata/ }).click();
     await expect(page.getByRole('region', { name: 'Voce del diario' })).toContainText('Telefonata di archivio.');
-    await page.getByRole('button', { name: 'Chiudi', exact: true }).click();
+    await page.getByRole('button', { name: 'Chiudi voce del diario', exact: true }).click();
     await expect(page.getByRole('table', { name: 'Terapie attive', exact: true })).not.toContainText('Terapia sospesa sintetica');
     await expect(changes.getByRole('checkbox', { name: /Mostra anche/ })).toHaveCount(0);
     await expect(changes.getByRole('button', { name: /Documento aggiunto/ })).toContainText(sourceName);
@@ -414,7 +414,7 @@ test('D gemella: un contatto nello stesso giorno si legge come voce, e una lettu
     await changes.getByText(suspendedName, { exact: true }).click();
     await changes.getByRole('button', { name: /Diario del.*Telefonata/ }).click();
     await expect(page.getByRole('region', { name: 'Voce del diario' })).toContainText('Contatto sintetico su un orario.');
-    await page.getByRole('button', { name: 'Chiudi', exact: true }).click();
+    await page.getByRole('button', { name: 'Chiudi voce del diario', exact: true }).click();
     await expect(changes).not.toContainText('Contatto sintetico su un orario.');
 
     await page.route('**/api/observations?**', route => route.fulfill({ status: 503, json: { error: 'Lettura sintetica non disponibile' } }));
@@ -494,6 +494,6 @@ test('D: il solo referto aggiunto dopo la visita è raggiungibile e apre l’ori
     const document = changes.getByRole('button', { name: `Documento aggiunto · ${sourceName}` });
     await document.click();
     await expect(page.getByTestId('document-preview-text')).toHaveText(original);
-    await page.getByTestId('document-viewer').getByRole('button', { name: 'Chiudi', exact: true }).click();
+    await page.getByTestId('document-viewer').getByRole('button', { name: 'Chiudi documento', exact: true }).click();
     await expect(document).toBeFocused();
 });
