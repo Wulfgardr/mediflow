@@ -76,7 +76,10 @@
   .brand, .railBottom, .iconButton, .navigation .secondaryDestination { display: none; }
   .navigation { display: grid; grid-template-columns: repeat(4, minmax(max-content, 1fr)); gap: 4px; }
   .navigation > a, .mobileMore > summary { position: relative; display: flex; flex-direction: column; justify-content: flex-start; align-items: center; gap: 3px; min-height: 56px; padding: 9px 2px 6px; text-align: center; font-size: 0.75rem; border-radius: 10px; color: var(--lume-ink-muted); cursor: pointer; }
-  .navigation > a > small { position: absolute; top: 4px; inset-inline-end: 6px; padding: 0 5px; border-radius: 10px; border: 1px solid var(--lume-rule-strong); background: var(--lume-surface-focal); color: var(--lume-ink); font: var(--type-record-label); font-variant-numeric: tabular-nums; }
+  .navigation > a:has(> small) { display: grid; grid-template: 17px auto / auto auto; justify-content: center; align-content: start; }
+  .navigation > a:has(> small) > svg { justify-self: end; }
+  .navigation > a:has(> small) > span { grid-area: 2 / 1 / 3 / 3; }
+  .navigation > a > small { justify-self: start; white-space: nowrap; padding: 0 3px; border-radius: 10px; border: 1px solid var(--lume-rule-strong); background: var(--lume-surface-focal); color: var(--lume-ink); font: var(--type-record-label); font-variant-numeric: tabular-nums; }
   .rail:has(.mobileMore[open]) { z-index: 2; }
   .mobileMore { display: grid; grid-template-rows: 1fr; }
   .mobileMore summary { list-style: none; }
@@ -89,10 +92,10 @@
   @container (width < 18rem) {
     .navigation { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .navigation > a, .mobileMore > summary { flex-direction: row; justify-content: center; padding-block: 6px; overflow-wrap: anywhere; }
-    .navigation > a:has(> small) { display: grid; grid-template: 1fr 1fr / fit-content(36%) minmax(0, 1fr); justify-items: center; }
-    .navigation > a:has(> small) > svg { align-self: end; }
+    .navigation > a:has(> small) { grid-template: 1fr 1fr / max-content minmax(0, 1fr); align-content: center; justify-items: center; }
+    .navigation > a:has(> small) > svg { place-self: end center; }
     .navigation > a:has(> small) > span { grid-area: 1 / 2 / 3 / 3; }
-    .navigation > a > small { position: static; align-self: start; max-width: 100%; }
+    .navigation > a > small { place-self: start center; padding-inline: 2px; }
   }
   .workspaceBar { height: auto; min-height: 48px; flex-basis: auto; padding-inline: 8px; container-type: inline-size; }
   @container (width < 18rem) {

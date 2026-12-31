@@ -252,23 +252,33 @@ test.describe('Cartelle al tocco', () => {
                 });
                 expect.soft(await alignment(), 'Centro delle voci nell’ultima riga').toBeLessThanOrEqual(1);
                 const pending = dock.getByRole('link', { name: 'Da decidere', exact: true });
-                if (!await pending.locator('small').count()) {
-                    await pending.evaluate(link => {
-                        const count = document.createElement('small');
-                        count.textContent = '12';
-                        link.appendChild(count);
-                    });
-                    expect.soft(await alignment(), `Centro con il contatore a ${width} px e testo ${size}`).toBeLessThanOrEqual(1);
-                    if (size === '200%') {
-                        const space = await pending.evaluate(link => {
-                            const count = link.querySelector('small')?.getBoundingClientRect();
-                            const label = link.querySelector('span')?.getBoundingClientRect();
-                            return label && count ? label.left - count.right : -1;
+                const initial = await pending.evaluate(link => {
+                    const counter = link.querySelector('small');
+                    if (!counter) link.appendChild(document.createElement('small'));
+                    return counter?.textContent ?? null;
+                });
+                const counter = pending.locator('small');
+                for (const value of ['12', '100']) {
+                    await counter.evaluate((node, text) => { node.textContent = text; }, value);
+                    expect.soft(await alignment(), `Centro con ${value} a ${width} px e testo ${size}`).toBeLessThanOrEqual(1);
+                    const layout = await pending.evaluate(link => {
+                        const number = link.querySelector('small'), icon = link.querySelector('svg'), title = link.querySelector('span');
+                        if (!number || !icon || !title) throw new Error('Barra incompleta');
+                        const text = document.createRange();
+                        text.selectNodeContents(number);
+                        const box = number.getBoundingClientRect();
+                        const clear = [icon, title].every(node => {
+                            const rect = node.getBoundingClientRect();
+                            return box.right <= rect.left || box.left >= rect.right || box.bottom <= rect.top || box.top >= rect.bottom;
                         });
-                        expect.soft(space, 'Il numero non copre il testo').toBeGreaterThanOrEqual(0);
-                    }
-                    await pending.locator('small').evaluate(node => { node.parentNode?.removeChild(node); });
+                        return { lines: text.getClientRects().length, clear, fits: link.scrollWidth <= link.clientWidth && link.scrollHeight <= link.clientHeight };
+                    });
+                    expect.soft(layout, `Contatore ${value} a ${width} px e testo ${size}`).toEqual({ lines: 1, clear: true, fits: true });
                 }
+                await counter.evaluate((node, text) => {
+                    if (text === null) node.parentNode?.removeChild(node);
+                    else node.textContent = text;
+                }, initial);
             }
             await style.evaluate(node => { node.parentNode?.removeChild(node); });
         }
