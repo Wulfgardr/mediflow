@@ -137,6 +137,23 @@ esempio suggerimento follow-up che precompila il form controlli): il record
 risultante e una scrittura manuale con provenance nel campo cifrato, come
 sul web.
 
+### Bozza della visita da rivedere a mano
+
+Il medico conserva la trascrizione. Il servizio riconosce le intestazioni
+S, O, A e P seguite dai due punti. Rifiuta con 400 una bozza già divisa o
+che alterna intestazioni e righe libere. Il rifiuto precede la ricerca dei
+farmaci. Su più righe il servizio non propone terapie, perché una negazione
+può trovarsi su una riga diversa dal nome del farmaco.
+
+Il client Web può mantenere il testo libero senza suddividerlo. Il client
+abbinato inserisce soltanto le sezioni che contengono testo. Se non ne
+rimane nessuna leggibile, il servizio abbinato risponde con 400 e chiede
+una revisione manuale. Un esito positivo con tutte le sezioni vuote
+produrrebbe una conferma senza contenuto. Non si assegna d’ufficio una
+sezione clinica al testo libero. La trascrizione resta disponibile e il
+medico può compilare la voce a mano. Il formato delle richieste e delle
+risposte è invariato. Il servizio non salva la voce.
+
 Vincolo trasversale di sanitizzazione: il contenuto HTML delle voci e
 cifrato, quindi il server non puo sanitizzarlo mai. Ogni client che scrive
 HTML deve sanitizzare prima di sigillare, con la stessa allowlist di
