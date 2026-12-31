@@ -101,7 +101,7 @@ const notApplied = 'La visita non è stata applicata. Rileggi la cassetta.';
 export const AGENT_UNANSWERED = 'MediFlow non ha risposto. Se la visita non è più in coda, è già registrata.';
 const registered = 'La visita è già registrata';
 const uncertainDecision = 'Ricevuta non verificabile. Controlla la visita prima di decidere di nuovo.';
-const notDecided = 'La voce non è stata decisa. Rileggi la visita.';
+const notDecided = 'Questa richiesta non è stata accolta. Rileggi la visita.';
 const refused = (response: Response, message: string) => new Error(response.status === 412 ? AGENT_CHART_CHANGED : message);
 
 function sameItemDecisions(review: AgentVisitReview, { appliedItemIds, discardedItemIds = [] }: Pick<IncomingAgentCassette, 'appliedItemIds' | 'discardedItemIds'>) {

@@ -229,7 +229,7 @@ test('la decisione senza prova resta incerta, anche se il server ha già scritto
         assert.equal(await save(review, itemId, 'keep', undefined, () => assert.fail('conferma senza prova')), false);
         assert.equal(calls, i + 1);
         assert.deepEqual(agentIncomingSnapshot().applicationErrors.get(f.visitId), { itemId,
-            message: i === 0 ? 'La voce non è stata decisa. Rileggi la visita.' : 'Ricevuta non verificabile. Controlla la visita prima di decidere di nuovo.' });
+            message: i === 0 ? 'Questa richiesta non è stata accolta. Rileggi la visita.' : 'Ricevuta non verificabile. Controlla la visita prima di decidere di nuovo.' });
         assert.equal(itemEvents(f.visitId), Number(i === replies.length));
     }
     await refreshAgentIncoming();
@@ -1608,7 +1608,7 @@ test('una scrittura rifiutata chiude la coda solo se la sessione è davvero fini
     refuse(refuseWrite);
     assert.equal(await decideAgentVisitItem(review, itemId, 'discard'), false);
     assert.deepEqual([posted, denials], [[403], []]);
-    assert.deepEqual(agentIncomingSnapshot().applicationErrors.get(visit.visitId), { itemId, message: 'La voce non è stata decisa. Rileggi la visita.' });
+    assert.deepEqual(agentIncomingSnapshot().applicationErrors.get(visit.visitId), { itemId, message: 'Questa richiesta non è stata accolta. Rileggi la visita.' });
     assert.ok(shownVisit(visit.visitId));
     refuse((path, body) => refuseWrite(path, body) ?? (inQueue(path) ? denied(403) : null));
     assert.equal(await decideAgentVisitItem(review, itemId, 'discard'), false);
