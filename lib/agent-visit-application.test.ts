@@ -729,6 +729,78 @@ test('scheda nuova in due gruppi e sospensione sulla riga con la versione letta'
     assert.deepEqual(read(), { ...expected, status: 'suspended', version: 2 });
 });
 
+for (const form of ['compresse 10 mg', 'cpr 10 mg', '10 milligrammi', 'capsule da 10 mg', 'gocce 10 mg/ml']) {
+    test('Server, terapia: una confezione ambigua resta da verificare, ' + form, async () => {
+        const name = 'Zeroprova ' + randomUUID(), id = randomUUID();
+        const plan = (await visit()).whole();
+        const proposal = plan.items.find(item => item.kind === 'therapy') ?? assert.fail();
+        database.prepare('INSERT INTO therapies(id, patient_id, drug_name, dosage, status, start_date) VALUES (?,?,?,?,?,?)')
+            .run(id, fixture.patientId, name, '5 mg', 'active', 1700000000);
+        const item = { ...proposal, values: { ...proposal.values, drugName: name + ' ' + form, dosage: '1 cp' } };
+        const before = snapshot();
+        const input = { visitId: plan.visitId, cassetteRevision: plan.cassetteRevision, patientId: fixture.patientId, expectedVersion: plan.expectedVersion };
+        for (const decision of ['keep', 'correct']) for (const inRecord of [true, undefined]) for (const therapyTarget of [undefined, { therapyId: id, expectedVersion: 1 }]) {
+            assert.throws(() => decideAgentVisitItem(request, fixture.session, { ...input, decision, item: { ...item, inRecord, therapyTarget } }),
+                error => error instanceof AgentApplicationDenied && [409, 412].includes(error.status));
+        }
+        assert.throws(() => applyAgentVisit(request, fixture.session, { ...plan, applicationId: randomUUID(), items: [item],
+            deferredItemIds: plan.items.filter(other => other.id !== item.id).map(other => other.id) }), /AGENT_APPLICATION_DENIED/);
+        assert.deepEqual(snapshot(), before);
+        assert.deepEqual(agentAppliedItemIds(plan.visitId), []);
+    });
+}
+
+for (const [label, stored, proposed] of [
+    ['marca in scheda, principio attivo proposto', ['Marca', 'Principio'], ['Principio compresse 10 mg', null]],
+    ['dose nel principio attivo', ['Marca', 'Principio compresse 5 mg'], ['Principio', null]],
+    ['principio attivo in scheda, marca proposta', ['Principio compresse 5 mg', null], ['Marca', 'Principio']],
+    ['dose preceduta da «da»', ['Principio', null], ['Principio da 10 mg', null]],
+] as const) test('Server, terapia: nessuna seconda terapia in corso, ' + label, async () => {
+    const id = randomUUID(), named = (name: string | null) => name && name.replace(/^\p{L}+/u, word => word + ' ' + id);
+    const plan = (await visit()).whole();
+    const proposal = plan.items.find(item => item.kind === 'therapy') ?? assert.fail();
+    database.prepare('INSERT INTO therapies(id, patient_id, drug_name, active_principle, dosage, status, start_date) VALUES (?,?,?,?,?,?,?)')
+        .run(id, fixture.patientId, named(stored[0]), named(stored[1]), '5 mg', 'active', 1700000000);
+    const item = { ...proposal, values: { ...proposal.values, drugName: named(proposed[0]), activePrinciple: named(proposed[1]), dosage: '1 cp' } };
+    const before = snapshot();
+    assert.throws(() => decideAgentVisitItem(request, fixture.session, { visitId: plan.visitId, cassetteRevision: plan.cassetteRevision,
+        patientId: fixture.patientId, expectedVersion: plan.expectedVersion, decision: 'keep', item }), /AGENT_APPLICATION_DENIED/);
+    assert.deepEqual(snapshot(), before);
+    assert.deepEqual(agentAppliedItemIds(plan.visitId), []);
+});
+
+for (const [label, stored, proposed, outcome] of [
+    ['un ciclo concluso con altro inizio non chiude quella in corso', { status: 'active' }, { status: 'completed', startDate: '2026-02-01', endDate: '2026-02-20' }, 'refused'],
+    ['una fine anteriore senza inizio non chiude quella in corso', { status: 'active' }, { status: 'completed', startDate: null, endDate: '2026-03-01', reportedOn: '2026-06-01', reportSource: 'document' }, 'refused'],
+    ['una fine senza inizio mantiene il giorno indicato', { status: 'active' }, { status: 'completed', startDate: null, endDate: '2026-05-20', reportedOn: '2026-06-01', reportSource: 'document' }, 'closed'],
+    ['un ciclo concluso con lo stesso inizio la chiude', { status: 'active' }, { status: 'completed', startDate: '2026-05-01', endDate: '2026-05-20' }, 'closed'],
+    ['una confezione simile già conclusa non blocca quella nuova', { status: 'completed' }, { status: 'active', form: ' compresse 10 mg' }, 'created'],
+] as const) for (const decision of ['keep', 'correct'] as const) test('Server, terapia: ' + label + ' (' + decision + ')', async () => {
+    const drugName = 'Zeroprova ' + randomUUID(), id = randomUUID();
+    const plan = (await visit()).whole();
+    const proposal = plan.items.find(item => item.kind === 'therapy') ?? assert.fail();
+    database.prepare('INSERT INTO therapies(id, patient_id, drug_name, dosage, status, start_date) VALUES (?,?,?,?,?,?)')
+        .run(id, fixture.patientId, drugName, '5 mg', stored.status, Date.parse('2026-05-01') / 1000);
+    const { form = '', ...dates } = { form: '', ...proposed };
+    const item = { ...proposal, values: { ...proposal.values, drugName: drugName + form, dosage: '5 mg', ...dates },
+        ...(outcome !== 'created' && { therapyTarget: { therapyId: id, expectedVersion: 1 } }) };
+    const decide = () => decideAgentVisitItem(request, fixture.session, { visitId: plan.visitId, cassetteRevision: plan.cassetteRevision,
+        patientId: fixture.patientId, expectedVersion: plan.expectedVersion, decision, item });
+    const read = (row: string) => database.prepare('SELECT status, dosage, version FROM therapies WHERE id=?').get(row);
+    const before = snapshot();
+    if (outcome === 'refused') {
+        assert.throws(decide, error => error instanceof AgentApplicationDenied && error.status === 409);
+        assert.deepEqual(snapshot(), before);
+        assert.deepEqual(agentAppliedItemIds(plan.visitId), []);
+        return;
+    }
+    decide();
+    if (outcome === 'closed') assert.deepEqual(database.prepare('SELECT end_date FROM therapies WHERE id=?').get(id),
+        { end_date: Date.parse(proposed.endDate) / 1000 });
+    assert.deepEqual(read(id), { status: 'completed', dosage: '5 mg', version: outcome === 'closed' ? 2 : 1 });
+    assert.deepEqual(read(proposal.id), outcome === 'created' ? { status: 'active', dosage: '5 mg', version: 1 } : undefined);
+});
+
 for (const dosage of ['1 cp/die', 'non indicata nel documento']) test('Server, terapia: dose diversa nel nome, ' + dosage, async () => {
     const plan = (await visit()).whole();
     const proposal = plan.items.find(item => item.kind === 'therapy')!;
@@ -812,7 +884,13 @@ for (const [label, stored, dosage, status, extra, outcome] of therapyCases) test
         assert.throws(() => update(2));
         assert.deepEqual(snapshot(), before);
         if (outcome === 'blocked') {
-            assert.throws(() => update(1));
+            assert.throws(() => update(1), error => error instanceof AgentApplicationDenied && error.status === 409);
+            for (const decision of ['keep', 'correct']) for (const inRecord of [true, undefined]) for (const therapyTarget of [undefined, { therapyId: id, expectedVersion: 1 }]) {
+                assert.throws(() => decideAgentVisitItem(request, fixture.session, { visitId: plan.visitId, cassetteRevision: plan.cassetteRevision,
+                    patientId: fixture.patientId, expectedVersion: plan.expectedVersion, decision, item: { ...item, inRecord, therapyTarget } }),
+                    error => error instanceof AgentApplicationDenied && [409, 412].includes(error.status));
+            }
+            assert.deepEqual(agentAppliedItemIds(plan.visitId), []);
             assert.deepEqual(snapshot(), before);
             return;
         }
@@ -1036,3 +1114,18 @@ for (const [previous, sameItems] of [['keep', true], ['correct', true], ['discar
         assert.deepEqual(readAgentCassetteIndex(database, fixture.session.userId, null).visits.filter(entry => entry.id === again.id), []);
     });
 }
+
+test('una seconda sospensione con dose diversa non riscrive la terapia già sospesa', async () => {
+    const name = 'Zeroprova ' + randomUUID(), id = randomUUID();
+    const plan = (await visit()).whole();
+    const proposal = plan.items.find(item => item.kind === 'therapy') ?? assert.fail();
+    database.prepare('INSERT INTO therapies(id, patient_id, drug_name, dosage, status, start_date) VALUES (?,?,?,?,?,?)')
+        .run(id, fixture.patientId, name, '5 mg', 'suspended', 1700000000);
+    const before = snapshot();
+    const item = { ...proposal, values: { ...proposal.values, drugName: name, dosage: '10 mg', status: 'suspended' },
+        therapyTarget: { therapyId: id, expectedVersion: 1 } };
+    assert.throws(() => decideAgentVisitItem(request, fixture.session, { visitId: plan.visitId, cassetteRevision: plan.cassetteRevision,
+        patientId: plan.patientId, expectedVersion: plan.expectedVersion, decision: 'keep', item }), /AGENT_APPLICATION_DENIED/);
+    assert.deepEqual(snapshot(), before);
+    assert.deepEqual(agentAppliedItemIds(plan.visitId), []);
+});

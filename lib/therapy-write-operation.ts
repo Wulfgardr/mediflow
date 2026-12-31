@@ -4,7 +4,7 @@ import { rejectLockedFieldWrite } from './locked-field-write-admission';
 import { rejectUnreadFieldWrite } from './locked-field-read-proof';
 import type { NetworkPatientCommitGuard } from './network-patient-commit-authority';
 /* one ordinary therapy create/update authority; no generic clinical CRUD or headless path. */
-import { sameDay, sameDosage, sameDrug } from './domain/documents/dossier-clinical-equality';
+import { relatedMedicine, sameDay, sameDosage } from './domain/documents/dossier-clinical-equality';
 import { and, eq, isNull } from 'drizzle-orm';
 import { dbServer } from './db-server';
 import { activePatients } from './patient-lifecycle';
@@ -56,9 +56,8 @@ function matchesTherapyCreate(tx: Tx, input: CreateInput, existing: typeof thera
         if (value instanceof Date) return (values[key] as Date | null)?.getTime() === Math.floor(value.getTime() / 1000) * 1000;
         return (values[key] ?? null) === (value ?? null);
     });
-    if (!sameFields) return false;
     const pairedFlag = input.audit.flags.find(flag => flag.startsWith('paired-client:'));
-    if (!pairedFlag || !input.audit.archiveGeneration) return false;
+    if (!sameFields || !pairedFlag || !input.audit.archiveGeneration) return false;
     const receipt = tx.select({ metadata: auditEvents.redactedMetadata }).from(auditEvents).where(and(
         eq(auditEvents.actorRef, input.audit.actorRef), eq(auditEvents.sourceSurface, 'native'),
         eq(auditEvents.eventType, 'therapy.created'), eq(auditEvents.outcome, 'success'),
@@ -86,15 +85,12 @@ export function createTherapyOperationInTransaction(tx: Tx, input: CreateInput):
     const source = input.reconciliation === undefined ? {} : currentReconciliation(tx, input.patientId, input.reconciliation, 'therapy');
     if (!source) return reconciliationConflict;
     const duplicate = tx.select().from(therapies).where(eq(therapies.id, input.therapyId)).get();
-    if (input.dossier && tx.select().from(therapies).where(and(eq(therapies.patientId, input.patientId), isNull(therapies.deletedAt))).all()
-        .some(row => sameDay(row.startDate, input.values.startDate) && sameDosage(row.dosage, input.values.dosage)
-            && sameDrug(row, input.values))) return { status: 409, value: { error: 'Conflict' } };
-    if (duplicate) {
-        if (input.mode === 'network' && matchesTherapyCreate(tx, input, duplicate)) {
-            return { status: 200, value: { id: input.therapyId, version: 1, idempotent: true } };
-        }
-        return { status: 409, value: { error: 'Conflict' } };
-    }
+    if ((input.dossier || input.reconciliation !== undefined) && tx.select().from(therapies).where(and(eq(therapies.patientId, input.patientId), isNull(therapies.deletedAt))).all()
+        .some(row => relatedMedicine(row, input.values) && (parseTherapyStatus(input.values.status) !== 'completed' && parseTherapyStatus(row.status) !== 'completed'
+            || sameDay(row.startDate, input.values.startDate) && sameDosage(row.dosage, input.values.dosage)))) return { status: 409, value: { error: 'Conflict' } };
+    if (duplicate) return input.mode === 'network' && matchesTherapyCreate(tx, input, duplicate)
+        ? { status: 200, value: { id: input.therapyId, version: 1, idempotent: true } }
+        : { status: 409, value: { error: 'Conflict' } };
     const values = parseTherapyStatus(input.values.status) === 'completed' && !input.values.endDate
         ? { ...input.values, endDate: new Date() } : input.values;
     if (values.status === 'unverified' && (values.endDate || values.reportedOn || values.reportSource)) {
@@ -134,8 +130,7 @@ export function updateTherapyOperationInTransaction(tx: Tx, input: TherapyUpdate
         : tx.select().from(therapies).where(input.mode === 'v1'
             ? and(eq(therapies.id, input.therapyId), eq(therapies.patientId, input.patientId!))
             : eq(therapies.id, input.therapyId)).get();
-    if (!existing) return { status: 404, value: { error: 'Not found' } };
-    if (!activeParentExists(tx, existing.patientId)) return { status: 404, value: { error: 'Not found' } };
+    if (!existing || !activeParentExists(tx, existing.patientId)) return { status: 404, value: { error: 'Not found' } };
     if (existing.version !== input.expectedVersion) return { status: 409,
         value: buildVersionConflictPayload('therapy', input.expectedVersion, input.therapyId, existing) as unknown as Record<string, unknown> };
     // WUL-800: passaggio di stato e data di fine coerenti; gli alias salvati valgono come lo stato canonico.

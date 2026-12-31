@@ -193,8 +193,9 @@ function writeAgentItem(tx: Transaction, write: AgentItemWrite, item: AgentAppli
                 || target?.expectedVersion !== item.therapyTarget?.expectedVersion) throw new AgentApplicationDenied(409);
             if (equivalent) return repeated;
             if (target) {
+                const values = status === 'completed' && endDate ? { ...changes, endDate: new Date(endDate) } : changes;
                 result = updateTherapyOperationInTransaction(tx, { ...target, patientId: base.patientId, request: write.request,
-                    values: changes, changedFields: Object.keys(changes), mode: 'web', audit });
+                    values, changedFields: Object.keys(values), mode: 'web', audit });
             } else {
                 result = createTherapyOperationInTransaction(tx, { patientId: base.patientId, therapyId: item.id,
                     values: { ...base, ...fields, status, startDate: startDate ? new Date(startDate) : null, endDate: endDate ? new Date(endDate) : null },
