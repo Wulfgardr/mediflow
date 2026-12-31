@@ -265,8 +265,7 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
     }, []);
 
     const operation = useCallback(() => {
-        generation.current += 1;
-        const mine = generation.current;
+        const mine = ++generation.current;
         const signal = db.getSessionReadSignal();
         return { signal, isCurrent: () => generation.current === mine && !signal.aborted && db.isKeySet() };
     }, []);
@@ -276,6 +275,7 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
         setDossierPatientId(patientId);
         setView(next);
     }, []);
+    const clearCreationReceipt = () => { setCreating(current => current?.created ? null : current); setNotice(null); };
     const closeReview = useCallback((nextId = '') => { operation(); setBusy(null); showReview(nextId, null); }, [operation, showReview]);
     const listPatients = useCallback(async (signal: AbortSignal) => {
         const request = ++roster.current;
@@ -697,7 +697,7 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
                                             setNotice('Scheda creata dal documento. Conferma il collegamento e salva gli originali: il documento già allegato viene riusato, non duplicato.');
                                         }} />}
                                     {transcript ? null : <PatientPicker id={`${ids}-${group.key}-patient`} label="Scheda di destinazione" patients={patients} value={linked} disabled={Boolean(busy)}
-                                            onChange={(value) => { setCreating(current => current?.created ? null : current); setNotice(null); void learnKnown(value); setBatchRevision(revision => revision + 1); relink(group.key, value); }} />}
+                                            onChange={(value) => { clearCreationReceipt(); void learnKnown(value); setBatchRevision(revision => revision + 1); relink(group.key, value); }} />}
                                     {result && <p role="status" data-testid="dossier-acquire-outcome">{attached
                                         ? result.status === 'stored' ? 'Trascrizione allegata e verificata.' : 'Trascrizione già presente e verificata.'
                                         : ACQUIRE_LABEL['reason' in result ? result.reason : result.status]}</p>}
@@ -716,7 +716,7 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
                 {newPatient && (!view || (first && !attached)) ? null : <section className={styles.section} aria-labelledby={`${ids}-dossier`}>
                     <h2 id={`${ids}-dossier`}>{newPatient ? 'Rivedi i dati clinici' : '3. Rivedi il dossier'}</h2>
                     {newPatient ? null : <PatientPicker id={`${ids}-dossier-patient`} label="Scheda" patients={reviewOptions} value={dossierPatientId} disabled={Boolean(busy)}
-                        onChange={(value) => { setCreating(current => current?.created ? null : current); setNotice(null); closeReview(value); void loadDossier(value); }} />}
+                        onChange={(value) => { clearCreationReceipt(); closeReview(value); void loadDossier(value); }} />}
                     {view?.patient.id === dossierPatientId ? <><p data-testid="dossier-review-patient">Scheda in revisione: <PrivacyBlur>{patientLabel(view.patient)}</PrivacyBlur></p>
                     <DossierReview key={view.patient.id} view={view} busy={Boolean(busy)} ports={ports} operation={operation} setBusy={setBusy} setNotice={setNotice}
                         outcomes={outcomes} visitId={attached} waitChoices={waitChoices} onChooseWaits={setWaitChoices}
