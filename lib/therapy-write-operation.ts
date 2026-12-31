@@ -4,8 +4,7 @@ import { rejectLockedFieldWrite } from './locked-field-write-admission';
 import { rejectUnreadFieldWrite } from './locked-field-read-proof';
 import type { NetworkPatientCommitGuard } from './network-patient-commit-authority';
 /* one ordinary therapy create/update authority; no generic clinical CRUD or headless path. */
-import { sameDay, sameDosage } from './domain/documents/dossier-clinical-equality';
-import { relatedMedicine } from './domain/documents/therapy-evidence';
+import { relatedMedicine, sameDay, sameDosage } from './domain/documents/dossier-clinical-equality';
 import { and, eq, isNull } from 'drizzle-orm';
 import { dbServer } from './db-server';
 import { activePatients } from './patient-lifecycle';

@@ -78,3 +78,11 @@ export function sameDrug(left: Drug, right: Drug): boolean {
     return identityName(left.drugName) === identityName(right.drugName)
         || identityName(left.activePrinciple || left.drugName) === identityName(right.activePrinciple || right.drugName);
 }
+
+const bareName = (name?: string | null) => name?.replace(/\s+\d[\d.,/+\s]*(?:(?:mg|mcg|g|ml|ui|u|[µμ]g)\b.*|%.*)?$/iu, '');
+export const sameMedicine = (first: Drug, second: Drug) => sameDrug(first, second)
+    || sameDrug({ ...first, drugName: bareName(first.drugName) }, { ...second, drugName: bareName(second.drugName) });
+const plainName = (name?: string | null) => bareName(name)?.replace(/\s+(?:da|cpr?|cps|compress[ea]|capsul[ea]|fial[ae]|bustin[ae]|gocce|cerott[oi]|\d+(?:[.,]\d+)?\s*(?:(?:micro|milli)?gramm[oi]|millilitr[oi]))\b.*/iu, '');
+const presentation = (drug: Drug) => ({ drugName: plainName(drug.drugName), activePrinciple: plainName(drug.activePrinciple) });
+export const samePresentation = (a: Drug, b: Drug) => sameDrug(presentation(a), presentation(b));
+export const relatedMedicine = (a: Drug, b: Drug) => sameMedicine(a, b) || samePresentation(a, b);

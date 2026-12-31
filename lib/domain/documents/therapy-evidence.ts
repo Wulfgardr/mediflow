@@ -1,6 +1,6 @@
 import { isTherapyTransitionAllowed } from '../../clinical-status-transitions';
 import { clinicalSentenceRange, labelSource, therapyInformant, visitSubject } from './clinical-context-lexicon';
-import { clinicalDay, normalizeDosage, sameDay, sameDrug } from './dossier-clinical-equality';
+import { clinicalDay, normalizeDosage, sameDay, sameMedicine, samePresentation } from './dossier-clinical-equality';
 import { AGENT_DOSAGE_NOT_STATED } from '../../agent-visit-review-labels';
 import { parseTherapyStatus } from '../../status-normalization';
 
@@ -44,7 +44,6 @@ const packStrength = (name?: string | null) => normalizeDosage(name).match(/(?<!
 const strength = String.raw`\d[\d./]*(?:kg|mg|mcg|[µμ]?g|ml|ui|u|unità)(?:\/(?!die|d[iì]|giorno|sett|mese)[^\s,;()]+)?`;
 const onlyStrength = new RegExp(`^${strength}$`, 'u'), twoUnits = new RegExp(`^(?!${strength} )(?=.*${strength}).*${oneUnit.source}.*${oneUnit.source}`, 'u');
 const strengths = (dosage: string) => [...dosage.matchAll(new RegExp(String.raw`(?:\d[\d./]* ?(?:[-+–x×*eoa]|oppure|poi|fino a) ?)*${strength}(?: ?[-+–x×*] ?\d[^\s,;()]*)*(?!\p{L})`, 'gu'))];
-const bareName = (name?: string | null) => name?.replace(/\s+\d[\d.,/+\s]*(?:(?:mg|mcg|g|ml|ui|u|[µμ]g)\b.*|%.*)?$/iu, '');
 const nameDose = (name?: string | null) => [...normalizeDosage(name).matchAll(/\b\d[\d.]*(?![\d.]|c[aeop]|bust|fial|flac)[^\s,;()/+]*/gu)].join(' ');
 
 export function doseIncluded(stored: Medicine, dosage?: string | null) {
@@ -56,11 +55,6 @@ export function doseRecorded(stored: Medicine, dosage?: string | null) {
     return doseIncluded(stored, dosage) || onlyStrength.test(part) && named && strengths(full).every(([written]) => written === part);
 }
 
-const sameMedicine = (first: Medicine, second: Medicine) => sameDrug(first, second)
-    || sameDrug({ ...first, drugName: bareName(first.drugName) }, { ...second, drugName: bareName(second.drugName) });
-const plainName = (name?: string | null) => bareName(name)?.replace(/\s+(?:da|cpr?|cps|compress[ea]|capsul[ea]|fial[ae]|bustin[ae]|gocce|cerott[oi]|\d+(?:[.,]\d+)?\s*(?:(?:micro|milli)?gramm[oi]|millilitr[oi]))\b.*/iu, '');
-const presentation = (drug: Medicine) => ({ drugName: plainName(drug.drugName), activePrinciple: plainName(drug.activePrinciple) });
-export const relatedMedicine = (a: Medicine, b: Medicine) => sameMedicine(a, b) || sameDrug(presentation(a), presentation(b));
 function samePack(stored: Medicine, proposed: Medicine, included = doseIncluded) {
     const pack = nameDose(proposed.drugName), own = nameDose(stored.drugName);
     return !pack || (own ? (own + ' ').startsWith(pack + ' ') : included(stored, pack));
@@ -77,7 +71,7 @@ export function compareTherapies<T extends TherapyRow>(rows: T[], drug: Record<s
     const candidates = status === 'active' ? matches : sameCourse;
     const targets = current ?? candidates.filter(row => covers(row, drug, doseRecorded)), [row] = targets;
     const equivalent = (status === 'unverified' || parseTherapyStatus(row?.status) === status) && sameCourse.some(found => covers(found, drug, doseRecorded));
-    const ambiguous = [...rows, ...sameVisit].some(other => parseTherapyStatus(other.status) !== 'completed' && !sameMedicine(other, drug) && sameDrug(presentation(other), presentation(drug)));
+    const ambiguous = [...rows, ...sameVisit].some(other => parseTherapyStatus(other.status) !== 'completed' && !sameMedicine(other, drug) && samePresentation(other, drug));
     const conflict = ambiguous ? 'Il nome o la confezione sono simili a una terapia in scheda. Controlla i due medicinali nella scheda.'
         : others.some(other => !covers(other, drug) && !covers(drug, other)) ? 'Due dosi diverse per lo stesso farmaco.'
         : status === 'unverified' && !equivalent && [...same, ...others].some(other => parseTherapyStatus(other.status) === 'active')
