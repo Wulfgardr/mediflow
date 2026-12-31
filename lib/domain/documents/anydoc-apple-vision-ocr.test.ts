@@ -77,7 +77,8 @@ test('reuses a private Swift cache within one document and removes it without sa
         for (const { arguments: [, , options] } of workers) {
             const root = options.env?.CFFIXED_USER_HOME;
             assert.ok(root);
-            assert.equal(path.dirname(root), fs.realpathSync(scope));
+            assert.equal(fs.realpathSync(path.dirname(root)), fs.realpathSync(scope));
+            assert.equal(options.env?.HOME, undefined);
             assert.equal(options.env?.TMPDIR, root + path.sep);
         }
         assert.equal(retired, 1);
