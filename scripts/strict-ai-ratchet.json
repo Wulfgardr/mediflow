@@ -473,7 +473,7 @@
     "type-assertion": 5
   },
   "components/dossier-import-panel.tsx": {
-    "catch-discards-error": 5,
+    "catch-discards-error": 4,
     "exact-optional-property-types": 7,
     "type-assertion": 6
   },
@@ -2935,7 +2935,7 @@
     "type-assertion": 9
   },
   "lib/document-dossier-ports.ts": {
-    "catch-discards-error": 2,
+    "catch-discards-error": 1,
     "eslint-disable-without-reason": 1,
     "exact-optional-property-types": 3,
     "no-explicit-any": 1,
