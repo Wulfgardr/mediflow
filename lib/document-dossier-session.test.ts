@@ -2594,3 +2594,224 @@ for (const persisted of [false, true]) {
         assert.equal(counts().clinicalCreates, 1);
     });
 }
+
+const cambiaScheda = { cambio: false, blocco: true };
+for (const [motivo, blocca] of Object.entries(cambiaScheda)) test(`durante la prima conferma terapia il ${motivo} ferma le richieste successive`, async () => {
+    const text = letterText(CF_A);
+    const { ports, files, records, counts } = setup([['lettera.pdf', text]]);
+    const [group] = await buildDossierInventory(ports, files, { ...live, prepared: preparedFor([{ text, cf: CF_A }]) });
+    await acquireDossierGroup(ports, { group: defined(group), patientId: 'pa', confirmed: true, ...live });
+    const doc = defined((await loadPatientDossier(ports, 'pa', live.signal))!.documents[0]);
+    const therapies = doc.record.facts.filter(fact => fact.kind === 'therapy').length;
+    assert.ok(therapies > 1);
+    const before = counts().artifactUpdates;
+    const save = async (interrupt: boolean) => {
+        const controller = new AbortController();
+        let current = true, sent = 0;
+        ports.confirmTherapy = async () => {
+            sent += 1;
+            if (interrupt && blocca) controller.abort();
+            if (interrupt) current = blocca;
+            return randomUUID();
+        };
+        const error = await saveDossierReview(ports, { patientId: 'pa', attachmentId: doc.attachment.id, expected: doc.attachment.currentness!,
+            signal: controller.signal, isCurrent: () => current, change: record => ({ ...record, facts: record.facts.map(fact => fact.kind === 'therapy'
+                ? decideByPhysician({ ...fact, values: { ...fact.values, status: 'active', startDate: '2026-08-15', startDateSource: 'manual' } }, 'accepted') : fact) }),
+        }).then(() => null, (reason: unknown) => reason);
+        return { error, sent, saved: counts().artifactUpdates - before };
+    };
+    const interrupted = await save(true);
+    assert.ok(interrupted.error instanceof DossierAbortedError);
+    assert.deepEqual([interrupted.sent, interrupted.saved], [1, 0], 'una sola richiesta per la persona precedente');
+    assert.deepEqual(await save(false), { error: null, sent: therapies, saved: 1 });
+    assert.equal([...records.keys()].filter(key => key.startsWith('therapies:')).length, 0);
+});
+
+const RIFIUTO = 'Il server ha rifiutato il salvataggio. Rileggi il dossier.';
+const perso = () => new TypeError('fetch failed');
+
+async function dueLettere() {
+    const texts = [letterText(CF_A), `${letterText(CF_A).replace('Ipertensione arteriosa essenziale', 'Gonartrosi bilaterale')}\nControllo precedente.`];
+    const x = setup(texts.map((text, index) => [`settimana/${index}.pdf`, text]));
+    const facts = (description: string) => [{ kind: 'diagnosis', values: { description }, quote: `Diagnosi: ${description}` }];
+    const [group] = await buildDossierInventory(x.ports, x.files, { ...live, prepared: preparedFor([
+        { text: texts[0]!, cf: CF_A, facts: facts('Ipertensione arteriosa essenziale') }, { text: texts[1]!, cf: CF_A, facts: facts('Gonartrosi bilaterale') }]) });
+    await acquireDossierGroup(x.ports, { group: defined(group), patientId: 'pa', confirmed: true, ...live });
+    const documents = async () => (await loadPatientDossier(x.ports, 'pa', live.signal))!.documents;
+    const ids = (await documents()).map(document => document.attachment.id);
+    const puts: string[] = [];
+    const update = x.ports.updateArtifact;
+    const onPut = (fail: (id: string, count: number, commit: () => Promise<void>) => Promise<void>) => {
+        puts.length = 0;
+        x.ports.updateArtifact = async (meta, snapshot) => {
+            puts.push(meta.id);
+            await fail(meta.id, puts.length, () => update(meta, snapshot));
+        };
+    };
+    onPut((_id, _count, commit) => commit());
+    const bulk = (context = live) => acceptVerifiedAndApply(x.ports, { patientId: 'pa', includeSummaries: true, ...context });
+    const entries = (id: string) => [...x.records.values()].filter(row => (row.attachments as string[] | undefined)?.includes(id)).length;
+    const decided = async (id: string) => (await documents()).find(document => document.attachment.id === id)!.record.facts.some(fact => fact.decision !== 'pending');
+    return { ...x, first: defined(ids[0]), second: defined(ids[1]), puts, onPut, bulk, entries, decided, documents };
+}
+
+test('l’accettazione in blocco senza errori completa entrambi i documenti e non lascia verifiche', async () => {
+    const x = await dueLettere();
+    const result = await x.bulk();
+    assert.deepEqual([result.documents, result.accepted, result.applied.length, result.residualAcknowledged, result.skipped], [2, 4, 2, 2, 0]);
+    assert.equal('unverified' in result, false);
+    assert.deepEqual([x.entries(x.first), x.entries(x.second), x.patients[0]!.diagnoses!.length], [1, 1, 2]);
+});
+
+for (const position of ['first', 'second'] as const) {
+    test(`in blocco il rifiuto delle decisioni di un documento lascia applicare l’altro (${position})`, async () => {
+        const x = await dueLettere();
+        const refused = x[position], other = x[position === 'first' ? 'second' : 'first'];
+        x.onPut(async (id, _count, commit) => { if (id === refused) throw new DossierReviewNotice(RIFIUTO); await commit(); });
+        const result = await x.bulk();
+        assert.deepEqual([result.accepted, result.skipped, result.residualAcknowledged], [2, 1, 1]);
+        assert.deepEqual(result.applied.map(item => [item.attachmentId, item.stopped, item.partial]), [[other, null, false]]);
+        assert.equal('unverified' in result, false, 'un rifiuto certo non è un esito da verificare');
+        assert.equal(x.puts.filter(id => id === refused).length, 1, 'nessun reinvio');
+        assert.deepEqual([x.entries(other), x.entries(refused), await x.decided(refused)], [1, 0, false]);
+    });
+
+    for (const committed of [true, false]) test(`in blocco la risposta persa sulle decisioni ferma il seguito (${position}, registrate ${committed})`, async () => {
+        const x = await dueLettere();
+        const lost = x[position];
+        x.onPut(async (id, _count, commit) => { if (id !== lost || committed) await commit(); if (id === lost) throw perso(); });
+        const result = await x.bulk();
+        assert.deepEqual(result.unverified, { step: 'decisions', attachmentId: lost });
+        assert.equal(result.accepted, position === 'first' ? 0 : 2, 'si contano solo le decisioni confermate');
+        assert.deepEqual(result.applied, []);
+        assert.equal(result.skipped, 1);
+        assert.deepEqual(x.puts, position === 'first' ? [x.first] : [x.first, x.second]);
+        assert.deepEqual([x.counts().clinicalCreates, x.patients[0]!.diagnoses], [0, []]);
+        assert.equal(await x.decided(lost), committed);
+        x.onPut((_id, _count, commit) => commit());
+        await x.bulk();
+        assert.deepEqual([x.entries(x.first), x.entries(x.second), x.patients[0]!.diagnoses!.length], [1, 1, 2]);
+    });
+}
+
+test('in blocco il rifiuto della prenotazione lascia applicare l’altro documento', async () => {
+    const x = await dueLettere();
+    x.onPut(async (id, count, commit) => { if (id === x.first && count > 2) throw new DossierReviewNotice(RIFIUTO); await commit(); });
+    const result = await x.bulk();
+    assert.deepEqual(result.applied.map(item => [item.attachmentId, item.stopped, item.refused]), [[x.first, 'registry', true], [x.second, null, undefined]]);
+    assert.equal('unverified' in result, false);
+    assert.deepEqual([x.entries(x.first), x.entries(x.second)], [0, 1]);
+});
+
+const fermate: Record<string, (x: Awaited<ReturnType<typeof dueLettere>>) => void> = {
+    'la prenotazione resta senza risposta': x => x.onPut(async (_id, count, commit) => { if (count === 3) throw perso(); await commit(); }),
+    'il registro resta senza risposta': x => x.onPut(async (_id, count, commit) => { if (count === 4) throw perso(); await commit(); }),
+    'il registro viene rifiutato dopo la scrittura': x => x.onPut(async (_id, count, commit) => { if (count === 4) throw new DossierReviewNotice(RIFIUTO); await commit(); }),
+    'l’invio clinico resta senza risposta': x => { x.ports.createRecord = async () => { throw perso(); }; },
+    'manca la rilettura dopo la scrittura': x => {
+        const { createRecord } = x.ports;
+        x.ports.createRecord = async (...args) => { x.ports.getRecord = async () => { throw perso(); }; await createRecord(...args); };
+    },
+};
+for (const [caso, guasta] of Object.entries(fermate)) test(`in blocco ${caso}: il documento seguente non si applica`, async () => {
+    const x = await dueLettere();
+    const { createRecord, getRecord } = x.ports;
+    guasta(x);
+    const result = await x.bulk();
+    assert.deepEqual(result.unverified, { step: 'writes', attachmentId: x.first });
+    assert.deepEqual([result.accepted, result.skipped, result.residualAcknowledged], [4, 1, 0]);
+    assert.deepEqual(result.applied.map(item => [item.attachmentId, item.partial]), [[x.first, true]]);
+    assert.ok(result.applied[0]!.stopped === 'registry' || result.applied[0]!.outcomes.some(entry => entry.outcome === 'uncertain'));
+    const confirmed = result.applied[0]!.outcomes.filter(entry => entry.outcome === 'applied').length;
+    const written = x.counts().clinicalCreates + x.patients[0]!.diagnoses!.length;
+    assert.ok(confirmed <= written && written - confirmed <= 1, 'resta fuori dal resoconto solo la scrittura da verificare');
+    assert.equal(x.entries(x.second), 0);
+    Object.assign(x.ports, { createRecord, getRecord });
+    x.onPut((_id, _count, commit) => commit());
+    const resumed = await x.bulk();
+    assert.equal('unverified' in resumed, false);
+    assert.deepEqual([x.entries(x.first), x.entries(x.second), x.patients[0]!.diagnoses!.length], [1, 1, 2]);
+});
+
+for (const [caso, errore] of [['rifiutata', new DossierReviewNotice(RIFIUTO)], ['senza risposta', perso()]] as const) {
+    test(`in blocco la chiusura del primo documento ${caso} conserva il resoconto delle scritture`, async () => {
+        const x = await dueLettere();
+        const refused = errore instanceof DossierReviewNotice;
+        const clean = await dueLettere();
+        await clean.bulk();
+        const total = clean.puts.length;
+        x.onPut(async (_id, count, commit) => { if (count === total - 1) throw errore; await commit(); });
+        const result = await x.bulk();
+        assert.deepEqual([result.accepted, result.applied.length, result.applied.some(item => item.partial)], [4, 2, false]);
+        assert.deepEqual(result.unverified, refused ? undefined : { step: 'completion', attachmentId: x.first });
+        assert.deepEqual([result.skipped, result.residualAcknowledged, x.puts.length], [1, refused ? 1 : 0, refused ? total : total - 1]);
+        x.onPut((_id, _count, commit) => commit());
+        assert.equal((await x.bulk()).applied.length, 0);
+        assert.deepEqual([x.entries(x.first), x.entries(x.second), x.patients[0]!.diagnoses!.length], [1, 1, 2]);
+    });
+}
+
+for (const [caso, applied] of [['prima', 0], ['dopo', 2]] as const) for (const missing of [false, true]) {
+    test(`in blocco la rilettura mancata ${caso} delle scritture conserva il resoconto (scheda assente ${missing})`, async () => {
+        const clean = await dueLettere();
+        await clean.bulk();
+        const x = await dueLettere();
+        const { getPatient } = x.ports;
+        const lastPut = caso === 'prima' ? 2 : clean.puts.length - 2;
+        x.ports.getPatient = async (...args) => {
+            if (x.puts.length < lastPut) return getPatient(...args);
+            if (missing) return undefined;
+            throw perso();
+        };
+        const result = await x.bulk();
+        assert.deepEqual(result.unverified, { step: 'reread' });
+        assert.deepEqual([result.accepted, result.applied.length, result.skipped, result.residualAcknowledged], [4, applied, 1, 0]);
+        assert.equal(x.puts.length, lastPut);
+        x.ports.getPatient = getPatient;
+        await x.bulk();
+        assert.deepEqual([x.entries(x.first), x.entries(x.second), x.patients[0]!.diagnoses!.length], [1, 1, 2]);
+    });
+}
+
+for (const [motivo, blocca] of Object.entries(cambiaScheda)) test(`in blocco il ${motivo} a ogni salvataggio ferma subito tutto il seguito`, async () => {
+    const clean = await dueLettere();
+    await clean.bulk();
+    for (let at = 1; at <= clean.puts.length; at += 1) for (const failure of [null, new DossierReviewNotice(RIFIUTO), perso()]) {
+        const x = await dueLettere();
+        const controller = new AbortController();
+        let current = true, written = 0;
+        const chart = () => x.counts().clinicalCreates + x.patients[0]!.diagnoses!.length;
+        x.onPut(async (_id, count, commit) => {
+            if (!failure || count !== at) await commit();
+            if (count !== at) return;
+            written = chart();
+            if (blocca) controller.abort(); else current = false;
+            if (failure) throw failure;
+        });
+        await assert.rejects(x.bulk({ signal: controller.signal, isCurrent: () => current }), DossierAbortedError);
+        assert.deepEqual([x.puts.length, chart()], [at, written], `salvataggio ${at}`);
+    }
+});
+
+test('in blocco una vecchia scrittura che la fonte non sostiene più resta segnalata e non ferma gli altri documenti', async () => {
+    const description = 'neuropatia sensitiva distale';
+    const old = `%PDF-1.4 sintetico\nCodice fiscale paziente: ${CF_A}\nData referto: 03/10/2026\nSospetta ${description}`;
+    const text = letterText(CF_A);
+    const { ports, files, attachments, records } = setup([['settimana/a.pdf', old], ['settimana/b.pdf', text]]);
+    const [group] = await buildDossierInventory(ports, files, { ...live, prepared: preparedFor([
+        { text: old, cf: CF_A, facts: [{ kind: 'diagnosis', quote: description, values: { description } }] }, { text, cf: CF_A }]) });
+    const source = defined(defined(group).sources.find(item => item.fileName === 'a.pdf'));
+    const fact = defined(source.facts.find(item => item.kind === 'diagnosis' && item.origin === 'prepared'));
+    Object.assign(fact, { decision: 'accepted', decidedBy: 'accept_verified', negated: false, values: { description, date: '2026-10-03', certainty: 'confermata', preparedCheck: 'verified' } });
+    await acquireDossierGroup(ports, { group: defined(group), patientId: 'pa', confirmed: true, ...live });
+    const item = defined([...attachments.values()].find(({ meta }) => meta.name === 'a.pdf'));
+    const snapshot: { dossier: DossierRecord } = JSON.parse(item.meta.parseEvidenceArtifactSnapshot!);
+    const saved = defined(snapshot.dossier.facts.find(candidate => candidate.factId === fact.factId));
+    snapshot.dossier.pendingWrites = [{ factId: saved.factId, recordId: null, at: ports.now().toISOString(), factFingerprint: dossierFactFingerprint(saved) }];
+    item.meta.parseEvidenceArtifactSnapshot = JSON.stringify(snapshot);
+    const result = await acceptVerifiedAndApply(ports, { patientId: 'pa', includeSummaries: true, ...live });
+    assert.deepEqual(result.applied.map(applied => applied.attachmentId === item.meta.id), [true, false]);
+    assert.ok(result.applied[0]!.outcomes.some(entry => entry.outcome === 'uncertain' && entry.reviewClaimAt));
+    assert.equal('unverified' in result, false);
+    assert.ok([...records.values()].some(row => !(row.attachments as string[]).includes(item.meta.id)));
+});
