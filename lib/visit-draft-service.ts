@@ -1,5 +1,6 @@
 /* WUL-421 */
 import { asc, sql } from 'drizzle-orm';
+import { z } from 'zod';
 import { dbServer } from '@/lib/db-server';
 import type { AifaDrug } from '@/lib/db';
 import { drugs } from '@/lib/schema';
@@ -7,6 +8,7 @@ import { sortDrugCatalogSearchResults } from '@/lib/domain/documents/patient-sma
 import {
     buildVisitTranscriptDraft,
     collectVisitTranscriptDrugSearchTerms,
+    visitDraftSource,
     type VisitSessionEvent,
     type VisitTranscriptDraftResult,
     type VisitTranscriptSegment,
@@ -38,32 +40,24 @@ export type VisitDraftServiceDeps = {
     fetchDrugCatalogCandidates: (terms: string[]) => Promise<AifaDrug[]>;
 };
 
-function normalizeSegment(value: unknown): VisitTranscriptSegment | null {
-    if (!value || typeof value !== 'object') return null;
-    const item = value as Record<string, unknown>;
-    if (typeof item.text !== 'string' || !item.text.trim()) return null;
-    return {
-        text: item.text,
-        speaker: typeof item.speaker === 'string' ? item.speaker : undefined,
-        atMs: typeof item.atMs === 'number' && Number.isFinite(item.atMs) ? item.atMs : undefined,
-    };
-}
+const segment = z.object({
+    text: z.string().regex(/\S/u),
+    speaker: z.string().optional().catch(undefined),
+    atMs: z.number().finite().optional().catch(undefined),
+});
 
-function normalizeEvent(value: unknown): VisitSessionEvent | null {
-    if (!value || typeof value !== 'object') return null;
-    const item = value as Record<string, unknown>;
-    if (item.type !== 'start' && item.type !== 'pause' && item.type !== 'resume' && item.type !== 'stop') return null;
-    if (typeof item.atMs !== 'number' || !Number.isFinite(item.atMs) || item.atMs < 0) return null;
-    return { type: item.type, atMs: item.atMs };
-}
+const sessionEvent = z.object({
+    type: z.enum(['start', 'pause', 'resume', 'stop']),
+    atMs: z.number().finite().nonnegative(),
+});
 
 export function normalizeVisitDraftRouteBody(body: VisitDraftRouteBody): NormalizedVisitDraftBody {
     const transcript = typeof body.transcript === 'string' ? body.transcript.trim() : '';
     const segments = Array.isArray(body.segments)
-        ? body.segments.map(normalizeSegment).filter((item): item is VisitTranscriptSegment => Boolean(item))
+        ? body.segments.flatMap(value => segment.safeParse(value).data ?? [])
         : [];
     const events = Array.isArray(body.events)
-        ? body.events.map(normalizeEvent).filter((item): item is VisitSessionEvent => Boolean(item))
+        ? body.events.flatMap(value => sessionEvent.safeParse(value).data ?? [])
         : [];
 
     return {
@@ -120,14 +114,10 @@ export async function createVisitDraft(
     const body = normalizeVisitDraftRouteBody(rawBody);
     const transcriptLength = body.transcript.length + body.segments.reduce((sum, segment) => sum + segment.text.length, 0);
 
-    if (transcriptLength === 0) {
-        return { ok: false, status: 400, error: 'Transcript required' };
-    }
-    if (transcriptLength > MAX_VISIT_DRAFT_TRANSCRIPT_CHARS) {
-        return { ok: false, status: 413, error: 'Transcript too long' };
-    }
-
-    const terms = collectVisitTranscriptDrugSearchTerms(body);
-    const drugCatalog = await deps.fetchDrugCatalogCandidates(terms);
+    if (!transcriptLength) return { ok: false, status: 400, error: 'Transcript required' };
+    if (transcriptLength > MAX_VISIT_DRAFT_TRANSCRIPT_CHARS) return { ok: false, status: 413, error: 'Transcript too long' };
+    const source = visitDraftSource(body);
+    if (source.divided) return { ok: false, status: 400, error: 'Draft already divided' };
+    const drugCatalog = source.multiline ? [] : await deps.fetchDrugCatalogCandidates(collectVisitTranscriptDrugSearchTerms(body));
     return { ok: true, value: buildVisitTranscriptDraft({ ...body, drugCatalog }) };
 }

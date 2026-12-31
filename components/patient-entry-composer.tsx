@@ -417,6 +417,8 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
         setVisitSessionState('processing');
         setVisitDraftError('');
 
+        const current = () => dictationField.current?.value === dictatedDraft;
+        const previous = visitSessionEvents.some(event => event.type === 'stop') ? 'stopped' : 'idle';
         try {
             const response = await fetch('/api/visit-session/draft', {
                 method: 'POST',
@@ -428,22 +430,19 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                 }),
             });
 
-            if (!response.ok) {
-                throw new Error(`visit-draft-${response.status}`);
-            }
-
-            const result = await response.json() as {
-                draftText?: string;
-                medications?: VisitMedicationCandidate[];
-            };
-
-            setDictatedDraft(current => current === dictatedDraft ? result.draftText || current : current);
+            const result: { error?: string; draftText?: string; medications?: VisitMedicationCandidate[] } = await response.json();
+            if (!current()) return setVisitSessionState(previous);
+            if (!response.ok) throw new Error(result.error);
+            if (dictatedDraft.trim().includes('\n')) setVisitDraftError('Il testo su più righe resta da verificare a mano. Controlla i farmaci nel testo originale.');
+            setDictatedDraft(result.draftText || dictatedDraft);
             setVisitMedicationCandidates(result.medications || []);
             setIsDictatedDraftReviewed(false);
             setVisitSessionState('processed');
-        } catch (_error) {
-            setVisitDraftError('Elaborazione non riuscita. La trascrizione resta modificabile.');
-            setVisitSessionState(visitSessionEvents.some((event) => event.type === 'stop') ? 'stopped' : 'idle');
+        } catch (error) {
+            if (current()) setVisitDraftError(error instanceof Error && error.message === 'Draft already divided'
+                ? 'La bozza è già divisa in sezioni. Rileggila e correggila qui prima di inserirla nel resoconto.'
+                : 'Elaborazione non riuscita. La trascrizione resta modificabile.');
+            setVisitSessionState(previous);
         }
     };
 

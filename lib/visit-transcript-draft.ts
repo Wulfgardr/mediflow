@@ -76,10 +76,9 @@ export interface VisitTranscriptDraftResult {
     };
 }
 
-const MAX_TRANSCRIPT_CHARS = 12_000;
 const DRUG_CONTEXT_REGEX = /\b(?:(?:non\s+(?:[èe]['’]?\s+)?)?(?:assume|riprende|prende|continua|prosegue|inizia|introdurre|sospende|interrompe|in\s+terapia\s+con)|(?:non|sospes[ao]|interrott[ao]|conclus[ao]|terminat[ao]|stop|nega)\s+(?:la\s+|il\s+)?(?:terapia\s+con|farmac[oi]|assunzione)|(assunzione|terapia\s+con|farmac[oi]))\s+(?:pi[ùu]\s+)?/giu;
 const DOSAGE_REGEX = /(?<![.,/])\b\d+(?:[,.]\d+)?\s*(?:mg|mcg|g|ml|ui|u|cp|cpr|cps|gtt|fiale?|spruzzi?)\b/gi;
-const SECTION_PREFIX_REGEX = /^\s*([SOAP])\s*[:\-]\s*(.+)$/i;
+const SECTION_PREFIX_REGEX = /^\s*([SOAP])\s*:\s*(.*)$/iu;
 
 function normalizeText(value: string): string {
     return value
@@ -94,30 +93,17 @@ function compactLine(value: string): string {
     return value.replace(/\s+/g, ' ').trim();
 }
 
-function normalizeTranscript(input: VisitTranscriptDraftInput): string {
-    const fromSegments = (input.segments || [])
-        .map((segment) => compactLine(segment.text || ''))
-        .filter(Boolean)
-        .join('\n');
-
-    return [input.transcript, fromSegments]
-        .filter(Boolean)
-        .join('\n')
-        .replace(/\r/g, '')
-        .replace(/[ \t]+/g, ' ')
-        .trim()
-        .slice(0, MAX_TRANSCRIPT_CHARS);
+export function visitDraftSource(input: VisitTranscriptDraftInput) {
+    const text = [input.transcript, ...(input.segments ?? []).map(segment => segment.text)].filter(Boolean)
+        .join('\n').replace(/\r\n?|[\u0085\u2028\u2029]/gu, '\n').trim();
+    const lines = text.split('\n').map(compactLine).filter(Boolean);
+    const labelled = lines.filter(line => SECTION_PREFIX_REGEX.test(line)).length;
+    const divided = labelled >= 4 || labelled > 0 && labelled < lines.length;
+    return { text, divided, multiline: text.includes('\n'), labelled };
 }
 
 const splitClinicalSentences = (value: string, separator = /(?<=[.!?])\s+|\n+/) =>
     value.split(separator).map(compactLine).filter(Boolean);
-
-function addSectionLine(sections: VisitDraftSections, key: keyof VisitDraftSections, value: string) {
-    const line = compactLine(value);
-    if (line && !sections[key].includes(line)) {
-        sections[key].push(line);
-    }
-}
 
 function classify<Label extends string>(sentence: string, rules: readonly (readonly [Label, RegExp])[], fallback: Label): Label {
     const normalized = normalizeText(sentence);
@@ -134,22 +120,18 @@ const sectionRules = [
 export function buildVisitDraftSections(transcript: string): VisitDraftSections {
     const sections: VisitDraftSections = { subjective: [], objective: [], assessment: [], plan: [] };
 
-    for (const line of transcript.split(/\n+/)) {
+    for (const line of transcript.split(/\n+/u)) {
         const match = line.match(SECTION_PREFIX_REGEX);
-        if (!match) continue;
-        const [, prefix, text] = match;
-        const key = sectionKeys[prefix.toUpperCase()];
-        addSectionLine(sections, key, text);
+        if (match) {
+            const [, prefix = '', text = ''] = match;
+            const key = sectionKeys[prefix.toUpperCase()];
+            if (key && text) sections[key].push(compactLine(text));
+        } else {
+            for (const sentence of splitClinicalSentences(line)) {
+                sections[classify<keyof VisitDraftSections>(sentence, sectionRules, 'subjective')].push(sentence);
+            }
+        }
     }
-
-    if (Object.values(sections).some((items) => items.length > 0)) {
-        return sections;
-    }
-
-    for (const sentence of splitClinicalSentences(transcript)) {
-        addSectionLine(sections, classify<keyof VisitDraftSections>(sentence, sectionRules, 'subjective'), sentence);
-    }
-
     return sections;
 }
 
@@ -337,19 +319,20 @@ export function buildVisitSessionSummary(events: VisitSessionEvent[] = []): Visi
 }
 
 export function collectVisitTranscriptDrugSearchTerms(input: VisitTranscriptDraftInput): string[] {
-    const transcript = normalizeTranscript(input);
-    const candidates = extractVisitMedicationCandidates(transcript);
+    const source = visitDraftSource(input);
+    const candidates = source.multiline ? [] : extractVisitMedicationCandidates(source.text);
     return [...new Set(candidates.filter(item => extractClinicalDosageNeedles(item.dosage).length).flatMap(buildDrugSearchTerms))].slice(0, 12);
 }
 
 export function buildVisitTranscriptDraft(input: VisitTranscriptDraftInput): VisitTranscriptDraftResult {
-    const transcript = normalizeTranscript(input);
-    const sections = buildVisitDraftSections(transcript);
-    const medications = extractVisitMedicationCandidates(transcript, input.drugCatalog);
+    const { text, divided, multiline, labelled } = visitDraftSource(input);
+    const manual = divided || multiline && !labelled;
+    const sections = buildVisitDraftSections(manual ? '' : text);
+    const medications = multiline ? [] : extractVisitMedicationCandidates(text, input.drugCatalog);
 
     return {
         schemaVersion: VISIT_TRANSCRIPT_DRAFT_SCHEMA_VERSION,
-        draftText: formatVisitDraftText(sections),
+        draftText: manual ? text : formatVisitDraftText(sections),
         sections,
         medications,
         session: buildVisitSessionSummary(input.events),
