@@ -13,8 +13,8 @@ process.env.MEDIFLOW_DATA_DIR = DATA_DIR;
 bootstrapMigratedSqlite(DATA_DIR);
 
 const { dbServer } = await import('./db-server.ts');
-const { listNetworkScopedCheckupsForAmbulatory } = await import('./network-checkup-read.ts');
-const { listNetworkScopedEntriesForAmbulatory } = await import('./network-entry-read.ts');
+const { getNetworkScopedCheckup, listNetworkScopedCheckups, listNetworkScopedCheckupsForAmbulatory } = await import('./network-checkup-read.ts');
+const { getNetworkScopedEntry, listNetworkScopedEntries, listNetworkScopedEntriesForAmbulatory } = await import('./network-entry-read.ts');
 const { listNetworkScopedPatients } = await import('./network-patient-read.ts');
 
 const IN_SCOPE_AMBULATORY = 'amb-in-scope';
@@ -65,6 +65,8 @@ function seedScopedRows(): void {
         { patientId: 'patient-out', ambulatoryId: OTHER_AMBULATORY },
     ]).run();
 }
+
+const listDiary = async (...input: Parameters<typeof listNetworkScopedEntries>) => listNetworkScopedEntries(...input).rows;
 
 test('cross-patient agenda is ambulatory-scoped, plaintext-filtered, and ascending', async () => {
     resetDatabase();
@@ -155,6 +157,56 @@ test('cross-patient diary preserves tombstones and never returns another ambulat
     assert.ok(result[0]?.deletedAt);
     assert.equal(result[0]?.deletionReason, 'ENC:iv:reason-newer');
     assert.equal(result.some((item) => item.patientId === 'patient-out'), false);
+});
+
+test('single-patient diary and checkups never return another patient and start from the most recent', async () => {
+    resetDatabase();
+    seedScopedRows();
+    for (const patientId of ['patient-in-1', 'patient-in-2', 'patient-out']) {
+        for (const day of [10, 11]) {
+            const row = { id: `${patientId}-${day}`, patientId, date: new Date(Date.UTC(2026, 6, day)), title: 'ENC:iv:title' };
+            dbServer.insert(entries).values({ ...row, type: 'note', content: 'ENC:iv:content' }).run();
+            dbServer.insert(checkups).values({ ...row, status: 'pending' }).run();
+        }
+    }
+    for (const list of [listDiary, listNetworkScopedCheckups]) {
+        const own = await list('patient-in-1', IN_SCOPE_AMBULATORY);
+        assert.deepEqual(own.map((item) => item.id), ['patient-in-1-11', 'patient-in-1-10']);
+        assert.deepEqual(await list('patient-out', IN_SCOPE_AMBULATORY), []);
+    }
+    const own = listNetworkScopedEntries('patient-in-1', IN_SCOPE_AMBULATORY);
+    const page = listNetworkScopedEntries('patient-in-1', IN_SCOPE_AMBULATORY, { limit: 1 });
+    assert.deepEqual([page.rows.length, page.total, page.state], [1, 2, own.state]);
+    assert.notEqual(listNetworkScopedEntries('patient-in-2', IN_SCOPE_AMBULATORY).state, own.state);
+    assert.equal(listNetworkScopedEntries('patient-out', IN_SCOPE_AMBULATORY).total, 0);
+    for (const read of [getNetworkScopedEntry, getNetworkScopedCheckup]) {
+        assert.equal((await read('patient-in-1', 'patient-in-1-10', IN_SCOPE_AMBULATORY))?.id, 'patient-in-1-10');
+        assert.equal(await read('patient-in-1', 'patient-in-2-10', IN_SCOPE_AMBULATORY), null);
+        assert.equal(await read('patient-out', 'patient-out-10', IN_SCOPE_AMBULATORY), null);
+    }
+});
+
+test('archived charts still appear in scoped diary and agenda with dates, type and limit applied', async () => {
+    resetDatabase();
+    seedScopedRows();
+    dbServer.$client.prepare("UPDATE patients SET is_archived = 1 WHERE id = 'patient-in-1'").run();
+    const patientId = 'patient-in-1';
+    const day = (n: number) => new Date(Date.UTC(2026, 6, n));
+    for (const n of [8, 9, 10, 11, 12]) {
+        const row = { id: 'row-' + n, patientId, date: day(n), title: 'ENC:iv:title' };
+        dbServer.insert(entries).values({ ...row, type: n === 10 ? 'visit' : 'note', content: 'ENC:iv:content' }).run();
+        dbServer.insert(checkups).values({ ...row, status: 'pending' }).run();
+    }
+    const range = { dateFrom: day(9), dateTo: day(11) };
+    for (const read of [listNetworkScopedEntriesForAmbulatory.bind(null, IN_SCOPE_AMBULATORY),
+        listDiary.bind(null, patientId, IN_SCOPE_AMBULATORY)]) {
+        assert.deepEqual((await read({ ...range, type: 'note' })).map(row => row.id), ['row-11', 'row-9']);
+        assert.deepEqual((await read({ ...range, limit: 1 })).map(row => row.id), ['row-11']);
+    }
+    const agenda = await listNetworkScopedCheckupsForAmbulatory(IN_SCOPE_AMBULATORY, range);
+    assert.deepEqual(agenda.map(row => row.id), ['row-9', 'row-10', 'row-11']);
+    const recent = await listNetworkScopedCheckups(patientId, IN_SCOPE_AMBULATORY, { ...range, limit: 2 });
+    assert.deepEqual(recent.map(row => row.id), ['row-11', 'row-10']);
 });
 
 test('patient diagnoses are opt-in ciphertext and do not change the default summary', async () => {

@@ -137,6 +137,11 @@
       "reason": "Only view=revision returns the closed dataRevision object. Existing requests keep the PatientSummary array, including optional tombstones with includeDeleted=true (WUL-194). The route test validates both payloads against the published schema."
     },
     {
+      "change": "GET /api/v1/network/patients response 200 changed oneOf",
+      "trackingIssue": "WUL-629",
+      "reason": "Only an explicit view=collection-revisions requests the third response. Requests without view keep the patient array including optional tombstones. The revision view keeps its dataRevision object. Tests validate all three against the published schemas."
+    },
+    {
       "change": "GET /api/v1/network/patients/{id} response 200 changed",
       "trackingIssue": "WUL-40",
       "reason": "Network mirror of the additive optional insight staleness fields on patient detail (S1 follow-up)."

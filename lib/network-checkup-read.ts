@@ -1,5 +1,5 @@
 import { apiRecordDates, toApiV1IsoString as toIsoString } from './api-v1-route-helpers';
-import { and, asc, desc, eq, gte, inArray, lte } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, lte, type SQL } from 'drizzle-orm';
 import { dbServer } from './db-server';
 import type { CheckupSummary } from './api/v1/types';
 import { checkups, patientsToAmbulatories } from './schema';
@@ -26,55 +26,46 @@ function toCheckupSummary(checkup: typeof checkups.$inferSelect): CheckupSummary
     };
 }
 
-export async function listNetworkScopedCheckups(
-    patientId: string,
-    scopeAmbulatoryId: string,
-    filters: NetworkCheckupListFilters = {}
-): Promise<CheckupSummary[]> {
-    const statusFilterValues = typeof filters.status === 'string' && filters.status
-        ? checkupStatusFilterValues(filters.status)
-        : null;
-    const whereFilters = [
-        eq(checkups.patientId, patientId),
-        eq(patientsToAmbulatories.ambulatoryId, scopeAmbulatoryId), ofActivePatient(patientsToAmbulatories.patientId),
-    ];
-    if (statusFilterValues) whereFilters.push(inArray(checkups.status, statusFilterValues));
-    if (filters.dateFrom) whereFilters.push(gte(checkups.date, filters.dateFrom));
-    if (filters.dateTo) whereFilters.push(lte(checkups.date, filters.dateTo));
-
-    const query = dbServer
+function scopedCheckups(filters: (SQL | undefined)[]) {
+    return dbServer
         .select({ checkup: checkups })
         .from(checkups)
         .innerJoin(patientsToAmbulatories, eq(checkups.patientId, patientsToAmbulatories.patientId))
-        .where(and(...whereFilters))
-        .orderBy(desc(checkups.date));
+        .where(and(...filters));
+}
+
+async function listCheckups(scopeAmbulatoryId: string, filters: NetworkCheckupListFilters, order: SQL,
+    patientFilter?: SQL): Promise<CheckupSummary[]> {
+    const statusFilterValues = [filters.status].flat()
+        .filter((status): status is string => Boolean(status))
+        .flatMap((status) => checkupStatusFilterValues(status));
+    const whereFilters = [
+        patientFilter,
+        eq(patientsToAmbulatories.ambulatoryId, scopeAmbulatoryId), ofActivePatient(patientsToAmbulatories.patientId),
+    ];
+    if (statusFilterValues.length > 0) whereFilters.push(inArray(checkups.status, statusFilterValues));
+    if (filters.dateFrom) whereFilters.push(gte(checkups.date, filters.dateFrom));
+    if (filters.dateTo) whereFilters.push(lte(checkups.date, filters.dateTo));
+
+    const query = scopedCheckups(whereFilters).orderBy(order);
 
     const rows = filters.limit ? await query.limit(filters.limit) : await query;
     return rows.map((row) => toCheckupSummary(row.checkup));
 }
 
-export async function listNetworkScopedCheckupsForAmbulatory(
+export function listNetworkScopedCheckups(
+    patientId: string,
     scopeAmbulatoryId: string,
     filters: NetworkCheckupListFilters = {}
 ): Promise<CheckupSummary[]> {
-    const statusValues = Array.isArray(filters.status) ? filters.status : [filters.status];
-    const statusFilterValues = statusValues
-        .filter((status): status is string => Boolean(status))
-        .flatMap((status) => checkupStatusFilterValues(status));
-    const whereFilters = [eq(patientsToAmbulatories.ambulatoryId, scopeAmbulatoryId), ofActivePatient(patientsToAmbulatories.patientId)];
-    if (statusFilterValues.length > 0) whereFilters.push(inArray(checkups.status, statusFilterValues));
-    if (filters.dateFrom) whereFilters.push(gte(checkups.date, filters.dateFrom));
-    if (filters.dateTo) whereFilters.push(lte(checkups.date, filters.dateTo));
+    return listCheckups(scopeAmbulatoryId, filters, desc(checkups.date), eq(checkups.patientId, patientId));
+}
 
-    const query = dbServer
-        .select({ checkup: checkups })
-        .from(checkups)
-        .innerJoin(patientsToAmbulatories, eq(checkups.patientId, patientsToAmbulatories.patientId))
-        .where(and(...whereFilters))
-        .orderBy(asc(checkups.date));
-
-    const rows = filters.limit ? await query.limit(filters.limit) : await query;
-    return rows.map((row) => toCheckupSummary(row.checkup));
+export function listNetworkScopedCheckupsForAmbulatory(
+    scopeAmbulatoryId: string,
+    filters: NetworkCheckupListFilters = {}
+): Promise<CheckupSummary[]> {
+    return listCheckups(scopeAmbulatoryId, filters, asc(checkups.date));
 }
 
 export async function getNetworkScopedCheckup(
@@ -82,16 +73,11 @@ export async function getNetworkScopedCheckup(
     checkupId: string,
     scopeAmbulatoryId: string
 ): Promise<CheckupSummary | null> {
-    const row = await dbServer
-        .select({ checkup: checkups })
-        .from(checkups)
-        .innerJoin(patientsToAmbulatories, eq(checkups.patientId, patientsToAmbulatories.patientId))
-        .where(and(
-            eq(checkups.id, checkupId),
-            eq(checkups.patientId, patientId),
-            eq(patientsToAmbulatories.ambulatoryId, scopeAmbulatoryId), ofActivePatient(patientsToAmbulatories.patientId),
-        ))
-        .get();
+    const row = await scopedCheckups([
+        eq(checkups.id, checkupId),
+        eq(checkups.patientId, patientId),
+        eq(patientsToAmbulatories.ambulatoryId, scopeAmbulatoryId), ofActivePatient(patientsToAmbulatories.patientId),
+    ]).get();
 
     return row ? toCheckupSummary(row.checkup) : null;
 }

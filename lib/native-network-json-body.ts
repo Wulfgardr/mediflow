@@ -24,6 +24,10 @@ export function jsonBodyTooLargeResponse(error: unknown): Response | null {
         : null;
 }
 
+export function networkJsonErrorResponse(error: unknown): Response | null {
+    return error instanceof SyntaxError ? Response.json({ error: 'Richiesta non valida.' }, { status: 400 }) : jsonBodyTooLargeResponse(error);
+}
+
 /** Call only after the route's existing admission/auth gates. */
 export async function readNativeNetworkJson(
     request: Request,

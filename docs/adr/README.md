@@ -194,4 +194,5 @@ prima porzione di lavoro verificabile:
 - [ADR 0208: Il modello della voce si installa dal launcher e dal Web](0208-modello-della-voce-da-launcher-e-web.md): accettato; comando confinato `install-model`, proxy degli host del catalogo, tre comandi dal Web al launcher.
 - [ADR 0217: Dettare una nota offline su iPhone](0217-dettato-cifrato-su-iphone.md): accettato; audio cifrato sul telefono per 24 ore al massimo.
 - [ADR 0218: Trascrivere sul Mac il dettato dell’iPhone](0218-trascrizione-del-dettato-sul-mac.md): accettato; rotta di rete con la capacità `network.compute.visit-draft`, nessun audio o testo su disco, testo in memoria per dieci minuti al massimo.
+- [ADR 0219: Rileggere il diario prima di registrare un accesso](0219-diario-riletto-prima-di-registrare.md). Proposta per il rientro da due canali.
 - [ADR 0220 · Attese dei referti nella lista di lavoro](0220-attese-dei-referti-nella-lista-di-lavoro.md) propone una lettura locale su richiesta degli esami ancora aperti.

@@ -4,6 +4,10 @@ import { assertArchiveGeneration } from './archive-generation';
 import { activePatients } from './patient-lifecycle';
 import { entries, entryRevisions, patients, patientsToAmbulatories } from './schema';
 import type { EntryRevisionPage } from './entry-revision-view';
+import { NextResponse } from 'next/server';
+import { archiveReplacementResponse } from './api-error-response';
+import { archiveGenerationForSession } from './security/archive-session-generation';
+import type { ServerSession } from './security/server-session';
 
 export function readEntryRevisionPage(
     patientId: string, entryId: string, afterVersion: number, archiveGeneration: string | undefined, scope?: string,
@@ -38,8 +42,24 @@ export function readEntryRevisionPage(
     });
 }
 
-export function entryRevisionCursor(request: Request): number | null {
+function entryRevisionCursor(request: Request): number | null {
     const raw = new URL(request.url).searchParams.get('afterVersion') ?? '0';
     const value = Number(raw);
     return /^\d+$/u.test(raw) && Number.isSafeInteger(value) ? value : null;
+}
+
+export async function entryRevisionResponse(
+    request: Request, params: Promise<{ id: string; entryId: string }>, session: ServerSession, scope?: string,
+): Promise<NextResponse> {
+    const cursor = entryRevisionCursor(request);
+    if (cursor === null) return NextResponse.json({ error: 'Invalid version cursor' }, { status: 400 });
+    const { id, entryId } = await params;
+    try {
+        const page = readEntryRevisionPage(id, entryId, cursor, archiveGenerationForSession(session), scope);
+        return page ? NextResponse.json(page, { headers: { 'Cache-Control': 'no-store' } })
+            : NextResponse.json({ error: 'Not found' }, { status: 404 });
+    } catch (error) {
+        return archiveReplacementResponse(error)
+            ?? NextResponse.json({ error: 'Failed to read diary revisions' }, { status: 500 });
+    }
 }

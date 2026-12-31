@@ -10,8 +10,8 @@ import {
     NETWORK_PATIENT_LIFECYCLE_CAPABILITY,
 } from '@/lib/network-patient-lifecycle';
 import { listNetworkScopedPatients } from '@/lib/network-patient-read';
-import { computeNetworkPatientDataRevision, NETWORK_PATIENT_DATA_REVISION_VIEW,
-    parseNetworkPatientDataRevisionPatientId } from '@/lib/network-patient-data-revision';
+import { computeNetworkCollectionRevisions, computeNetworkPatientDataRevision, NETWORK_COLLECTION_REVISIONS_VIEW,
+    NETWORK_PATIENT_DATA_REVISION_VIEW, isNetworkPatientDataRevisionPatientId } from '@/lib/network-patient-data-revision';
 import { getNetworkModeGateResponse, requireNetworkCapabilityContext, resolveNetworkScope } from '@/lib/network-write-context';
 import { forbiddenResponse, unauthorizedResponse } from '@/lib/security/server-auth';
 import { requireAccountSession } from '@/lib/security/paired-native-session';
@@ -29,9 +29,11 @@ export async function GET(request: Request) {
     }
 
     const searchParams = new URL(request.url).searchParams;
-    const revision = searchParams.get('view') === NETWORK_PATIENT_DATA_REVISION_VIEW
-        ? parseNetworkPatientDataRevisionPatientId(searchParams.get('patientId')) : null;
-    if (revision && !revision.ok) return NextResponse.json({ error: 'Richiesta non valida.' }, { status: 400 });
+    const view = searchParams.get('view');
+    const patientId = searchParams.get('patientId');
+    if (view === NETWORK_PATIENT_DATA_REVISION_VIEW && !isNetworkPatientDataRevisionPatientId(patientId)) {
+        return NextResponse.json({ error: 'Richiesta non valida.' }, { status: 400 });
+    }
     const includeDeleted = searchParams.get('includeDeleted') === 'true';
     const includeDiagnoses = searchParams.get('include') === 'diagnoses';
     if (includeDeleted && !pairedClient.grantedCapabilities.includes(NETWORK_PATIENT_LIFECYCLE_CAPABILITY)) {
@@ -47,13 +49,14 @@ export async function GET(request: Request) {
             return NextResponse.json({ error: 'Network scope unavailable' }, { status: 403 });
         }
 
-        if (revision?.ok) {
-            const dataRevision = computeNetworkPatientDataRevision({ scopeAmbulatoryId, patientId: revision.patientId,
-                grantedCapabilities: pairedClient.grantedCapabilities,
-                principal: { userId: session.userId, clientId: pairedClient.clientId } });
-            const response = NextResponse.json({ dataRevision });
-            response.headers.set('Cache-Control', 'private, no-store');
-            return response;
+        const revisionInput = { scopeAmbulatoryId, grantedCapabilities: pairedClient.grantedCapabilities,
+            principal: { userId: session.userId, clientId: pairedClient.clientId } };
+        const privateResponse = { headers: { 'Cache-Control': 'private, no-store' } };
+        if (view === NETWORK_COLLECTION_REVISIONS_VIEW) {
+            return NextResponse.json({ collectionRevisions: computeNetworkCollectionRevisions(revisionInput) }, privateResponse);
+        }
+        if (view === NETWORK_PATIENT_DATA_REVISION_VIEW) {
+            return NextResponse.json({ dataRevision: computeNetworkPatientDataRevision({ ...revisionInput, patientId }) }, privateResponse);
         }
 
         const result = await listNetworkScopedPatients(scopeAmbulatoryId, { includeDeleted, includeDiagnoses });

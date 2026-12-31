@@ -8,9 +8,10 @@ type Invalid = { ok: false; error: string; status: 400 | 413 };
 const invalid = (error = 'Richiesta non valida.', status: 400 | 413 = 400): Invalid => ({ ok: false, error, status });
 const hasOwn = (value: Record<string, unknown>, key: string) => Object.prototype.hasOwnProperty.call(value, key);
 
-const CREATE_FIELDS = new Set(['id', 'type', 'title', 'date', 'content', 'setting', 'metadata', 'attachments']);
-const UPDATE_FIELDS = new Set(['version', 'type', 'title', 'date', 'content', 'setting', 'metadata',
-    'attachments', 'deletedAt', 'deletionReason']);
+const CONTENT_FIELDS = ['type', 'title', 'date', 'content', 'setting', 'metadata', 'attachments'];
+const NETWORK_UPDATE_FIELDS = [...CONTENT_FIELDS, 'version', 'deletedAt', 'deletionReason', 'legacyRevisionProtection'];
+const CREATE_FIELDS = { network: new Set([...CONTENT_FIELDS, 'id']), web: new Set([...CONTENT_FIELDS, 'id', 'patientId', 'createdAt', 'updatedAt']) };
+const UPDATE_FIELDS = { network: new Set(NETWORK_UPDATE_FIELDS), web: new Set([...NETWORK_UPDATE_FIELDS, 'updatedAt']) };
 const DELETE_FIELDS = new Set(['version', 'deletedAt', 'deletionReason']);
 const LOCAL_ENTRY_JSON_MAX_BYTES = 4_194_304;
 
@@ -47,14 +48,9 @@ export function entryExpectedVersion(value: unknown): number | null {
 }
 
 export function prepareEntryCreate(body: Record<string, unknown>, surface: EntrySurface, patientId: string) {
-    const fields = new Set(CREATE_FIELDS);
-    if (surface === 'web') fields.add('patientId');
-    if (surface !== 'network') { fields.add('createdAt'); fields.add('updatedAt'); }
-    if (!allowed(body, fields)) return invalid();
+    if (!allowed(body, CREATE_FIELDS[surface])) return invalid();
     if (hasOwn(body, 'id') && (typeof body.id !== 'string' || body.id.trim().length === 0)) return invalid('Invalid id');
-    if (surface === 'web' && (typeof body.patientId !== 'string' || body.patientId.trim().length === 0)) {
-        return invalid('Invalid patientId');
-    }
+    if (!patientId) return invalid('Invalid patientId');
     if (!validProvidedDates(body, ['date', 'createdAt', 'updatedAt'])) return invalid('Invalid date');
     const id = hasOwn(body, 'id') ? body.id as string : uuidv4();
     const normalized = normalizeEntryCreateInput(body, { id, patientId });
@@ -63,20 +59,11 @@ export function prepareEntryCreate(body: Record<string, unknown>, surface: Entry
         changedFields: Object.keys(normalized.values).filter((key) => !['id', 'patientId', 'version', 'createdAt', 'updatedAt'].includes(key)) };
 }
 
-export function prepareEntryUpdate(body: Record<string, unknown>, surface: EntrySurface, isDelete = false) {
-    const fields = isDelete ? DELETE_FIELDS : new Set(UPDATE_FIELDS);
-    if (!isDelete && surface !== 'network') fields.add('updatedAt');
-    if (!isDelete) fields.add('legacyRevisionProtection');
-    if (!allowed(body, fields)) return invalid();
+export function prepareEntryUpdate(body: Record<string, unknown>, surface: EntrySurface) {
+    if (!allowed(body, UPDATE_FIELDS[surface])) return invalid();
     const expectedVersion = entryExpectedVersion(body.version);
     if (expectedVersion === null) return invalid('Version is required');
-    if (isDelete) {
-        const deletedAt = body.deletedAt;
-        if (hasOwn(body, 'deletedAt') && !(deletedAt instanceof Date && Number.isFinite(deletedAt.getTime()))
-            && !dateValue(deletedAt)) return invalid('Invalid deletedAt');
-    } else if (!validProvidedDates(body, ['date', 'updatedAt', 'deletedAt'], ['deletedAt'])) {
-        return invalid('Invalid date');
-    }
+    if (!validProvidedDates(body, ['date', 'updatedAt', 'deletedAt'], ['deletedAt'])) return invalid('Invalid date');
     for (const name of ['type', 'content']) {
         if (hasOwn(body, name) && typeof body[name] !== 'string') return invalid(`Invalid ${name}`);
     }
@@ -96,14 +83,9 @@ export function prepareEntryUpdate(body: Record<string, unknown>, surface: Entry
 export async function parseEntryDeleteInput(request: Request, defaultReason: string) {
     const parsed = await readEntryJsonObject(request);
     if (!parsed.ok) return parsed;
-    const body = parsed.body;
-    if (!allowed(body, DELETE_FIELDS)) return invalid();
-    if (hasOwn(body, 'deletedAt') && (body.deletedAt === null || body.deletedAt === '')) return invalid('Invalid deletedAt');
-    const reason = hasOwn(body, 'deletionReason') ? body.deletionReason : defaultReason;
-    if (typeof reason !== 'string' || !reason.trim()) return invalid('Invalid deletionReason');
-    return { ok: true as const, clientValues: hasOwn(body, 'deletionReason') ? { deletionReason: body.deletionReason } : {}, body: {
-        version: body.version,
-        deletedAt: hasOwn(body, 'deletedAt') ? body.deletedAt : new Date(),
-        deletionReason: reason.trim(),
-    } };
+    if (!allowed(parsed.body, DELETE_FIELDS)) return invalid();
+    const { version, deletedAt = new Date().toISOString(), deletionReason = defaultReason } = parsed.body;
+    if (!dateValue(deletedAt)) return invalid('Invalid deletedAt');
+    if (typeof deletionReason !== 'string' || !deletionReason.trim()) return invalid('Invalid deletionReason');
+    return { ok: true as const, clientValues: parsed.body, body: { version, deletedAt, deletionReason: deletionReason.trim() } };
 }

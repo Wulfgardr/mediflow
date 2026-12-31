@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MediFlow Local API v1
-  version: 4.3.0
+  version: 4.4.0
   summary: Executable home-base network slice with explicit pairing review, paired-client auth boundary, ambulatory scope options, scoped remote patient, cross-patient agenda and diary reads, therapy, checkup, observation, and catalog read boundaries, replica planning state, explicit identity summary, and declarative AI runtime summary for the local `/api/v1` surface.
   description: |
     OpenAPI contract for the client-facing local API defined by ADR 0010.
@@ -2253,6 +2253,10 @@ paths:
         may read for that patient. An unavailable patient adds no clinical data.
         Compare tokens only for the same scope, credentials and patient selection.
         The default list response is unchanged when the view is omitted.
+        With `view=collection-revisions`, returns one change token per active
+        patient in scope, over the diary, therapies and checkups the client may
+        read, including deleted rows and whether each status is recognized.
+        A token does not prove that a clinical list is complete.
       security:
         - pairedClientId: []
           pairedClientToken: []
@@ -2261,10 +2265,10 @@ paths:
         - name: view
           in: query
           required: false
-          description: Request a change token instead of the patient list.
+          description: Request change tokens instead of the patient list.
           schema:
             type: string
-            enum: [revision]
+            enum: [revision, collection-revisions]
         - name: patientId
           in: query
           required: false
@@ -2305,6 +2309,15 @@ paths:
                       dataRevision:
                         type: string
                         pattern: '^[a-f0-9]{64}$'
+                  - type: object
+                    additionalProperties: false
+                    required: [collectionRevisions]
+                    properties:
+                      collectionRevisions:
+                        type: object
+                        additionalProperties:
+                          type: string
+                          pattern: '^[a-f0-9]{64}$'
         '400':
           description: In the revision view, patientId is blank or exceeds 160 UTF-16 code units.
           content:
@@ -3024,6 +3037,17 @@ paths:
       responses:
         '200':
           description: Scoped clinical diary entries from the paired node.
+          headers:
+            X-MediFlow-Diary-State:
+              description: Opaque state of all active entries in the scoped diary at read time, independent of page filters. Absent on earlier hosts.
+              schema:
+                type: string
+                pattern: '^[0-9a-f]{64}$'
+            X-MediFlow-Diary-Total:
+              description: Active entries in the scoped diary, including those outside this page.
+              schema:
+                type: integer
+                minimum: 0
           content:
             application/json:
               schema:
@@ -3076,6 +3100,10 @@ paths:
         treat the checkup as recorded only when the response contains `followUp`:
         0.9.x hosts that do not know the field return 400 without writing, while
         0.8.6 ignores it, writes only the entry and returns 201 without `followUp`.
+        An optional expectedDiaryState requests a conditional create. An explicit
+        entry ID and the paired clinical diary read permission are then required.
+        After admission, a repeat of an identical create retains its 200 response.
+        A changed diary prevents a new write and calls for a fresh review.
       security:
         - pairedClientId: []
           pairedClientToken: []
@@ -3159,6 +3187,19 @@ paths:
                   code:
                     type: string
                     enum: [SCALE_PATIENT_INACTIVE, SCALE_IDEMPOTENCY_CONFLICT]
+        '412':
+          description: The diary changed. No entry was created. Read it again before deciding.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, error]
+                properties:
+                  code:
+                    type: string
+                    const: DIARY_CHANGED
+                  error:
+                    type: string
         '413':
           $ref: '#/components/responses/NetworkJsonBodyTooLarge'
         '500':
@@ -3403,6 +3444,10 @@ paths:
         - name: limit
           in: query
           required: false
+          description: |
+            Without `limit` the response contains every row matching the other
+            filters, read in one query. With `limit`, a response of that many
+            rows may be partial.
           schema:
             type: integer
             minimum: 1
@@ -3410,6 +3455,10 @@ paths:
         - name: status
           in: query
           required: false
+          description: |
+            Matches the stored value, including known aliases. A row whose
+            stored status is missing or unrecognized never matches, while the
+            unfiltered response reports it as `active`.
           schema:
             type: string
         - name: dateFrom
@@ -3662,6 +3711,10 @@ paths:
         - name: limit
           in: query
           required: false
+          description: |
+            Without `limit` the response contains every row matching the other
+            filters, read in one query. With `limit`, a response of that many
+            rows may be partial.
           schema:
             type: integer
             minimum: 1
@@ -3669,6 +3722,10 @@ paths:
         - name: status
           in: query
           required: false
+          description: |
+            Matches the stored value, including known aliases. A row whose
+            stored status is missing or unrecognized never matches, while the
+            unfiltered response reports it as `pending`.
           schema:
             type: string
         - name: dateFrom
@@ -7830,6 +7887,10 @@ components:
       properties:
         id:
           type: string
+        expectedDiaryState:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: Copy X-MediFlow-Diary-State from the diary the operator reviewed.
         type:
           type: string
         title:

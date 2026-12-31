@@ -114,7 +114,7 @@ test('the revision view returns only an opaque private fingerprint and leaves th
     assert.equal(validate(body), true, JSON.stringify(validate.errors));
     assert.equal(validate({ ...body, patients: summaries }), false);
     assert.equal(validate({ dataRevision: 'invalid' }), false);
-    assert.deepEqual(operation.parameters.find((p: { name: string }) => p.name === 'view')?.schema.enum, ['revision']);
+    assert.deepEqual(operation.parameters.find((p: { name: string }) => p.name === 'view')?.schema.enum, ['revision', 'collection-revisions']);
     assert.equal(operation.parameters.find((p: { name: string }) => p.name === 'patientId')?.schema.maxLength, 160);
     assert.ok(operation.responses[400]);
 });
@@ -199,6 +199,7 @@ test('deleted patients count only for clients that may list the trash', async ()
     reset([...ALL, 'network.replica.write-patient-lifecycle']);
     run("UPDATE patients SET deleted_at = 2000, version = version + 1 WHERE id = 'in-2'");
     await assertChanges('', () => run("UPDATE patients SET version = version + 1, updated_at = 3000 WHERE id = 'in-2'"));
+    await assertUnchanged('&patientId=in-2', () => run(sectionUpdate('diario').replaceAll('in-1-', 'in-2-')));
 });
 
 test('users, devices and ambulatories receive separate fingerprints for the same rows', async () => {
