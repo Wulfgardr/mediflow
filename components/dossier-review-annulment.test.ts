@@ -320,3 +320,29 @@ test('la scheda creata dopo un’altra azione compare fra le destinazioni', asyn
     assert.ok(Array.isArray(picker.patients));
     assert.deepEqual([...picker.patients], [A, B, C]);
 });
+
+for (const label of ['Scheda di destinazione', 'Scheda']) test(`${label}: il cambio chiude la ricevuta ma conserva una creazione ancora in corso`, async () => {
+    const page = await workspace(null);
+    page.files(); await settled();
+    const form = () => find(page.draw(), node => typeof node.type === 'function' && node.type.name === 'NewPatientFromDocument').props;
+    const notices = () => flatten(page.draw()).filter(node => node.props.role === 'alert').map(node => text(node)).join(' ');
+    call(form().onStart, 's');
+    page.pick(label, B.id); await settled();
+    assert.equal(form().creating, 's');
+    page.net.patients = [A, B, C];
+    await call(form().onCreated, C.id);
+    const picker = () => find(page.draw(), node => node.props.label === 'Scheda di destinazione').props;
+    assert.equal(picker().value, label === 'Scheda' ? '' : B.id);
+    assert.deepEqual(picker().patients, [A, B, C]);
+    assert.equal(form().creating, 's');
+    assert.doesNotMatch(notices(), /Scheda creata dal documento/u);
+    page.pick(label, A.id); await settled();
+    assert.equal(form().creating, null);
+    call(form().onStart, 's');
+    await call(form().onCreated, C.id);
+    assert.equal(form().creating, 's');
+    assert.match(notices(), /Scheda creata dal documento/u);
+    page.pick(label, B.id); await settled();
+    assert.equal(form().creating, null);
+    assert.doesNotMatch(notices(), /Scheda creata dal documento/u);
+});
