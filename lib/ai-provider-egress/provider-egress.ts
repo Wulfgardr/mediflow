@@ -104,7 +104,7 @@ function requestBody(capability: ProviderEgressCapability, provider: ProviderEgr
     }
 }
 
-const provenInputs = new WeakMap<PreparedContent, Readonly<{ capability: ProviderEgressCapability; input: string }>>();
+const provenInputs = new WeakMap<PreparedContent, Readonly<{ capability: ProviderEgressCapability; input: string; prepared: PreparedContent }>>();
 
 export function createProviderEgressPreparation(task: Readonly<{ capability: ProviderEgressCapability; request: DossierStepEntriesRequest }>,
     configuration: PreparationRunnerConfiguration, signal?: AbortSignal, known?: KnownIdentifiers): Readonly<{ ready: Promise<PreparedContent>; close(): Promise<void> }> {
@@ -112,14 +112,15 @@ export function createProviderEgressPreparation(task: Readonly<{ capability: Pro
     let input = '';
     const job = createContentPreparation(dossierStepEntriesPlan(task.request), configuration, (redacted) => ({ input: input = redacted }), signal, known);
     const ready = job.ready.then((prepared) => {
-        if (readPreparedContent(prepared).redactionIdentity) provenInputs.set(prepared, { capability: task.capability, input });
+        if (readPreparedContent(prepared).redactionIdentity) provenInputs.set(prepared, { capability: task.capability, input, prepared });
         return prepared;
     });
     void ready.catch(() => {});
     return { ready, close: job.close };
 }
 
-const provenInput = (prepared: PreparedContent | null) => prepared && isPreparedContentCurrent(prepared) ? provenInputs.get(prepared) : undefined;
+const NOTHING_PREPARED: PreparedContent = {};
+const provenInput = (prepared: PreparedContent) => isPreparedContentCurrent(prepared) ? provenInputs.get(prepared) : undefined;
 
 export function syntheticTrialInput(document: SyntheticTrialDocument): Readonly<{ input: string; map: DossierStepMap; restore: ReadonlyMap<string, string> }> {
     const map = fixtureStepMap(document);
@@ -152,7 +153,7 @@ function bodyTexts(value: unknown): string[] {
     return Object.entries(value).flatMap(([key, child]) => [...bodyTexts(key), ...bodyTexts(child)]);
 }
 
-function classify(capability: ProviderEgressCapability, provider: ProviderEgressProvider, body: string, prepared: PreparedContent | null): ProviderEgress {
+function classify(capability: ProviderEgressCapability, provider: ProviderEgressProvider, body: string, prepared: PreparedContent): ProviderEgress {
     const settings = readProviderEgressSettings();
     if (!settings.enabled[provider]) return denied('provider_disabled');
     let texts: string[];
@@ -161,20 +162,19 @@ function classify(capability: ProviderEgressCapability, provider: ProviderEgress
     const { model, clinicalMeasure } = PROVIDER_EGRESS_ROUTES[capability][provider];
     if (isSyntheticBody(body)) return { kind: 'synthetic', capability, provider, model, body };
     const proven = provenInput(prepared);
-    if (!prepared || proven?.capability !== capability || requestBody(capability, provider, proven.input) !== body) return denied('redaction_unproven');
+    if (proven?.capability !== capability || requestBody(capability, provider, proven.input) !== body) return denied('redaction_unproven');
     if (!settings.declaration) return denied('declaration_missing');
     if (!clinicalMeasure) return denied('model_unmeasured');
-    return { kind: 'pseudonymized', capability, provider, model, body, prepared, measure: clinicalMeasure };
+    return { kind: 'pseudonymized', capability, provider, model, body, prepared: proven.prepared, measure: clinicalMeasure };
 }
 
 export type ProviderEgressRequest = Readonly<{ provider: ProviderEgressProvider }> & (Readonly<{ input: string }> | Readonly<{ prepared: PreparedContent }>);
 
 export function prepareProviderEgress(request: ProviderEgressRequest): ProviderEgress {
-    const prepared = 'prepared' in request ? request.prepared : null;
-    const source = 'input' in request ? { capability: SYNTHETIC_TRIAL_CAPABILITY, input: request.input } : provenInput(prepared);
+    const source = 'input' in request ? { capability: SYNTHETIC_TRIAL_CAPABILITY, input: request.input, prepared: NOTHING_PREPARED } : provenInput(request.prepared);
     if (!source) return denied('redaction_unproven');
     if (typeof source.input !== 'string' || !PROVIDER_EGRESS_PROVIDERS.includes(request.provider)) return denied('input_invalid');
-    return classify(source.capability, request.provider, requestBody(source.capability, request.provider, source.input), prepared);
+    return classify(source.capability, request.provider, requestBody(source.capability, request.provider, source.input), source.prepared);
 }
 
 function field(value: unknown, key: string): unknown {
@@ -190,7 +190,7 @@ function textOf(value: unknown, type: string): string[] {
 }
 
 export async function sendToProvider(egress: Exclude<ProviderEgress, { kind: 'denied' }>, confirmedSha256: string, signal?: AbortSignal): Promise<string> {
-    const current = classify(egress.capability, egress.provider, egress.body, egress.kind === 'pseudonymized' ? egress.prepared : null);
+    const current = classify(egress.capability, egress.provider, egress.body, egress.kind === 'pseudonymized' ? egress.prepared : NOTHING_PREPARED);
     if (current.kind === 'denied' || current.kind !== egress.kind || sha256(current.body) !== confirmedSha256) throw new ProviderEgressError('egress_changed');
     const target = ((): Readonly<{ url: string; key: string | undefined }> => {
         switch (current.provider) {

@@ -5,7 +5,27 @@ import path from 'node:path';
 import test from 'node:test';
 import { createHash } from 'node:crypto';
 
-import { appendChatGptEgressAudit, getEgressGateAuditPath } from './ai-egress-audit';
+import { appendChatGptEgressAudit, appendProviderEgressAudit, getEgressGateAuditPath } from './ai-egress-audit';
+
+test('l’audit dei provider conserva capacità e impronta, mai il testo', () => {
+    const previousDataDir = process.env.MEDIFLOW_DATA_DIR;
+    const dataDir = mkdtempSync(path.join(os.tmpdir(), 'mediflow-egress-audit-'));
+    process.env.MEDIFLOW_DATA_DIR = dataDir;
+    const payload = 'Xdemo Zcase xdemo@example.it';
+    try {
+        appendProviderEgressAudit({ payload, provider: 'anthropic', capability: 'dossier_step_entries', model: 'modello-sintetico', dataClass: 'pseudonymized' });
+        const audit = readFileSync(getEgressGateAuditPath(), 'utf8');
+        assert.doesNotMatch(audit, /Xdemo Zcase|xdemo@example\.it/);
+        const { timestamp, ...record } = JSON.parse(audit);
+        assert.equal(Number.isNaN(Date.parse(timestamp)), false);
+        assert.deepEqual(record, { payloadSha256: createHash('sha256').update(payload, 'utf8').digest('hex'), lane: 'dossier_step_entries',
+            provider: 'anthropic', model: 'modello-sintetico', dataClass: 'pseudonymized', status: 'sent' });
+    } finally {
+        if (previousDataDir === undefined) delete process.env.MEDIFLOW_DATA_DIR;
+        else process.env.MEDIFLOW_DATA_DIR = previousDataDir;
+        rmSync(dataDir, { recursive: true, force: true });
+    }
+});
 
 test('named remote audit hashes exact wire bytes and records only closed metadata', () => {
     const previous = process.env.MEDIFLOW_DATA_DIR;

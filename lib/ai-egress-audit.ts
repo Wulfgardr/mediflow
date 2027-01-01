@@ -1,8 +1,8 @@
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import os from 'node:os';
 import path from 'node:path';
 
+import { getDataDir } from './data-dir';
 import type { EgressEntityCounts, EgressGateStatus } from './ai-egress-gate';
 
 export interface EgressGateAuditRecord {
@@ -24,11 +24,7 @@ function appendRecord(record: EgressGateAuditRecord): void {
 }
 
 export function getEgressGateAuditPath(): string {
-    const dataDir = process.env.MEDIFLOW_DATA_DIR
-        || (process.platform === 'darwin'
-            ? path.join(os.homedir(), 'Library', 'Application Support', 'MediFlow')
-            : path.join(os.homedir(), '.mediflow'));
-    return path.join(dataDir, 'ai', 'egress-gate', 'audit.ndjson');
+    return path.join(process.env.MEDIFLOW_DATA_DIR || getDataDir(), 'ai', 'egress-gate', 'audit.ndjson');
 }
 
 /** The caller supplies the exact prepared wire bytes, never the original text.
