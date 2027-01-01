@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { getDataDir } from '../../data-dir';
+import { isRecord } from '../../is-record';
 import {
     ProviderLifecycleError,
     snapshotProviderLifecycle,
@@ -34,7 +35,8 @@ export class ProviderLifecycleStoreError extends Error {
         this.name = 'ProviderLifecycleStoreError';
     }
 }
-const ACTOR_CLASSES = new Set<unknown>(['physician', 'host_service']);
+const ACTOR_CLASSES = Object.freeze(['physician', 'host_service'] as const);
+const EVENTS = Object.freeze(['degrade', 'recover', 'revoke'] as const);
 const ACTOR_REF = /^actor_[0-9a-f]{32,64}$/;
 const RECEIPT_REF = /^receipt_[0-9a-f]{32,64}$/;
 const PROVIDER_REF = /^[a-z][a-z0-9_-]{0,63}$/;
@@ -45,69 +47,49 @@ function hasExactKeys(value: object, expected: readonly string[]): boolean {
 function freezeRecord(value: Omit<ProviderLifecycleRecord, 'schemaVersion'>): ProviderLifecycleRecord {
     return Object.freeze({ schemaVersion: PROVIDER_LIFECYCLE_STORE_SCHEMA_VERSION, ...value });
 }
+function snapshotMetadata(input: Record<string, unknown>, version: unknown, minimumVersion: number) {
+    const { actorRef, receiptRef } = input;
+    const actorClass = ACTOR_CLASSES.find(item => item === input.actorClass);
+    const valid = typeof version === 'number' && Number.isSafeInteger(version) && version >= minimumVersion
+        && typeof actorRef === 'string' && ACTOR_REF.test(actorRef) && typeof receiptRef === 'string' && RECEIPT_REF.test(receiptRef);
+    return valid && actorClass ? { version, actorClass, actorRef, receiptRef } : null;
+}
 function snapshotRecord(value: unknown, provider: string): ProviderLifecycleRecord {
-    if (!value || typeof value !== 'object' || Array.isArray(value) || !hasExactKeys(value, [
+    if (!isRecord(value) || !hasExactKeys(value, [
         'schemaVersion', 'lifecycle', 'actorClass', 'actorRef', 'version', 'hostTimestamp', 'receiptRef',
     ])) throw new ProviderLifecycleStoreError('corrupt');
-    const input = value as Record<string, unknown>;
-    const schemaVersion = input.schemaVersion;
-    const lifecycle = input.lifecycle;
-    const actorClass = input.actorClass;
-    const actorRef = input.actorRef;
-    const version = input.version;
-    const hostTimestamp = input.hostTimestamp;
-    const receiptRef = input.receiptRef;
-    if (
-        schemaVersion !== PROVIDER_LIFECYCLE_STORE_SCHEMA_VERSION
-        || (lifecycle as { provider?: unknown } | null)?.provider !== provider
-        || !ACTOR_CLASSES.has(actorClass) || typeof actorRef !== 'string' || !ACTOR_REF.test(actorRef)
-        || !Number.isSafeInteger(version) || (version as number) < 1
+    const { schemaVersion, hostTimestamp } = value;
+    const metadata = snapshotMetadata(value, value.version, 1);
+    if (!metadata || schemaVersion !== PROVIDER_LIFECYCLE_STORE_SCHEMA_VERSION
         || typeof hostTimestamp !== 'string' || new Date(hostTimestamp).toISOString() !== hostTimestamp
-        || typeof receiptRef !== 'string' || !RECEIPT_REF.test(receiptRef)
     ) throw new ProviderLifecycleStoreError('corrupt');
-    try {
-        return freezeRecord({
-            lifecycle: snapshotProviderLifecycle(lifecycle),
-            actorClass: actorClass as ProviderLifecycleActorClass,
-            actorRef, version: version as number, hostTimestamp, receiptRef,
-        });
-    } catch {
-        throw new ProviderLifecycleStoreError('corrupt');
-    }
+    const lifecycle = snapshotLifecycle(value.lifecycle, provider, 'corrupt');
+    const { actorClass, actorRef, version, receiptRef } = metadata;
+    return freezeRecord({ lifecycle, actorClass, actorRef, version, hostTimestamp, receiptRef });
+}
+function snapshotLifecycle(value: unknown, provider: string, code: ProviderLifecycleStoreErrorCode): ProviderLifecycleState {
+    let lifecycle: ProviderLifecycleState;
+    try { lifecycle = snapshotProviderLifecycle(value); }
+    catch { throw new ProviderLifecycleStoreError(code); }
+    if (lifecycle.provider !== provider) throw new ProviderLifecycleStoreError(code);
+    return lifecycle;
 }
 function snapshotCommand(value: unknown, provider: string): ProviderLifecycleStoreCommand {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    if (!isRecord(value)) throw new ProviderLifecycleStoreError('command_invalid');
+    const { kind, event: rawEvent } = value;
+    const metadata = snapshotMetadata(value, value.expectedVersion, 0);
+    if (!metadata || !hasExactKeys(value, ['kind', 'expectedVersion', kind === 'admit' ? 'lifecycle' : 'event', 'actorClass', 'actorRef', 'receiptRef'])) {
         throw new ProviderLifecycleStoreError('command_invalid');
     }
-    const input = value as Record<string, unknown>;
-    const kind = input.kind;
-    const expected = kind === 'admit'
-        ? ['kind', 'expectedVersion', 'lifecycle', 'actorClass', 'actorRef', 'receiptRef']
-        : ['kind', 'expectedVersion', 'event', 'actorClass', 'actorRef', 'receiptRef'];
-    const expectedVersion = input.expectedVersion;
-    const actorClass = input.actorClass;
-    const actorRef = input.actorRef;
-    const receiptRef = input.receiptRef;
-    if (
-        (kind !== 'admit' && kind !== 'transition') || !hasExactKeys(value, expected)
-        || !Number.isSafeInteger(expectedVersion) || (expectedVersion as number) < 0
-        || !ACTOR_CLASSES.has(actorClass) || typeof actorRef !== 'string' || !ACTOR_REF.test(actorRef)
-        || typeof receiptRef !== 'string' || !RECEIPT_REF.test(receiptRef)
-    ) throw new ProviderLifecycleStoreError('command_invalid');
+    const { version: expectedVersion, ...actor } = metadata;
     if (kind === 'admit') {
-        try {
-            const lifecycle = snapshotProviderLifecycle(input.lifecycle);
-            if (lifecycle.status !== 'available_unqualified' || lifecycle.provider !== provider) throw new Error();
-            return Object.freeze({ kind, expectedVersion: expectedVersion as number, lifecycle,
-                actorClass: actorClass as ProviderLifecycleActorClass, actorRef, receiptRef });
-        } catch { throw new ProviderLifecycleStoreError('command_invalid'); }
+        const lifecycle = snapshotLifecycle(value.lifecycle, provider, 'command_invalid');
+        if (lifecycle.status !== 'available_unqualified') throw new ProviderLifecycleStoreError('command_invalid');
+        return Object.freeze({ kind, expectedVersion, lifecycle, ...actor });
     }
-    const event = input.event;
-    if (event !== 'degrade' && event !== 'recover' && event !== 'revoke') {
-        throw new ProviderLifecycleStoreError('command_invalid');
-    }
-    return Object.freeze({ kind, expectedVersion: expectedVersion as number, event,
-        actorClass: actorClass as ProviderLifecycleActorClass, actorRef, receiptRef });
+    const event = EVENTS.find(item => item === rawEvent);
+    if (kind !== 'transition' || !event) throw new ProviderLifecycleStoreError('command_invalid');
+    return Object.freeze({ kind, expectedVersion, event, ...actor });
 }
 function providerRef(value: unknown): string {
     if (typeof value !== 'string' || !PROVIDER_REF.test(value)) throw new ProviderLifecycleStoreError('command_invalid');

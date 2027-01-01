@@ -11,7 +11,6 @@ import {
 import {
     FABRIC_VENUES,
     FabricPolicyError,
-    type FabricCapabilityDescriptor,
     type FabricCapabilityId,
     type FabricExecutionPolicy,
     type FabricResolutionReceipt,
@@ -76,216 +75,85 @@ export type CandidateRoutingResult = Readonly<{
     resolution: FabricResolution | null;
 }>;
 
-type CandidateDecisionContext = Readonly<{
+type AnyFabricRequest = FabricResolutionRequest | HostResolvedFabricRequest;
+type CandidateGateInput<R extends AnyFabricRequest> = Readonly<{
     policy: FabricExecutionPolicy;
-    request: FabricResolutionRequest | HostResolvedFabricRequest;
-    requestId: string;
-    capability: FabricCapabilityId;
-    requestedVenue: FabricVenue;
-    descriptor: FabricCapabilityDescriptor;
-}>;
-
-type CandidateRoutingGateInput = Readonly<{
-    policy: FabricExecutionPolicy;
-    request: FabricResolutionRequest | HostResolvedFabricRequest;
+    request: R;
     observations: readonly VenueObservation[];
     reconnection?: PairingReconnectionClass;
 }>;
 
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const VENUE_VALUES: ReadonlySet<string> = new Set(FABRIC_VENUES);
+const ONBOARDING_ERRORS: ReadonlySet<string> = new Set(['onboarding_not_enabled', 'credential_class_forbidden', 'egress_profile_unsatisfied']);
 
-function snapshotCandidateRoutingInput(input: CandidateRoutingInput): CandidateRoutingInput {
-    if (!isRecord(input)) {
-        throw new FabricPolicyError('policy_invalid');
-    }
-    return Object.freeze({
-        policy: input.policy,
-        request: input.request,
-        observations: input.observations,
-        onboarding: input.onboarding,
-        lifecycle: input.lifecycle,
-        reconnection: input.reconnection,
-    });
+function assertRecords(...values: readonly unknown[]): void {
+    if (!values.every(isRecord)) throw new FabricPolicyError('policy_invalid');
 }
 
-function snapshotHostRoutingInput<
-    T extends HostCandidateRoutingInput | HostResolvedCandidateRoutingInput,
->(input: T): T {
-    if (!isRecord(input)) {
-        throw new FabricPolicyError('policy_invalid');
-    }
-    return Object.freeze({
-        policy: input.policy,
-        request: input.request,
-        observations: input.observations,
-        reconnection: input.reconnection,
-    }) as T;
-}
-
-function snapshotCandidateDecisionContext(input: CandidateRoutingGateInput): CandidateDecisionContext {
-    const rawPolicy = input.policy;
-    const rawRequest = input.request;
-    if (!isRecord(rawPolicy) || !isRecord(rawRequest)) {
-        throw new FabricPolicyError('policy_invalid');
-    }
-
-    const policySnapshot = { ...rawPolicy };
-    const requestSnapshot = { ...rawRequest };
-    const requestId = policySnapshot.requestId;
-    const capability = policySnapshot.capability;
-    const requestedVenue = requestSnapshot.venue;
-    const requestedDescriptor = requestSnapshot.descriptor;
-    if (
-        typeof requestId !== 'string'
-        || !REQUEST_ID_PATTERN.test(requestId)
-        || typeof capability !== 'string'
-        || typeof requestedVenue !== 'string'
-        || !VENUE_VALUES.has(requestedVenue)
-        || !requestedDescriptor
-        || typeof requestedDescriptor !== 'object'
-    ) {
-        throw new FabricPolicyError('policy_invalid');
-    }
-
-    const descriptor = FABRIC_CAPABILITY_DESCRIPTORS[capability];
-    if (!descriptor || requestedDescriptor !== descriptor) {
-        throw new FabricPolicyError('policy_invalid');
-    }
-
-    return Object.freeze({
-        policy: Object.freeze(policySnapshot),
-        request: Object.freeze(requestSnapshot),
-        requestId,
-        capability,
-        requestedVenue,
-        descriptor,
-    });
-}
-
-function freezeDecision(
-    context: CandidateDecisionContext,
-    observations: readonly VenueObservation[],
-    outcome: CandidateRoutingDecision['outcome'],
-    denialCode: CandidateRoutingDecision['denialCode'],
-    receipt: FabricResolutionReceipt | null,
-): CandidateRoutingDecision {
-    return Object.freeze({
-        schemaVersion: 'mediflow.ai.candidate-routing.v1',
-        requestId: context.requestId,
-        capability: context.capability,
-        requestedVenue: context.requestedVenue,
-        outcome,
-        denialCode,
-        fallback: 'denied_by_contract',
-        observations,
-        receipt,
-    });
-}
-
-function denied(
-    context: CandidateDecisionContext,
-    observations: readonly VenueObservation[],
-    code: CandidateRoutingDenialCode,
-): CandidateRoutingResult {
-    return Object.freeze({
-        decision: freezeDecision(context, observations, 'denied', code, null),
-        resolution: null,
-    });
-}
-
-function snapshotGenerativeAdmission(input: CandidateRoutingInput): ProviderLifecycleState | null {
-    if (!input.onboarding || !input.lifecycle) return null;
-
-    const admitted = admitProvider(input.onboarding);
-    const lifecycle = snapshotProviderLifecycle(input.lifecycle);
-    if (
-        lifecycle.provider !== admitted.provider
-        || lifecycle.credentialClass !== admitted.credentialClass
-        || lifecycle.status !== 'available_unqualified'
-    ) {
-        return null;
-    }
-
-    return lifecycle;
+function snapshotGenerativeAdmission(onboarding: ProviderOnboardingState | undefined, state: ProviderLifecycleState | undefined): ProviderLifecycleState | null {
+    if (!onboarding || !state) return null;
+    const admitted = admitProvider(onboarding);
+    const lifecycle = snapshotProviderLifecycle(state);
+    return lifecycle.provider === admitted.provider && lifecycle.credentialClass === admitted.credentialClass
+        && lifecycle.status === 'available_unqualified' ? lifecycle : null;
 }
 
 function snapshotPersistedGenerativeAdmission(value: unknown): ProviderLifecycleState | null {
     const lifecycle = snapshotProviderLifecycle(value);
-    return lifecycle.credentialClass === 'local_model'
-        && lifecycle.status === 'available_unqualified'
-        ? lifecycle
-        : null;
+    return lifecycle.credentialClass === 'local_model' && lifecycle.status === 'available_unqualified' ? lifecycle : null;
 }
 
-function routeCandidateCapabilityWithAdmission(
-    inputSnapshot: CandidateRoutingGateInput,
+function routeWithAdmission<R extends AnyFabricRequest>(
+    input: CandidateGateInput<R>,
     snapshotAdmission: () => ProviderLifecycleState | null,
-    mapsOnboardingErrors: boolean,
-    resolve: (context: CandidateDecisionContext) => FabricResolution,
+    onboardingErrors: ReadonlySet<string>,
+    resolve: (policy: FabricExecutionPolicy, request: R) => FabricResolution,
 ): CandidateRoutingResult {
-    const context = snapshotCandidateDecisionContext(inputSnapshot);
-    const { observations, denialCode } = observeRequestedVenue(context.requestedVenue, inputSnapshot.observations);
-    if (denialCode) return denied(context, observations, denialCode);
-
-    if (context.requestedVenue === 'home_base' && inputSnapshot.reconnection !== 'trusted') {
-        return denied(context, observations, 'paired_trust_denied');
+    const { policy: rawPolicy, request: rawRequest, observations: rawObservations, reconnection } = input;
+    assertRecords(rawPolicy, rawRequest);
+    const policy = Object.freeze({ ...rawPolicy });
+    const request = Object.freeze({ ...rawRequest });
+    const { requestId, capability } = policy;
+    const { venue: requestedVenue } = request;
+    const descriptor = FABRIC_CAPABILITY_DESCRIPTORS[capability];
+    if (typeof requestId !== 'string' || !REQUEST_ID_PATTERN.test(requestId) || typeof capability !== 'string'
+        || !VENUE_VALUES.has(requestedVenue) || !descriptor || request.descriptor !== descriptor) {
+        throw new FabricPolicyError('policy_invalid');
     }
 
-    let admittedLifecycle: ProviderLifecycleState | null = null;
-    if (context.descriptor.class === 'generative') {
-        try {
-            admittedLifecycle = snapshotAdmission();
-            if (!admittedLifecycle) {
-                return denied(context, observations, 'provider_lifecycle_unavailable');
-            }
-        } catch (error) {
-            if (error instanceof ProviderLifecycleError) {
-                return denied(
-                    context,
-                    observations,
-                    mapsOnboardingErrors && (error.code === 'onboarding_not_enabled'
-                        || error.code === 'credential_class_forbidden'
-                        || error.code === 'egress_profile_unsatisfied')
-                        ? 'provider_onboarding_required'
-                        : 'provider_lifecycle_invalid',
-                );
-            }
-            throw error;
-        }
+    const { observations, denialCode: venueDenial } = observeRequestedVenue(requestedVenue, rawObservations);
+    const decide = (denialCode: CandidateRoutingDenialCode | null, resolution: FabricResolution | null): CandidateRoutingResult => Object.freeze({
+        decision: Object.freeze({
+            schemaVersion: 'mediflow.ai.candidate-routing.v1', requestId, capability, requestedVenue,
+            outcome: denialCode ? 'denied' : 'resolved', denialCode, fallback: 'denied_by_contract', observations,
+            receipt: resolution?.receipt ?? null,
+        }),
+        resolution,
+    });
+    if (venueDenial) return decide(venueDenial, null);
+    if (requestedVenue === 'home_base' && reconnection !== 'trusted') return decide('paired_trust_denied', null);
+
+    const generative = descriptor.class === 'generative';
+    let lifecycle: ProviderLifecycleState | null = null;
+    try {
+        if (generative) lifecycle = snapshotAdmission();
+    } catch (error) {
+        if (!(error instanceof ProviderLifecycleError)) throw error;
+        return decide(onboardingErrors.has(error.code) ? 'provider_onboarding_required' : 'provider_lifecycle_invalid', null);
     }
+    if (generative && !lifecycle) return decide('provider_lifecycle_unavailable', null);
 
     let resolution: FabricResolution;
     try {
-        resolution = resolve(context);
+        resolution = resolve(policy, request);
     } catch (error) {
-        if (error instanceof FabricPolicyError || error instanceof ProviderRegistryError) return denied(context, observations, 'fabric_resolution_denied');
+        if (error instanceof FabricPolicyError || error instanceof ProviderRegistryError) return decide('fabric_resolution_denied', null);
         throw error;
     }
-
-    if (context.descriptor.class === 'generative') {
-        const lifecycle = admittedLifecycle;
-        const receipt = resolution.receipt;
-        if (
-            !lifecycle
-            || receipt.provider !== lifecycle.provider
-            || (receipt.providerReceipt !== null
-                && receipt.providerReceipt.provider !== lifecycle.provider)
-        ) {
-            return denied(context, observations, 'provider_receipt_mismatch');
-        }
-    }
-
-    return Object.freeze({
-        decision: freezeDecision(
-            context,
-            observations,
-            'resolved',
-            null,
-            resolution.receipt,
-        ),
-        resolution,
-    });
+    const { provider, providerReceipt } = resolution.receipt;
+    const coherent = !lifecycle || [provider, providerReceipt?.provider ?? provider].every(item => item === lifecycle.provider);
+    return coherent ? decide(null, resolution) : decide('provider_receipt_mismatch', null);
 }
 
 /**
@@ -293,40 +161,18 @@ function routeCandidateCapabilityWithAdmission(
  * with provider lifecycle and paired trust, but introduces no provider call,
  * persistence, credential handling, or fallback selection.
  */
-export function routeCandidateCapability(
-    input: CandidateRoutingInput,
-): CandidateRoutingResult {
-    const inputSnapshot = snapshotCandidateRoutingInput(input);
-    return routeCandidateCapabilityWithAdmission(
-        inputSnapshot,
-        () => snapshotGenerativeAdmission(inputSnapshot),
-        true,
-        context => resolveFabricCapability(context.policy, context.request as FabricResolutionRequest),
-    );
+export function routeCandidateCapability(input: CandidateRoutingInput): CandidateRoutingResult {
+    assertRecords(input);
+    const { onboarding, lifecycle } = input;
+    return routeWithAdmission(input, () => snapshotGenerativeAdmission(onboarding, lifecycle), ONBOARDING_ERRORS, resolveFabricCapability);
 }
 
-export function routeHostCandidateCapability(
-    input: HostCandidateRoutingInput,
-    lifecycle: ProviderLifecycleState,
-): CandidateRoutingResult {
-    const inputSnapshot = snapshotHostRoutingInput(input);
-    return routeCandidateCapabilityWithAdmission(
-        inputSnapshot,
-        () => snapshotPersistedGenerativeAdmission(lifecycle),
-        false,
-        context => resolveFabricCapability(context.policy, context.request as FabricResolutionRequest),
-    );
+export function routeHostCandidateCapability(input: HostCandidateRoutingInput, lifecycle: ProviderLifecycleState): CandidateRoutingResult {
+    assertRecords(input);
+    return routeWithAdmission(input, () => snapshotPersistedGenerativeAdmission(lifecycle), new Set(), resolveFabricCapability);
 }
 
-export function routeHostResolvedCandidateCapability(
-    input: HostResolvedCandidateRoutingInput,
-    lifecycle: ProviderLifecycleState,
-): CandidateRoutingResult {
-    const inputSnapshot = snapshotHostRoutingInput(input);
-    return routeCandidateCapabilityWithAdmission(
-        inputSnapshot,
-        () => snapshotPersistedGenerativeAdmission(lifecycle),
-        false,
-        context => resolveFabricCapabilityWithHostResolution(context.policy, context.request as HostResolvedFabricRequest),
-    );
+export function routeHostResolvedCandidateCapability(input: HostResolvedCandidateRoutingInput, lifecycle: ProviderLifecycleState): CandidateRoutingResult {
+    assertRecords(input);
+    return routeWithAdmission(input, () => snapshotPersistedGenerativeAdmission(lifecycle), new Set(), resolveFabricCapabilityWithHostResolution);
 }
