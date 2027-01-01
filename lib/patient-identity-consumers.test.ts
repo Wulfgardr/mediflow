@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { normalizePatientCreateInput } from './patient-write-normalization';
 import { identifierError, inferIdentifierType, patientAgeLabel } from './patient-identity';
-import { evaluateEgress } from './ai-egress-gate';
+import { evaluateEgress } from './ai-egress-gate.test-support.ts';
 import { createRedactionSession } from './ai-redaction-session';
 import { parsePatientCsv, PATIENT_CSV_IDENTITY_HEADERS } from './patient-bulk-import';
 import { normalizeSissPatientTaxCode } from './siss-patient-context-shared';

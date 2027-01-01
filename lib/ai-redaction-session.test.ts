@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createRedactionSession } from './ai-redaction-session';
 import type { RedactionSessionEntity, RedactionSessionInput } from './ai-redaction-session';
-import { evaluateEgress, isEgressGateOpen } from './ai-egress-gate';
+import { isEgressGateOpen } from './ai-egress-gate';
+import { evaluateEgress } from './ai-egress-gate.test-support.ts';
 
 function entity(text: string, value: string, type: RedactionSessionEntity['type'] = 'person'): RedactionSessionEntity {
     const start = text.indexOf(value);

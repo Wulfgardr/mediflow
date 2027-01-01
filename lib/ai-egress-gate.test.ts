@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-    evaluateEgress,
     isEgressGateOpen,
     isValidItalianTaxCodeChecksum,
     rehydrate,
 } from './ai-egress-gate';
+import { evaluateEgress } from './ai-egress-gate.test-support.ts';
 
 test('redacts a checksum-valid codice fiscale and conservatively redacts an invalid candidate', () => {
     const valid = demoIdentifier(11);
