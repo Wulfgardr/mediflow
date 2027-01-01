@@ -318,8 +318,7 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
         setReview(view === undefined ? { ...currentReview.current, failed: true } : { patientId, view });
         return Boolean(view);
     }, [operation, ports, setReview]);
-    const loadPrepared = async (list: FileList | null) => {
-        const file = list?.[0];
+    const loadPrepared = async (file: File | undefined) => {
         if (!file) return;
         const op = operation();
         if (file.size > DOSSIER_PREPARED_MAX_BYTES) return setNotice('Estrazione preparata oltre il limite di 20 MiB.');
@@ -389,9 +388,10 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
         } finally { if (op.isCurrent()) setBusy(null); }
     }, [closeReview, operation, ports, prepareDestinations, selectFiles]);
 
+    const selectedExtraction = prepared?.extraction ?? null;
     const readSelectionFiles = (files: readonly DossierInputFile[], origin?: FolderOrigin) => {
         setBackupChoice({ kind: 'pending' });
-        void readFiles(files, prepared?.extraction ?? null, origin);
+        void readFiles(files, selectedExtraction, origin);
     };
 
     const readFseFolder = (reading: FseFolderReady, patientId: string | null) =>
@@ -401,11 +401,11 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
         currentTarget.value = '';
     };
 
-    const openPatient = useCallback(async (patientId: string) => {
+    const openPatient = useCallback(async (patientId: string, extraction: PreparedExtraction | null) => {
         const staged = currentReview.current.view || lastSelection.current ? null : stagedDossierSelection(patientId);
-        if (await loadDossier(patientId) && staged && await readFiles(staged.files, null, { declaredTaxCode: staged.declaredTaxCode, patientId, unread: staged.unread })) settleDossierSelection(staged);
+        if (await loadDossier(patientId) && staged && await readFiles(staged.files, extraction, { declaredTaxCode: staged.declaredTaxCode, patientId, unread: staged.unread })) settleDossierSelection(staged);
     }, [loadDossier, readFiles]);
-    useEffect(() => { if (initialPatientId) void openPatient(initialPatientId); }, [initialPatientId, openPatient]);
+    useEffect(() => { if (initialPatientId) void openPatient(initialPatientId, null); }, [initialPatientId, openPatient]);
 
     const clearSelection = () => { closeReview(); selectFiles(null); newPatient?.onActiveChange(false); };
 
@@ -428,7 +428,7 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
         setNotice(null);
         try {
             const files = await confirmDossierSeparation(ports, { source, confirmed: true, ...op });
-            if (op.isCurrent()) await readFiles(selection.flatMap(file => file === source.file ? files : [file]), prepared?.extraction ?? null);
+            if (op.isCurrent()) await readFiles(selection.flatMap(file => file === source.file ? files : [file]), selectedExtraction);
         } catch (error) {
             if (op.isCurrent()) setNotice(error instanceof DossierAdmissionBlocked || error instanceof DossierAbortedError
                 ? error.message : 'Separazione interrotta. Riprova.');
@@ -559,7 +559,7 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
                         {prepared ? <button {...tooltipProps("Escludi i dati preparati")} type="button" className="mf-button-secondary" disabled={Boolean(busy)}
                             onClick={() => { operation(); setPrepared(null); if (lastSelection.current) void readFiles(lastSelection.current, null, lastOrigin.current); }}>Rimuovi estrazione</button> : null}
                         <input ref={preparedInput} type="file" hidden accept="application/json,.json" data-testid="dossier-prepared"
-                            onChange={(event) => { const list = event.currentTarget.files; void loadPrepared(list); event.currentTarget.value = ''; }} />
+                            onChange={(event) => { void loadPrepared(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }} />
                     </div></Disclosure>
                     {prepared ? <p role="status" data-testid="dossier-prepared-status">Estrazione preparata: {formatCountLabel(prepared.extraction.sources.length, 'documento', 'documenti')}
                         {prepared.extraction.preparedAt ? `, preparata il ${prepared.extraction.preparedAt.slice(0, 10)}` : ''}
@@ -569,7 +569,7 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
                 {notice ? <p className={styles.notice} role="alert">{notice}</p> : null}
                 {review.failed && <p className={styles.notice} role="alert">Dossier non leggibile.{' '}
                     <button {...tooltipProps("Riprova la lettura senza ripetere il salvataggio")} type="button" className="mf-button-secondary" disabled={Boolean(busy)}
-                        onClick={() => { void openPatient(dossierPatientId); }}>Rileggi dossier</button></p>}
+                        onClick={() => { void openPatient(dossierPatientId, selectedExtraction); }}>Rileggi dossier</button></p>}
                 {!groups.length && <DossierBatchPatients key={batchSelection} proposals={[]} scope={batchScope} revision={batchRevision}
                     busy={Boolean(busy)} onBusy={setBusy} onCreated={refreshPatients} />}
                 {groups.length ? (

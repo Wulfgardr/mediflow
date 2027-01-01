@@ -21,12 +21,18 @@ function call(value: unknown, ...args: unknown[]): unknown {
     return value(...args);
 }
 
-type Options = { staged?: boolean; reading?: Promise<void>; scope?: Promise<void>; patients?: typeof A[]; archived?: typeof A; missing?: boolean; broken?: boolean; unlisted?: boolean; coded?: boolean; second?: boolean; bulk?: { step: string; attachmentId?: string } | null };
+type Options = { exclusions?: boolean; staged?: boolean; reading?: Promise<void>; scope?: Promise<void>; patients?: typeof A[]; archived?: typeof A; missing?: boolean; broken?: boolean; unlisted?: boolean; coded?: boolean; second?: boolean; bulk?: { step: string; attachmentId?: string } | null };
 async function workspace(initialPatientId: string | null = A.id, options: Options = {}) {
-    const net = { inventories: 0, settled: 0, serial: 0, patients: options.patients ?? [A, B], reads: new Array<string>(), reading: options.reading ?? Promise.resolve(), writing: Promise.resolve(), saves: new Array<Guard>(),
+    const net = { preparations: new Array<string | null>(), inventories: 0, settled: 0, serial: 0, patients: options.patients ?? [A, B], reads: new Array<string>(), reading: options.reading ?? Promise.resolve(), writing: Promise.resolve(), saves: new Array<Guard>(),
         confirming: Promise.resolve(true), withdrawing: Promise.resolve<object | null>({ revision: 2 }), withdrawals: new Array<Guard>(), learning: Promise.resolve(new Set<string>()) };
     const group = { key: 'g', sources: [{ key: 's', sha256: 'sha', status: 'ready', fileName: 'referto.pdf', relativePath: 'referto.pdf', taxCodes: options.coded ? [{ value: syntheticTaxCode(903), role: 'patient_cf', checksumValid: true }] : [], facts: [],
         classification: { reason: '' }, extraction: { state: 'stored_only' }, file: {} }] };
+    if (options.exclusions) {
+        const [source] = group.sources;
+        assert.ok(source);
+        const blocked = { ...source, key: 'conflict', sha256: 'sha-conflict', admission: { status: 'blocked', code: 'identity_conflict' } };
+        group.sources.push({ ...source, key: 'stored', sha256: 'sha-stored', status: 'already_imported' }, blocked);
+    }
     const document = (id: string) => ({ attachment: { id: `doc-${id}`, patientId: id, currentness: { revision: 1, freshnessEpoch: 1 } }, record: { source: { sha256: 'sha', fileName: 'referto.pdf' }, facts: options.bulk === undefined ? [] : [{ origin: 'prepared' }] } });
     const write = async (_ports: unknown, input: Guard) => {
         net.saves.push(input);
@@ -68,7 +74,12 @@ async function workspace(initialPatientId: string | null = A.id, options: Option
             '@/lib/hooks/use-report-waits': { useReportWaits: () => ({ open: [], settled: [] }), unconfirmedReportWaits: () => '', settleAcquiredWaits: async () => '' },
             '@/lib/document-dossier-session': {
                 ...session,
-                buildDossierInventory: async () => { net.inventories++; return options.second ? [group, { ...group, key: 'g2', sources: [{ ...group.sources[0], key: 's2' }] }] : [group]; }, acquireDossierGroup: write, dossierGroupDestination: (_group: object, _patients: object, link?: string) => link ?? '',
+                buildDossierInventory: async (_ports: object, _files: unknown, { prepared }: { prepared: preparedParser.PreparedExtraction | null }) => {
+                    net.inventories++;
+                    net.preparations.push(prepared?.preparedAt ?? null);
+                    return options.second ? [group, { ...group, key: 'g2', sources: [{ ...group.sources[0], key: 's2' }] }] : [group];
+                },
+                acquireDossierGroup: write, dossierGroupDestination: (_group: object, _patients: object, link?: string) => link ?? '',
                 dossierImportedShas: async () => net.learning, evaluateDraftGroupIdentity: (value: { sources: Parameters<typeof evaluateDossierGroupIdentity>[0] }, patients: typeof A[], linked: string | null) => evaluateDossierGroupIdentity(value.sources, patients, linked),
                 loadDossierAcquisition: async () => null,
                 loadPatientDossier: async (_ports: object, id: string) => {
@@ -842,4 +853,52 @@ test('Rileggi dossier conserva l’avviso di ritiro incerto con una cartella in 
     assert.match(alerts(page), /Esito del ritiro da verificare/u);
     assert.doesNotMatch(alerts(page), /Dossier non leggibile/u);
     assert.deepEqual([page.net.inventories, page.net.withdrawals.length, page.person()], [1, 1, A]);
+});
+
+test('tornando su una scheda con cartella in attesa, una nuova lettura conserva il ritiro incerto anche senza altri file', async () => {
+    const options: Options = { staged: true, broken: true };
+    const page = await workspace(A.id, options);
+    options.broken = false;
+    page.pick('Scheda', B.id); await settled();
+    assert.equal(page.person(), B);
+    page.pick('Scheda', A.id); await settled();
+    assert.deepEqual([page.person(), page.net.inventories], [A, 0]);
+    const prior = page.document();
+    options.broken = true;
+    page.net.withdrawing = Promise.resolve(null);
+    call(prior.onWithdraw); await settled();
+    assert.match(alerts(page), /Esito del ritiro da verificare/u);
+    options.broken = false;
+    await reread(page);
+    assert.match(alerts(page), /Esito del ritiro da verificare/u);
+    await call(prior.onApply); await settled();
+    assert.deepEqual([page.net.inventories, page.net.settled, page.net.withdrawals.length, page.net.saves.length, page.person()], [0, 0, 1, 0, A]);
+});
+
+test('la scelta di escludere una fonte è riservata ai file ammessi e ancora da importare', async () => {
+    const page = await workspace(null, { exclusions: true });
+    page.files(); await settled();
+    page.pick('Scheda di destinazione', A.id); await settled();
+    const rows = flatten(page.draw()).filter(node => node.props['data-testid'] === 'dossier-source');
+    assert.deepEqual(rows.map(row => row.props['data-source-status']), ['ready', 'already_imported', 'ready']);
+    assert.deepEqual(rows.map(row => text(row).includes('Escludi questa fonte')), [true, false, false]);
+    assert.equal(page.net.saves.length, 0);
+});
+
+for (const removed of [false, true]) test(`la prima lettura riuscita della cartella rispetta l’estrazione ${removed ? 'rimossa' : 'scelta'} prima di riprovare`, async () => {
+    const options: Options = { staged: true, broken: true };
+    const page = await workspace(A.id, options);
+    startPrepared(page).resolve(extraction('2000-01-02')); await settled();
+    assert.match(preparedStatus(page), /2000-01-02/u);
+    if (removed) {
+        await call(find(page.draw(), node => node.type === 'button' && text(node) === 'Rimuovi estrazione').props.onClick);
+        await settled();
+        assert.equal(preparedStatus(page), '');
+    }
+    await reread(page);
+    assert.deepEqual(page.net.preparations, []);
+    options.broken = false;
+    await reread(page);
+    assert.deepEqual(page.net.preparations, [removed ? null : '2000-01-02']);
+    assert.deepEqual([page.net.settled, page.net.saves.length, page.person()], [1, 0, A]);
 });
