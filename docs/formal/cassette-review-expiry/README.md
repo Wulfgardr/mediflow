@@ -61,3 +61,5 @@ Il contratto del piano ammette una nuova scheda con il codice vuoto e l’anno d
 Se la risposta si perde e poi il mandato scade o l’agente viene scollegato, la stessa richiesta restituisce la prima ricevuta e la prova resta leggibile nella visita. Con la sessione finita la ripetizione è negata. La prova «CassetteReviewExpiry: scadenza…» in `lib/agent-visit-application.test.ts` percorre questi ordini su SQLite, insieme ai tentativi di deposito. TLC non descrive la ripetizione e la ricevuta.
 
 La ripetizione dopo la scadenza restituisce la ricevuta solo se l’evento del gruppo è unico e coerente. In caso contrario risponde 409 `unverified` senza scrivere. Il controllo segue l’ammissione e non cambia scadenza, sessione o archivio richiesti da `Review`. Lo verifica `lib/agent-visit-application-certain-receipt.test.ts`.
+
+La lettura dell’esito di una conferma conserva i controlli su medico, agente e archivio. Un riferimento negato, doppio o senza prova completa non riceve l’esito di un atto successivo. Ammissione e scadenza in `Review` non cambiano.

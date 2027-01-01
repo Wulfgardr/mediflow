@@ -369,21 +369,21 @@ function visitDecisionState(cassette: AgentCassette): AgentVisitDecisionState {
     return ({ in_attesa: 'pending', parziale: 'partial', registrata: agentDiscardedItemIds(cassette.id).length ? 'decided' : 'applied', scartata: 'decided' } as const)[visitDecisions(cassette).stato];
 }
 
-function visitOfConfirmation(reference: string): string {
-    return dbServer.select({ id: agentCassettes.id }).from(auditEvents)
-        .innerJoin(agentCassettes, and(eq(agentCassettes.id, auditEvents.subjectRef), eq(agentCassettes.mandateRef, auditEvents.mandateRef)))
-        .where(and(eq(auditEvents.sourceSurface, 'agent'), eq(auditEvents.requestId, reference),
-            inArray(auditEvents.eventType, ['agent.visit.applied', 'agent.visit.confirmation.denied']))).get()?.id ?? '';
-}
+const visitOfConfirmation = (reference: string) => dbServer.$client.prepare<[object], { visitId: string | null; stato: string | null }>(`
+    SELECT id AS visitId, NULL AS stato FROM agent_cassettes WHERE id=@reference
+    UNION ALL SELECT cassette.id, CASE WHEN event.event_type='agent.visit.confirmation.denied' THEN 'in_attesa' WHEN event.outcome='success' AND json_type(event.redacted_metadata,'$.resourceVersion')='integer' AND event.redacted_metadata->>'$.resourceVersion'>0
+        AND (SELECT count(DISTINCT value) FROM json_each(event.redacted_metadata,'$.flags') WHERE value IN (@confirmed,@complete,'revision:'||cassette.revision))=3 THEN 'registrata' ELSE 'da_verificare' END
+    FROM audit_events AS event LEFT JOIN agent_cassettes AS cassette ON (cassette.id,cassette.mandate_ref,cassette.actor_ref,cassette.agent_ref)=(event.subject_ref,event.mandate_ref,event.actor_ref,event.proposer_ref)
+    WHERE event.source_surface='agent' AND event.request_id=@reference AND event.event_type IN ('agent.visit.applied','agent.visit.confirmation.denied')`).all({ reference, confirmed: confirmationAuditFlag, complete: AGENT_CASSETTE_COMPLETE });
 
 export function agentVisitOutcome(agent: { actorRef: string; agentRef: string; archiveGeneration: string }, reference: string): AgentVisitOutcome {
-    const database = dbServer.$client;
-    const cassette = readDepositedCassette(database, reference, agent) ?? readDepositedCassette(database, visitOfConfirmation(reference), agent);
-    if (!cassette) return { stato: 'da_verificare' };
+    const database = dbServer.$client, [source, ...others] = visitOfConfirmation(reference), cassette = readDepositedCassette(database, String(source?.visitId), agent);
+    if (!cassette || others.length) return { stato: 'da_verificare' };
     const replacement = agentCassetteEvent(database, cassette, superseded);
     if (replacement) return { stato: 'sostituita', da: replacement.relatedVisitId };
     if (cassette.status === 'open' && !agentCassetteEvent(database, cassette, visitDiscarded)) return { stato: 'incompleta' };
-    return visitDecisions(cassette);
+    const decisions = visitDecisions(cassette);
+    return [null, decisions.stato].some(stato => stato === source?.stato) ? decisions : { stato: 'da_verificare' };
 }
 
 function closeDecidedVisit(tx: Transaction, cassette: AgentCassette, audit: DecisionAudit): AgentVisitDecisionState {

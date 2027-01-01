@@ -1281,22 +1281,28 @@ test('esito: dopo il rinnovo del mandato la chat legge la visita, la sostituzion
 
 test('esito: visita inesistente, di un altro agente, di un altro medico e di un’altra generazione hanno lo stesso corpo', async () => {
     const f = await visit(), other = await visit();
-    applyAgentVisit(request, fixture.session, f.whole());
     const denied = randomUUID();
     recordDeniedAgentVisitConfirmation({ ...f.principal, reference: denied, visitId: f.id, revision: f.whole().cassetteRevision }, 'confirmation_expired');
     const expectUnverified = async (token: string, ...ids: string[]) => {
         for (const id of ids) for (const method of ['GET', 'POST'] as const) assert.deepEqual(await ask(token, id, method), unverified);
     };
+    const expectHidden = async () => {
+        await expectUnverified(other.token, f.id, denied);
+        for (const [column, value] of [['actor_ref', 'synthetic-other-doctor'], ['archive_generation', randomUUID()]] as const) {
+            const own = database.prepare(`SELECT ${column} FROM agent_cassettes WHERE id=?`).pluck().get(f.id);
+            const move = database.prepare(`UPDATE agent_cassettes SET ${column}=? WHERE id=?`);
+            move.run(value, f.id);
+            await expectUnverified(f.token, f.id, denied);
+            move.run(own, f.id);
+        }
+    };
     await expectUnverified(f.token, randomUUID());
-    await expectUnverified(other.token, f.id, denied);
-    for (const [column, value] of [['actor_ref', 'synthetic-other-doctor'], ['archive_generation', randomUUID()]] as const) {
-        const own = database.prepare(`SELECT ${column} FROM agent_cassettes WHERE id=?`).pluck().get(f.id);
-        const move = database.prepare(`UPDATE agent_cassettes SET ${column}=? WHERE id=?`);
-        move.run(value, f.id);
-        await expectUnverified(f.token, f.id, denied);
-        move.run(own, f.id);
-    }
-    assert.equal((await ask(f.token, denied)).status, 'applied');
+    for (const id of [f.id, denied]) assert.deepEqual(await ask(f.token, id), { status: 'waiting', outcome: counts('in_attesa', 0, 0, 0, 9) });
+    await expectHidden();
+    applyAgentVisit(request, fixture.session, f.whole());
+    await expectHidden();
+    assert.equal((await ask(f.token, f.id)).status, 'applied');
+    await expectUnverified(f.token, denied);
 });
 
 test('un id accettato dal deposito vale anche per leggere, decidere, applicare e scartare la visita', async () => {
