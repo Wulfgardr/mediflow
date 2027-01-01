@@ -60,6 +60,9 @@ legacyArchive('Dossier: con un codice discordante la creazione si ferma senza pe
         await panel.getByTestId('dossier-folder').setInputFiles(root);
         const group = panel.getByTestId('dossier-group');
         await expect(group).toHaveAttribute('data-identity', 'unmatched_cf', { timeout: 60_000 });
+        const source = group.getByLabel('Documento da cui creare la scheda');
+        await source.selectOption({ label: 'referto-1.pdf' });
+        await expect(source.locator('option:checked')).toHaveText('referto-1.pdf');
         await group.getByRole('button', { name: 'Crea nuova scheda' }).click();
         const create = group.getByTestId('patient-document-create');
         await create.getByRole('button', { name: 'Avvia la revisione del documento' }).click();
@@ -94,7 +97,6 @@ legacyArchive('Dossier: con un codice discordante la creazione si ferma senza pe
         await group.getByRole('button', { name: 'Chiudi la creazione' }).click();
         await expect(exclude).toBeEnabled();
         await exclude.check();
-        const source = group.getByLabel('Documento da cui creare la scheda');
         await expect(source.locator('option:checked')).toHaveText('referto-2.pdf');
         await group.getByRole('button', { name: 'Crea nuova scheda' }).click();
         await expect(create).toContainText('Una lavorazione da documento richiede verifica');
