@@ -815,7 +815,7 @@ function recheckUnwrittenPreparedFacts(record: DossierRecord, text: string | nul
 }
 
 export async function loadPatientDossier(ports: DossierPorts, patientId: string, signal: AbortSignal): Promise<DossierPatientView | null> {
-    const physicianTaxCode = await ports.physicianTaxCode?.(signal) ?? null;
+    const physicianTaxCode = await ports.physicianTaxCode?.(signal);
     const patient = await ports.getPatient(patientId, signal);
     if (!patient || signal.aborted) return null;
     const [attachments, current, exemptionCodes] = await Promise.all([
@@ -861,8 +861,9 @@ function sameCurrentness(left?: DossierCurrentness, right?: DossierCurrentness):
 
 async function rereadDocument(ports: DossierPorts, patientId: string, attachmentId: string, signal: AbortSignal) {
     const attachment = (await ports.listAttachments(patientId, signal)).find((item) => item.id === attachmentId && item.patientId === patientId);
-    const read = attachment ? readDossierRecord(attachment.parseEvidenceArtifactSnapshot) : null;
-    return attachment && read?.status === 'present' ? { attachment, record: read.record } : null;
+    if (!attachment) return null;
+    const read = readDossierRecord(attachment.parseEvidenceArtifactSnapshot);
+    return read.status === 'present' ? { attachment, record: read.record } : null;
 }
 
 export class DossierAdmissionBlocked extends DossierReviewNotice {
@@ -1300,7 +1301,7 @@ async function applyInto(result: DossierApplyResult, ports: DossierPorts, input:
     };
     const first = await reread();
     if (!first || !sameCurrentness(first.attachment.currentness, input.expected)) return finish('stale');
-    const physicianTaxCode = await ports.physicianTaxCode?.(signal) ?? null;
+    const physicianTaxCode = await ports.physicianTaxCode?.(signal);
     const patient = await boundary(guard, () => ports.getPatient(patientId, signal));
     if (!patient || first.attachment.patientId !== patientId || !preservationIsCurrent(first.record, first.attachment.currentness?.sourceRef)
         || evaluateDossierRecordIdentity(first.record, patient, physicianTaxCode).blocking) return finish('identity');
@@ -1337,7 +1338,7 @@ async function applyInto(result: DossierApplyResult, ports: DossierPorts, input:
                 `cda2:v1:${receipt.sourceSha256}:${item.source.xml.attachmentSha256}:${item.source.xml.path}`);
     };
     const planned = first.record.facts.filter(fact => canProcess(first.record, fact, 'inspect')).map(fact => fact.factId);
-    claimedElsewhere = first.record.pendingWrites?.some(claim => !planned.includes(claim.factId)) ?? false;
+    claimedElsewhere = Boolean(first.record.pendingWrites?.some(claim => !planned.includes(claim.factId)));
     for (const factId of planned) {
         // 1. Autorizzazione persistita.
         let doc = await reread();
@@ -1369,6 +1370,7 @@ async function applyInto(result: DossierApplyResult, ports: DossierPorts, input:
             if (!fact) return finish('stale');
         }
         const activeClaim = claim;
+        const release = (entry: DossierAppliedEntry | null) => releaseClaim(ports, patientId, attachmentId, expected, activeClaim, entry, signal, guard);
         if (dossierFactFingerprint(fact) !== activeClaim.factFingerprint) {
             // Il fatto è cambiato fuori dalla revisione dossier: non si scrive per la nuova revisione.
             // Se un invio precedente era in volo, il registro lo attribuisce alla revisione autorizzata.
@@ -1384,8 +1386,8 @@ async function applyInto(result: DossierApplyResult, ports: DossierPorts, input:
                 detail: previous ? 'Record scritto per una revisione precedente del fatto: verifica nella scheda.'
                     : 'Il fatto è cambiato con una scrittura sulla scheda forse in corso: verifica nella scheda.' } : null;
             if (entry) result.outcomes.push(entry);
-            await releaseClaim(ports, patientId, attachmentId, expected, activeClaim, entry && entry.outcome === 'uncertain' ? { ...entry, outcome: 'conflict' } : entry, signal, guard);
-            return finish('stale');
+            const released = await release(entry?.outcome === 'uncertain' ? { ...entry, outcome: 'conflict' } : entry);
+            return finish(released === null ? 'registry' : 'stale');
         }
         // 2. Riautorizzazione subito prima di ogni invio.
         const authorize = async (): Promise<boolean> => {
@@ -1436,29 +1438,25 @@ async function applyInto(result: DossierApplyResult, ports: DossierPorts, input:
         } else if (resuming && write !== 'unauthorized' && (write.outcome === 'failed' || inspectOnly && write.outcome === 'conflict')) {
             write = { ...write, outcome: 'uncertain' };
         }
-        if (write === 'unauthorized') {
-            if (!resuming) await releaseClaim(ports, patientId, attachmentId, expected, activeClaim, null, signal, guard);
-            return finish('stale');
-        }
+        if (write === 'unauthorized') return finish(!resuming && await release(null) === null ? 'registry' : 'stale');
         const entry: DossierAppliedEntry = { factId, target, recordId: activeClaim.recordId, at: ports.now().toISOString(),
             ...write, ...(review ? { reviewClaimAt: activeClaim.at } : {}), factFingerprint: activeClaim.factFingerprint };
         result.outcomes.push(entry);
         // 4. Registro e rilascio, con CAS; un conflitto rilegge e ritenta una volta.
-        const recorded = await releaseClaim(ports, patientId, attachmentId, expected, activeClaim, entry, signal, guard);
-        if (!recorded) return finish('registry');
+        if (!await release(entry)) return finish('registry');
     }
     return finish(null);
 }
 
 function hasWriteClaim(record: DossierRecord, claim: DossierWriteClaim) {
-    return record.pendingWrites?.some(item => item.factId === claim.factId && item.factFingerprint === claim.factFingerprint
-        && item.recordId === claim.recordId && item.at === claim.at) ?? false;
+    return Boolean(record.pendingWrites?.some(item => item.factId === claim.factId && item.factFingerprint === claim.factFingerprint
+        && item.recordId === claim.recordId && item.at === claim.at));
 }
 
 async function releaseClaim(
     ports: DossierPorts, patientId: string, attachmentId: string, expected: ReturnType<typeof trackVersion>, claim: DossierWriteClaim, entry: DossierAppliedEntry | null,
     signal: AbortSignal, guard: Guard,
-): Promise<boolean> {
+): Promise<boolean | null> {
     for (let attempt = 0; attempt < 2; attempt += 1) {
         const fresh = await boundary(guard, () => rereadDocument(ports, patientId, attachmentId, signal));
         if (!fresh) return false;
@@ -1476,7 +1474,7 @@ async function releaseClaim(
             return true;
         } catch (error) {
             if (error instanceof DossierAbortedError) throw error;
-            if (!(error instanceof DossierVersionConflict)) return false;
+            if (!(error instanceof DossierVersionConflict)) return error instanceof DossierReviewNotice ? false : null;
         }
     }
     return false;

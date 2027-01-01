@@ -422,9 +422,35 @@ isolatedTest('Dossier CDA2: mostra il passaggio strutturato e attende la conferm
             await proposed.getByLabel('Decisione').selectOption('accepted');
             await review.getByRole('button', { name: 'Salva revisione' }).click();
             expect(count()).toBe(0);
-            await review.getByRole('button', { name: 'Applica 1 fatto accettato' }).click();
+            const apply = review.getByRole('button', { name: 'Applica 1 fatto accettato' });
+            await expect(apply).toBeEnabled();
+            let updates = 0;
+            page.on('response', response => {
+                if (response.ok() && response.request().method() === 'PUT' && new URL(response.url()).pathname.startsWith('/api/attachments/')) updates++;
+            });
+            let failures = 0;
+            const patient = `**/api/patients/${patientId}`;
+            await page.route(patient, route => {
+                if (updates < 2 || route.request().method() !== 'GET') return route.continue();
+                failures++;
+                return route.abort('failed');
+            });
+            await apply.click();
+            await expect(panel).toHaveAttribute('aria-busy', 'false', { timeout: 30_000 });
+            expect(count()).toBe(1);
+            expect(updates).toBe(2);
+            expect(failures).toBeGreaterThan(0);
+            await expect(panel).toContainText('Dossier non leggibile');
+            await expect(review.getByTestId('dossier-apply-result')).toContainText('Applicazione completata');
+            await expect(apply).toBeDisabled();
+            await page.unroute(patient);
+            const retry = panel.getByRole('button', { name: 'Rileggi dossier', exact: true });
+            await retry.click();
+            await expect(retry).toHaveCount(0);
+            await expect(panel).not.toContainText('Dossier non leggibile');
             await expect(review.getByTestId('dossier-apply-result')).toContainText('Applicazione completata');
             expect(count()).toBe(1);
+            expect(updates).toBe(2);
         } finally { database.close(); }
     } finally { rmSync(root, { recursive: true, force: true }); }
 });

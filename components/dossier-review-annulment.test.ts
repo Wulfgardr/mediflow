@@ -672,6 +672,20 @@ test('la rilettura fallita lascia visibile il ritiro da verificare', async () =>
     assert.equal(page.net.withdrawals.length, 1);
 });
 
+test('la rilettura fallita dopo una scrittura conserva la revisione, l’esito e il modo di riprovare', async () => {
+    const options: Options = {};
+    const page = await workspace(A.id, options);
+    options.broken = true;
+    await call(page.document().onApply); await settled();
+    assert.match(alerts(page), /Dossier non leggibile/u);
+    assert.equal(page.person(), A);
+    assert.ok(page.document().result);
+    options.broken = false;
+    call(page.document().onReload); await settled();
+    assert.equal(alerts(page), '');
+    assert.equal(page.net.saves.length, 1);
+});
+
 function report(page: Workspace) {
     return flatten(page.draw()).find(node => node.props['data-testid'] === 'dossier-bulk-result');
 }
@@ -697,7 +711,7 @@ for (const [step, expected] of [
     if (step === 'writes') options.missing = true;
     else options.broken = true;
     await applyBatch(page);
-    assert.equal(page.person(), undefined);
+    assert.equal(page.person(), step === 'writes' ? undefined : A);
     const result = report(page);
     assert.ok(result);
     assert.ok(text(result).includes(expected));
@@ -723,4 +737,55 @@ test('il resoconto distingue i passaggi saltati dalle scritture confermate e si 
     assert.doesNotMatch(text(result), /Verifica se|Controlla le voci|Non è stato possibile/u);
     page.files(); await settled();
     assert.equal(report(page), undefined);
+});
+
+for (const start of ['applica', 'ricarica'] as const) test(`dopo l’errore di lettura su A la vista non passa alla scheda B non leggibile (${start})`, async () => {
+    const options: Options = {};
+    const page = await workspace(A.id, options);
+    options.broken = true;
+    const first = page.document();
+    if (start === 'applica') await call(first.onApply);
+    else await call(first.onReload);
+    await settled();
+    assert.equal(page.person(), A);
+    assert.match(alerts(page), /Dossier non leggibile/u);
+    const retry = find(page.draw(), node => node.type === 'button' && text(node) === 'Rileggi dossier');
+    assert.equal(page.document().busy, true);
+    await call(first.onApply);
+    assert.equal(page.net.saves.length, Number(start === 'applica'));
+    page.pick('Scheda', B.id);
+    await settled();
+    assert.equal(page.person(), undefined);
+    assert.match(alerts(page), /Dossier non leggibile/u);
+    await call(first.onApply);
+    await settled();
+    assert.equal(page.net.saves.length, Number(start === 'applica'));
+    options.broken = false;
+    await call(retry.props.onClick); await settled();
+    assert.equal(page.person(), undefined);
+    page.pick('Scheda', A.id);
+    await settled();
+    assert.equal(page.person(), A);
+    assert.equal(alerts(page), '');
+    await call(first.onApply); await settled();
+    assert.equal(page.net.saves.length, Number(start === 'applica'));
+});
+
+test('Rileggi dossier non ripete la scrittura dopo un errore temporaneo', async () => {
+    const options: Options = {};
+    const page = await workspace(A.id, options);
+    options.broken = true;
+    await call(page.document().onApply); await settled();
+    assert.ok(page.document().result);
+    const retry = () => flatten(page.draw()).find(node => node.type === 'button' && text(node) === 'Rileggi dossier');
+    assert.equal(page.document().busy, true);
+    await call(retry()?.props.onClick); await settled();
+    assert.match(alerts(page), /Dossier non leggibile/u);
+    options.broken = false;
+    await call(retry()?.props.onClick); await settled();
+    assert.equal(page.document().busy, false);
+    assert.equal(retry(), undefined);
+    assert.equal(alerts(page), '');
+    assert.equal(page.net.saves.length, 1);
+    assert.equal(page.person(), A);
 });

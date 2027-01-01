@@ -243,9 +243,10 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
     const [known, setKnown] = useState<Record<string, ReadonlySet<string>>>({});
     // Creazione di una scheda da un documento del gruppo: una sola alla volta, nessun dato nell'URL o nello storage.
     const [creating, setCreating] = useState<{ groupKey: string; sourceKey: string; isCurrent: () => boolean; created?: true } | null>(null);
-    const [dossierPatientId, setDossierPatientId] = useState(initialPatientId ?? '');
-    const reviewedPatientId = useRef(dossierPatientId);
-    const [view, setView] = useState<PatientDossier | null>(null);
+    const [review, updateReview] = useState<{ patientId: string; view: PatientDossier | null; failed?: true }>({ patientId: initialPatientId ?? '', view: null });
+    const { patientId: dossierPatientId, view } = review;
+    const currentReview = useRef(review);
+    const setReview = useCallback((next: typeof review) => { currentReview.current = next; updateReview(next); }, []);
     const [bulkResult, setBulkResult] = useState<BulkReport | null>(null);
     // Estrazione preparata (ADR 0176): solo in memoria, mai nello storage del browser.
     const preparedInput = useRef<HTMLInputElement>(null);
@@ -267,11 +268,11 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
     useEffect(() => {
         const signal = db.getSessionReadSignal();
         // Al blocco della sessione si dimenticano anche estrazione e selezione: niente dati clinici in memoria.
-        const retire = () => { generation.current += 1; selectFiles(null); setView(null); setBusy(null); setPrepared(null); };
+        const retire = () => { generation.current += 1; selectFiles(null); setReview({ patientId: '', view: null }); setBusy(null); setPrepared(null); };
         signal.addEventListener('abort', retire, { once: true });
         window.addEventListener('pagehide', retire);
         return () => { signal.removeEventListener('abort', retire); window.removeEventListener('pagehide', retire); };
-    }, [selectFiles]);
+    }, [selectFiles, setReview]);
 
     const operation = useCallback(() => {
         const mine = ++generation.current;
@@ -280,22 +281,20 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
     }, []);
 
     const showReview = useCallback((patientId: string, next: PatientDossier | null) => {
-        reviewedPatientId.current = patientId;
-        setDossierPatientId(patientId);
+        setReview({ patientId, view: next });
         setBulkResult(null);
-        setView(next);
-    }, []);
+    }, [setReview]);
     const clearCreationReceipt = () => { setCreating(current => current?.created ? null : current); setNotice(null); };
     const closeReview = useCallback((nextId = '') => { operation(); setBusy(null); showReview(nextId, null); }, [operation, showReview]);
     const listPatients = useCallback(async (signal: AbortSignal) => {
         const request = ++roster.current;
         const listed = await ports.listPatients(signal);
-        const id = reviewedPatientId.current;
+        const id = currentReview.current.patientId;
         const unavailable = id && !listed.some(patient => patient.id === id) && !await ports.getPatient(id, signal);
         return { listed, accept() {
             if (request !== roster.current || signal.aborted) return;
             setPatients(listed);
-            if (unavailable && reviewedPatientId.current === id) closeReview();
+            if (unavailable && currentReview.current.patientId === id) closeReview();
         } };
     }, [closeReview, ports]);
 
@@ -310,16 +309,15 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
     useEffect(() => { void refreshPatients(); }, [refreshPatients]);
 
     const loadDossier = useCallback(async (patientId: string) => {
-        if (!patientId || reviewedPatientId.current !== patientId) return false;
+        if (!patientId || currentReview.current.patientId !== patientId) return false;
         const op = operation();
         setBusy('Lettura del dossier dalla scheda…');
-        try {
-            const next = await loadDossierView(ports, patientId, op.signal);
-            if (op.isCurrent()) { setView(next); return next !== null; }
-        } catch { if (op.isCurrent()) { setView(null); setNotice(previous => [previous, 'Dossier non leggibile. Riprova.'].join(' ').trim()); } }
-        finally { if (op.isCurrent()) setBusy(null); }
-        return false;
-    }, [operation, ports]);
+        const view = await loadDossierView(ports, patientId, op.signal).catch(() => undefined);
+        if (!op.isCurrent()) return false;
+        setBusy(null);
+        setReview(view === undefined ? { ...currentReview.current, failed: true } : { patientId, view });
+        return Boolean(view);
+    }, [operation, ports, setReview]);
     const loadPrepared = async (list: FileList | null) => {
         const file = list?.[0];
         if (!file) return;
@@ -367,7 +365,7 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
 
     const readFiles = useCallback(async (files: readonly DossierInputFile[], extraction: PreparedExtraction | null, origin?: FolderOrigin): Promise<boolean> => {
         selectFiles(files, origin);
-        if (origin?.patientId !== reviewedPatientId.current) closeReview();
+        if (origin?.patientId !== currentReview.current.patientId) closeReview();
         const op = operation();
         setBusy(`Lettura locale di ${formatCountLabel(files.length, 'file', 'file')}…`);
         try {
@@ -485,7 +483,7 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
     const acquire = async (group: DossierDraftGroup, patientId: string, closes: Record<string, ReportWait[]>) => {
         if (!patientId || backupProposed) return;
         const op = operation();
-        if (reviewedPatientId.current !== patientId) showReview(patientId, null);
+        if (currentReview.current.patientId !== patientId) showReview(patientId, null);
         setBusy('Salvataggio e rilettura degli originali…');
         setNotice(null);
         try {
@@ -569,6 +567,9 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
                 </section>}
                 {busy ? <p role="status" aria-live="polite">{busy}</p> : null}
                 {notice ? <p className={styles.notice} role="alert">{notice}</p> : null}
+                {review.failed && <p className={styles.notice} role="alert">Dossier non leggibile.{' '}
+                    <button {...tooltipProps("Riprova la lettura senza ripetere il salvataggio")} type="button" className="mf-button-secondary" disabled={Boolean(busy)}
+                        onClick={() => { void openPatient(dossierPatientId); }}>Rileggi dossier</button></p>}
                 {!groups.length && <DossierBatchPatients key={batchSelection} proposals={[]} scope={batchScope} revision={batchRevision}
                     busy={Boolean(busy)} onBusy={setBusy} onCreated={refreshPatients} />}
                 {groups.length ? (
@@ -725,7 +726,9 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
                     {newPatient ? null : <PatientPicker id={`${ids}-dossier-patient`} label="Scheda" patients={reviewOptions} value={dossierPatientId} disabled={Boolean(busy)}
                         onChange={(value) => { clearCreationReceipt(); closeReview(value); void loadDossier(value); }} />}
                     {view?.patient.id === dossierPatientId ? <><p data-testid="dossier-review-patient">Scheda in revisione: <PrivacyBlur>{patientLabel(view.patient)}</PrivacyBlur></p>
-                    <DossierReview key={view.patient.id} view={view} busy={Boolean(busy)} ports={ports} operation={operation} setBusy={setBusy} setNotice={setNotice} setBulkResult={setBulkResult}
+                    <DossierReview key={view.patient.id} view={view} busy={Boolean(busy || review.failed)} ports={ports}
+                        runReview={action => currentReview.current === review && !review.failed ? action(operation()) : Promise.resolve()}
+                        setBusy={setBusy} setNotice={setNotice} setBulkResult={setBulkResult}
                         outcomes={outcomes} visitId={attached} waitChoices={waitChoices} onChooseWaits={setWaitChoices}
                         reload={() => loadDossier(view.patient.id)} /></> : null}
                 </section>}
@@ -733,16 +736,17 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
     );
 }
 
+type ReviewOperation = { signal: AbortSignal; isCurrent: () => boolean };
 type ReviewProps = {
     view: PatientDossier; busy: boolean; ports: ReturnType<typeof createDossierPorts>;
     outcomes: Readonly<Record<string, DossierAcquireOutcome>>; visitId: string | null;
     waitChoices: ReportWaitChoices; onChooseWaits: (choices: ReportWaitChoices) => void;
-    operation: () => { signal: AbortSignal; isCurrent: () => boolean };
+    runReview: (action: (op: ReviewOperation) => Promise<void>) => Promise<void>;
     setBulkResult: (result: BulkReport | null) => void;
     setBusy: (value: string | null) => void; setNotice: (value: string | null) => void; reload: () => Promise<boolean>;
 };
 
-function DossierReview({ view, busy, ports, operation, setBusy, setNotice, setBulkResult, reload, outcomes, visitId, waitChoices, onChooseWaits }: ReviewProps) {
+function DossierReview({ view, busy, ports, runReview, setBusy, setNotice, setBulkResult, reload, outcomes, visitId, waitChoices, onChooseWaits }: ReviewProps) {
     const waits = useReportWaits(view.patient.id);
     const proposals = useMemo(() => view.documents.map(document => matchReportWaits(storedReport(document), waits.open)), [view.documents, waits.open]);
     const [results, setResults] = useState<Record<string, DossierApplyResult>>({});
@@ -755,8 +759,12 @@ function DossierReview({ view, busy, ports, operation, setBusy, setNotice, setBu
     if (!view.documents.length) {
         return <p role="status" data-testid="dossier-empty">Nessun documento acquisito come dossier per questa scheda{view.invalidDocuments ? `; ${view.invalidDocuments} con record non leggibile` : ''}.</p>;
     }
-    const revise = async <T,>(message: string, write: (op: ReturnType<typeof operation>) => Promise<T>,
-        accept: (result: T) => void, failure: string, op = operation()) => {
+    const revise = <T,>(message: string, write: (op: ReviewOperation) => Promise<T>,
+        accept: (result: T) => void, failure: string, withdrawal?: string) => runReview(async op => {
+        if (withdrawal) {
+            const answer = await confirm({ title: withdrawal, confirmLabel: 'Ritira', tone: 'danger' });
+            if (!answer.confirmed || !op.isCurrent()) return;
+        }
         setBusy(message); setNotice(null); setBulkResult(null);
         try {
             const result = await write(op);
@@ -767,7 +775,7 @@ function DossierReview({ view, busy, ports, operation, setBusy, setNotice, setBu
             if (op.isCurrent()) setNotice(error instanceof DossierReviewNotice ? error.message
                 : error instanceof DossierAbortedError ? `${error.message} Rileggi il dossier. Le scritture confermate restano registrate.` : failure);
         } finally { if (op.isCurrent()) setBusy(null); }
-    };
+    });
     const target = ({ attachment }: DossierDocumentView) => ({
         patientId: view.patient.id, attachmentId: attachment.id, expected: attachment.currentness!,
     });
@@ -788,29 +796,22 @@ function DossierReview({ view, busy, ports, operation, setBusy, setNotice, setBu
             setBulkResult({ ...outcome, fileName, skipped: outcome.skipped - Number(Boolean(outcome.unverified)) });
             setResults(current => ({ ...current, ...Object.fromEntries(outcome.applied.map(item => [item.attachmentId, item])) }));
         }, 'Accettazione interrotta. Rileggi il dossier prima di riprovare.');
-    const settle = async (document: DossierDocumentView, chosenSha256: string | null, chosen: readonly ReportWait[]) => {
-        const op = operation();
+    const settle = (document: DossierDocumentView, chosenSha256: string | null, chosen: readonly ReportWait[]) => runReview(async op => {
         setBusy(chosenSha256 ? 'Chiusura dell’attesa…' : 'Riapertura dell’attesa…');
         setNotice(null);
         setUnsettled(new Map());
         const left = await settleReportWaits(ports, view.patient.id, document, chosenSha256, chosen, op.signal, op.isCurrent);
         if (op.isCurrent()) { setUnsettled(new Map([[document, left]])); setBusy(null); }
-    };
-    const withdraw = async (document: DossierDocumentView, itemId?: string) => {
-        const op = operation();
-        const answer = await confirm({
-            title: itemId ? 'Ritirare questa voce dal diario?' : 'Ritirare le voci acquisite da questo documento?',
-            confirmLabel: 'Ritira', tone: 'danger',
-        });
-        if (!answer.confirmed || !op.isCurrent()) return;
+    });
+    const withdraw = (document: DossierDocumentView, itemId?: string) => {
         const attachmentId = document.attachment.id;
         const missing = 'Esito del ritiro da verificare. Rileggi il dossier.';
-        await revise('Ritiro in corso…',
+        return revise('Ritiro in corso…',
             current => withdrawDossierAcquisition(ports, { patientId: view.patient.id, attachmentId, itemId, ...current }).catch(() => null),
             result => {
                 if (result) setWithdrawals(current => ({ ...current, [attachmentId]: result }));
                 else setNotice(missing);
-            }, missing, op);
+            }, missing, itemId ? 'Ritirare questa voce dal diario?' : 'Ritirare le voci acquisite da questo documento?');
     };
     const receiptRead = (document: DossierDocumentView): DossierReceiptRead | undefined => {
         const id = document.attachment.id;

@@ -2964,3 +2964,84 @@ test('la chiusura del lotto tiene conto delle scritture proprie e salta il docum
     assert.deepEqual([next.skipped, next.residualAcknowledged, next.applied.length], [0, 1, 0]);
     assert.deepEqual([x.entries(x.first), x.entries(x.second)], [1, 1]);
 });
+
+for (const esito of ['registrato', 'non registrato', 'rifiutato'] as const) test(`il rilascio dopo una modifica altrove resta distinto se ${esito}`, async () => {
+    const x = await dueLettere();
+    const list = x.ports.listAttachments, update = x.ports.updateArtifact;
+    let changed = false;
+    x.ports.listAttachments = async (...args) => {
+        if (x.puts.length === 3 && !changed) {
+            changed = true;
+            const meta = defined(x.attachments.get(x.first)).meta;
+            meta.currentness = { ...defined(meta.currentness), revision: defined(meta.currentness).revision + 1, freshnessEpoch: defined(meta.currentness).freshnessEpoch + 1 };
+        }
+        return list(...args);
+    };
+    x.onPut(async (_id, count, commit) => {
+        if (count !== 4 || esito === 'registrato') await commit();
+        if (count === 4) throw esito === 'rifiutato' ? new DossierReviewNotice(RIFIUTO) : perso();
+    });
+    const result = await x.bulk();
+    const certain = esito === 'rifiutato';
+    assert.equal(changed, true);
+    assert.deepEqual(result.unverified, certain ? undefined : { step: 'writes', attachmentId: x.first });
+    assert.equal(defined(result.applied[0]).stopped, certain ? 'stale' : 'registry');
+    assert.deepEqual([x.entries(x.first), x.entries(x.second)], [0, Number(certain)]);
+    if (!certain) assert.equal(x.puts.length, 4, 'nessun invio dopo la risposta persa');
+    Object.assign(x.ports, { listAttachments: list, updateArtifact: update });
+    await x.bulk();
+    assert.deepEqual([x.entries(x.first), x.entries(x.second), defined(x.patients[0]).diagnoses?.length], [1, 1, 2]);
+});
+
+test('una modifica altrove durante una scrittura ne conserva l’esito e ferma i fatti successivi', async () => {
+    const x = await dueLettere();
+    const { createRecord, appendPatientCode } = x.ports;
+    let writes = 0;
+    const changeFirst = () => {
+        if (++writes !== 1) return;
+        const meta = defined(x.attachments.get(x.first)).meta;
+        meta.currentness = { ...defined(meta.currentness), revision: defined(meta.currentness).revision + 1, freshnessEpoch: defined(meta.currentness).freshnessEpoch + 1 };
+    };
+    x.ports.createRecord = async (...args) => { await createRecord(...args); changeFirst(); };
+    x.ports.appendPatientCode = async (...args) => { await appendPatientCode(...args); changeFirst(); };
+    const result = await x.bulk();
+    assert.deepEqual(result.applied.map(item => [item.stopped, item.outcomes.map(entry => entry.outcome)]), [['stale', ['applied']], [null, ['applied', 'applied']]]);
+    assert.equal(writes, 3);
+    await x.bulk();
+    assert.deepEqual([x.entries(x.first), x.entries(x.second), defined(x.patients[0]).diagnoses?.length, writes], [1, 1, 2, 4]);
+});
+
+for (const patientCode of [true, false]) for (const esito of ['confermato', 'perso prima', 'perso dopo', 'respinto'] as const)
+test(`impronta cambiata dopo la prenotazione (${patientCode ? 'codice' : 'voce'}, rilascio ${esito})`, async () => {
+    const x = await dueLettere();
+    let releaseAt = 0;
+    x.onPut(async (id, count, commit) => {
+        if (count === releaseAt) {
+            if (esito === 'respinto') throw new DossierReviewNotice(RIFIUTO);
+            if (esito === 'perso prima') throw perso();
+        }
+        await commit();
+        if (count === releaseAt && esito === 'perso dopo') throw perso();
+        if (id !== x.first || releaseAt) return;
+        const meta = defined(x.attachments.get(id)).meta;
+        const snapshot: { dossier: DossierRecord } = JSON.parse(defined(meta.parseEvidenceArtifactSnapshot));
+        const claim = snapshot.dossier.pendingWrites?.[0];
+        if (!claim || (claim.recordId === null) !== patientCode) return;
+        const fact = defined(snapshot.dossier.facts.find(item => item.factId === claim.factId));
+        const changed = { ...fact, negated: !fact.negated };
+        snapshot.dossier.facts = snapshot.dossier.facts.map(item => item === fact ? changed : item);
+        meta.parseEvidenceArtifactSnapshot = JSON.stringify(snapshot);
+        releaseAt = count + 1;
+    });
+    const result = await x.bulk();
+    assert.ok(releaseAt);
+    assert.equal(x.puts[releaseAt - 1], x.first);
+    const lost = esito.startsWith('perso');
+    const unresolved = lost || patientCode;
+    const first = defined(result.applied[0]);
+    assert.equal(first.stopped, lost ? 'registry' : 'stale');
+    assert.equal(first.outcomes.some(row => row.outcome === 'uncertain'), patientCode);
+    assert.deepEqual(result.unverified, unresolved ? { step: 'writes', attachmentId: x.first } : undefined);
+    assert.deepEqual([x.entries(x.first), x.entries(x.second)], [0, Number(!unresolved)]);
+    if (unresolved) assert.equal(x.puts.length, releaseAt);
+});
