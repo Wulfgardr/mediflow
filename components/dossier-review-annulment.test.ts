@@ -1,3 +1,4 @@
+import { inputFile } from '../lib/dossier-pending-selection.ts';
 import * as preparedParser from '../lib/domain/documents/dossier-prepared.ts';
 import * as session from '../lib/document-dossier-session.ts';
 import { dossierCreationSource } from '../lib/dossier-backup-gate.ts';
@@ -101,7 +102,7 @@ async function workspace(initialPatientId: string | null = A.id, options: Option
                 buildDossierReceipt: () => ({ measuredStoredBytes: {} }) },
             '@/lib/domain/documents/dossier-prepared': preparedParser,
             '@/lib/ai-labels': {},
-            '@/lib/dossier-pending-selection': { stagedDossierSelection: (id: string) => options.staged && id === A.id ? { patientId: id, files: [], declaredTaxCode: '', unread: 0 } : null, settleDossierSelection: () => { net.settled++; } },
+            '@/lib/dossier-pending-selection': { inputFile, stagedDossierSelection: (id: string) => options.staged && id === A.id ? { patientId: id, files: [], declaredTaxCode: '', unread: 0 } : null, settleDossierSelection: () => { net.settled++; } },
             '@/lib/dossier-folder-settlement': {},
             '@/lib/territorial-pack-client': { useTerritorialPacks: () => ({ lombardy: false }) },
             '@/components/fse-folder-button': { default: nothing },
@@ -958,3 +959,33 @@ for (const stage of ['in corso', 'concluso'] as const) {
         assert.deepEqual(page.net.saves, []);
     });
 }
+
+test('un lotto sostituito non annulla la lettura dei nuovi file', async () => {
+    const page = await workspace(null);
+    page.files(); await settled();
+    const batch = () => find(page.draw(), node => node.type === 'batch');
+    const replaced = batch().props.onBusy;
+    call(replaced, 'Creazione schede: 1 di 2…');
+    page.files();
+    call(replaced, 'Creazione schede: 2 di 2…');
+    call(replaced, null);
+    assert.equal(batch().props.busy, true);
+    await settled();
+    assert.equal(batch().props.busy, false);
+    assert.ok(find(page.draw(), node => node.props['data-testid'] === 'dossier-group'));
+});
+
+for (const stage of ['in corso', 'concluso'] as const) test(`la conferma del lotto lascia visibili gli originali già presenti, lotto ${stage}`, async () => {
+    const page = await workspace(null);
+    page.files(); await settled();
+    const learning = Promise.withResolvers<Set<string>>();
+    page.net.learning = learning.promise;
+    page.pick('Scheda di destinazione', A.id);
+    const batch = () => find(page.draw(), node => node.type === 'batch');
+    call(batch().props.onBusy, 'Preparazione della conferma…');
+    if (stage === 'concluso') call(batch().props.onBusy, null);
+    learning.resolve(new Set(['sha'])); await settled();
+    assert.equal(batch().props.busy, stage === 'in corso');
+    assert.ok(find(page.draw(), node => node.props['data-testid'] === 'dossier-known'));
+    assert.deepEqual(page.net.saves, []);
+});

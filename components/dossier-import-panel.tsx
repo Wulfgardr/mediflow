@@ -50,7 +50,7 @@ import {
 } from '@/lib/domain/documents/dossier-prepared';
 import { formatCountLabel } from '@/lib/format-count';
 import { documentClassLabel } from '@/lib/ai-labels';
-import { settleDossierSelection, stagedDossierSelection } from '@/lib/dossier-pending-selection';
+import { inputFile, settleDossierSelection, stagedDossierSelection } from '@/lib/dossier-pending-selection';
 import { dossierFolderDeletionAdvice, dossierFolderSettlement } from '@/lib/dossier-folder-settlement';
 import { useTerritorialPacks } from '@/lib/territorial-pack-client';
 import FseFolderButton, { fseUnreadNotice, type FseFolderReady } from '@/components/fse-folder-button';
@@ -140,14 +140,6 @@ const ASSESSMENT_LABEL: Record<string, string> = {
     new: 'Nuovo rispetto alla scheda', already_present: 'Già in scheda', duplicate_in_dossier: 'Duplicato di un’altra fonte', conflict: 'In conflitto',
 };
 
-function inputFile(file: File): DossierInputFile {
-    return {
-        name: file.name, size: file.size, type: file.type, lastModified: file.lastModified,
-        relativePath: (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name,
-        read: async () => new Uint8Array(await file.arrayBuffer()),
-    };
-}
-
 const ORIGIN_LABEL: Record<DossierFact['origin'], string> = {
     manual: 'Aggiunta dal medico', prepared: 'Estrazione preparata', 'parser:lab': 'Lettura automatica: laboratorio', 'parser:exemption': 'Lettura automatica: esenzione',
     'parser:cda': 'Allegato CDA2', 'parser:icd': 'Lettura automatica: codice ICD', 'parser:section': 'Lettura automatica: sezione', 'parser:scale': 'Lettura automatica: scala', 'parser:document': 'Lettura automatica: documento intero',
@@ -231,6 +223,8 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
     const roster = useRef(0);
     const [patients, setPatients] = useState<DossierPatient[]>([]);
     const [batchScope, setBatchScope] = useState<string | null>(null);
+    const currentBatch = useRef(0);
+    const preparedRead = useRef(-1);
     const [batchSelection, setBatchSelection] = useState(0);
     const [batchRevision, setBatchRevision] = useState(0);
     const [groups, setGroups] = useState<DossierDraftGroup[]>([]);
@@ -261,7 +255,7 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
 
     const selectFiles = useCallback((files: readonly DossierInputFile[] | null, origin?: FolderOrigin) => {
         lastSelection.current = files; lastOrigin.current = origin; setWaitChoices({});
-        setBatchSelection(current => current + 1); setGroups([]); setCreating(null); setKnown({}); setLinks({});
+        setBatchSelection(++currentBatch.current); setGroups([]); setCreating(null); setKnown({}); setLinks({});
         setOutcomes({}); setNotice(null); setBulkResult(null); setConfirmations({}); setConfirmedUncertain({}); setConfirmedUnverified({});
     }, []);
     useEffect(() => () => { generation.current += 1; }, []);
@@ -280,6 +274,12 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
         const signal = db.getSessionReadSignal();
         return { signal, isCurrent: () => generation.current === mine && !signal.aborted && db.isKeySet() };
     }, []);
+
+    const batchBusy = (message: string | null) => {
+        if (currentBatch.current !== batchSelection) return;
+        if (generation.current === preparedRead.current) generation.current++;
+        setBusy(message);
+    };
 
     const progress = useCallback((op: ReviewOperation, message: string | null = null) => { if (op.isCurrent()) setBusy(message); }, []);
     const showReview = useCallback((patientId: string, next: PatientDossier | null) => {
@@ -323,6 +323,7 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
         if (!file || busy) return;
         const op = operation();
         if (file.size > DOSSIER_PREPARED_MAX_BYTES) return setNotice('Estrazione preparata oltre il limite di 20 MiB.');
+        preparedRead.current = generation.current;
         if (review.failed) setBusy('Lettura dell’estrazione preparata…');
         try {
             const json = await file.text();
@@ -570,14 +571,14 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
                     <button {...tooltipProps("Riprova la lettura senza ripetere il salvataggio")} type="button" className="mf-button-secondary" disabled={Boolean(busy)}
                         onClick={() => { void openPatient(dossierPatientId, selectedExtraction); }}>Rileggi dossier</button></p>}
                 {!groups.length && <DossierBatchPatients key={batchSelection} proposals={[]} scope={batchScope} revision={batchRevision}
-                    busy={Boolean(busy)} onBusy={operation} onCreated={refreshPatients} />}
+                    busy={Boolean(busy)} onBusy={batchBusy} onCreated={refreshPatients} />}
                 {groups.length ? (
                     <section className={styles.section} aria-labelledby={`${ids}-groups`}>
                         <h2 id={`${ids}-groups`}>{filed ? 'Trascrizione in scheda' : first ? 'Verifica a chi appartiene la trascrizione' : newPatient ? 'Collega i documenti alla scheda' : '2. Collega i documenti alla scheda'}</h2>
                         {backupProposed ? <DossierBackupProposal patients={dossierWritablePatientCount(groups)} disabled={Boolean(busy)} onChoice={setBackupChoice} />
                             : backupChoice.kind === 'made' ? <p role="status" data-testid="dossier-backup-made">Backup creato: {backupChoice.fileName}.</p> : null}
                         {!backupProposed && !creating && <DossierBatchPatients key={batchSelection} proposals={batchProposals}
-                            scope={batchScope} revision={batchRevision} busy={Boolean(busy)} onBusy={operation} onCreated={async (created) => {
+                            scope={batchScope} revision={batchRevision} busy={Boolean(busy)} onBusy={batchBusy} onCreated={async (created) => {
                                 setLinks(current => current === links ? { ...created, ...current } : current);
                                 await refreshPatients();
                             }} />}
@@ -754,10 +755,9 @@ function DossierReview({ view, busy, ports, runReview, setBusy, setNotice, setBu
     const confirm = useConfirm();
     const [includeSummaries, setIncludeSummaries] = useState(false);
     const selection = visitId ? view.documents.filter(item => item.attachment.id === visitId) : view.documents;
-    if (visitId && !selection.length) return <p role="alert">Non riesco a rileggere la visita. Controlla gli allegati nella scheda.</p>;
-    if (!view.documents.length) {
-        return <p role="status" data-testid="dossier-empty">Nessun documento acquisito come dossier per questa scheda{view.invalidDocuments ? `; ${view.invalidDocuments} con record non leggibile` : ''}.</p>;
-    }
+    if (!selection.length) return visitId
+        ? <p role="alert">Non riesco a rileggere la visita. Controlla gli allegati nella scheda.</p>
+        : <p role="status" data-testid="dossier-empty">Nessun documento acquisito come dossier per questa scheda{view.invalidDocuments ? `; ${view.invalidDocuments} con record non leggibile` : ''}.</p>;
     const revise = <T,>(message: string, write: (op: ReviewOperation) => Promise<T>,
         accept: (result: T) => void, failure: string, withdrawal?: string) => runReview(async op => {
         if (withdrawal) {

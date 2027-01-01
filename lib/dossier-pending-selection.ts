@@ -25,3 +25,11 @@ export function stagedDossierSelection(patientId: string): DossierPendingSelecti
 export function settleDossierSelection(selection: DossierPendingSelection): void {
     if (pending === selection) pending = null;
 }
+
+export function inputFile(file: File): DossierInputFile {
+    return {
+        name: file.name, size: file.size, type: file.type, lastModified: file.lastModified,
+        relativePath: file.webkitRelativePath || file.name,
+        read: async () => new Uint8Array(await file.arrayBuffer()),
+    };
+}
