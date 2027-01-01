@@ -189,7 +189,8 @@ function textOf(value: unknown, type: string): string[] {
     return field(value, 'type') === type && typeof text === 'string' ? [text] : [];
 }
 
-export async function sendToProvider(egress: Exclude<ProviderEgress, { kind: 'denied' }>, confirmedSha256: string, signal?: AbortSignal): Promise<string> {
+export async function sendToProvider(egress: Exclude<ProviderEgress, { kind: 'denied' }>, confirmedSha256: string,
+    signal: AbortSignal = new AbortController().signal): Promise<string> {
     const current = classify(egress.capability, egress.provider, egress.body, egress.kind === 'pseudonymized' ? egress.prepared : NOTHING_PREPARED);
     if (current.kind === 'denied' || current.kind !== egress.kind || sha256(current.body) !== confirmedSha256) throw new ProviderEgressError('egress_changed');
     const target = ((): Readonly<{ url: string; key: string | undefined }> => {
@@ -207,7 +208,7 @@ export async function sendToProvider(egress: Exclude<ProviderEgress, { kind: 'de
     let reply: unknown;
     try {
         const response = await fetch(target.url, { method: 'POST', headers, body: current.body, redirect: 'error',
-            signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+            signal: AbortSignal.any([signal, timeout]) });
         if (!response.ok) throw new ProviderEgressError('provider_failed');
         reply = await response.json();
     } catch { throw new ProviderEgressError('provider_failed'); }
