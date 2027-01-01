@@ -1431,3 +1431,76 @@ isolatedTest('Dossier acquisizione verificata registra il CDA2 e lascia in revis
         } finally { database.close(); }
     } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+isolatedTest('Dossier: la ricevuta del lotto precedente non sposta il consenso sui nuovi originali', async ({ page }) => {
+    isolatedTest.setTimeout(120_000);
+    const pin = '314159';
+    await bootstrapUnlockedSession(page, pin);
+    const chosen = await createPatient(page, fixtureTaxCode(202));
+    await openUnlockedDocument(page, '/patients/import/dossier', pin);
+    const panel = page.getByTestId('dossier-import');
+    const files = panel.getByTestId('dossier-files');
+    const batch = panel.getByTestId('dossier-batch');
+    const group = panel.getByTestId('dossier-group');
+    const destination = group.getByLabel('Scheda di destinazione');
+    const consent = group.getByLabel('Ho controllato le fonti e confermo che appartengono alla scheda scelta.');
+    const release = Promise.withResolvers<void>();
+    let receipts = 0;
+    let created = '';
+    await page.route('**/api/patients/document-create', async route => {
+        const { operation } = route.request().postDataJSON() as { operation: string };
+        if (operation === 'batch-execute') {
+            const response = await fetchInterceptedRequest(route);
+            expect(response.status()).toBe(200);
+            created = (await response.json() as { patientId: string }).patientId;
+            return route.abort('failed');
+        }
+        if (operation === 'receipt') {
+            if (++receipts === 1) return route.abort('failed');
+            await release.promise;
+        }
+        await route.continue();
+    });
+    await files.setInputFiles({ name: 'documento.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await textPdf([
+        'Documento sintetico', 'Nome: Qamp', 'Cognome: Prova', 'Data di nascita: 01/01/1980',
+        `Codice fiscale paziente: ${fixtureTaxCode(203)}`,
+    ])) });
+    await batch.getByRole('button', { name: 'Rivedi le nuove schede (1)' }).click({ timeout: 45_000 });
+    await batch.getByRole('button', { name: 'Prosegui alla conferma (1)' }).click();
+    await batch.getByLabel('PIN di conferma').fill(pin);
+    await batch.getByRole('button', { name: 'Conferma con PIN (1)' }).click();
+    const results = batch.getByTestId('dossier-batch-results');
+    await results.getByRole('button', { name: 'Rileggi esito' }).click({ timeout: 45_000 });
+    try {
+        await expect.poll(() => receipts).toBe(2);
+        expect(created).toBeTruthy();
+        expect(created).not.toBe(chosen);
+        const previous = await attachmentIds(page, created);
+        expect(previous).toHaveLength(1);
+        expect(await attachmentIds(page, chosen)).toEqual([]);
+        await files.setInputFiles({ name: 'altro.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await textPdf([
+            'Documento sintetico di controllo senza anagrafica', 'Valutazione del 17/11/2026. Si allega il prospetto.',
+        ])) });
+        await expect(group).toContainText('altro.pdf');
+        await destination.selectOption(chosen);
+        const source = group.getByLabel('Appartiene alla scheda scelta');
+        if (await source.count()) await source.check();
+        await consent.check();
+        await expect(destination).toHaveValue(chosen);
+        const refresh = page.waitForResponse(response => new URL(response.url()).pathname === '/api/patients' && response.request().method() === 'GET');
+        release.resolve();
+        expect([200, 304]).toContain((await refresh).status());
+        await expect(panel.getByRole('button', { name: 'Rileggi esito' })).toHaveCount(0);
+        await expect(consent).toBeChecked();
+        await group.getByRole('button', { name: 'Salva 1 originale nella scheda', exact: true }).click();
+        await expect(panel).toHaveAttribute('aria-busy', 'false', { timeout: 30_000 });
+        const saved = await attachmentIds(page, chosen);
+        const unchanged = await attachmentIds(page, created);
+        expect([saved.length, unchanged.length]).toEqual([1, 1]);
+        expect(unchanged).toEqual(previous);
+        expect(saved[0]).not.toBe(previous[0]);
+        expect((await auditSubjects(page, 'attachment.created')).filter(id => id === saved[0])).toEqual(saved);
+        expect((await auditSubjects(page, 'patient.created')).filter(id => id === created)).toEqual([created]);
+        await expect(destination).toHaveValue(chosen);
+    } finally { release.resolve(); }
+});

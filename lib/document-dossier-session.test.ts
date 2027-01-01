@@ -45,7 +45,7 @@ function archive(patients: DossierPatient[], extractions: Map<string, DossierHos
     let artifactUpdates = 0; let attachmentCreates = 0; let clinicalCreates = 0;
     let epoch = 1;
     const controller = new AbortController();
-    const bump = (meta: DossierAttachmentMeta) => { meta.currentness = { ...meta.currentness!, revision: meta.currentness!.revision + 1 }; };
+    const bump = (meta: DossierAttachmentMeta) => { meta.currentness = { ...meta.currentness!, revision: meta.currentness!.revision + 1, freshnessEpoch: meta.currentness!.freshnessEpoch + 1 }; };
     const ports: DossierPorts = {
         sessionSignal: () => controller.signal,
         async extract(bytes) { return extractions.get(sha(bytes)) ?? { status: 'failed', detail: 'unsupported_format' }; },
@@ -186,7 +186,7 @@ test('the destination follows a schede list that arrives after the folder was re
 test('the Dossier import panel derives the destination from the current schede list and pins it on confirmation', () => {
     const panel = fs.readFileSync(new URL('../components/dossier-import-panel.tsx', import.meta.url), 'utf8');
     assert.match(panel, /const linked = dossierGroupDestination\(group, patients, links\[group\.key\]\);/);
-    assert.match(panel, /setLinks\(\(current\) => \(\{ \.\.\.current, \[group\.key\]: linked \}\)\);\s*setConfirmations\(\(current\) => \(\{ \.\.\.current, \[group\.key\]: checked \}\)\);/);
+    assert.match(panel, /setLinks\(\(current\) => \(\{ \.\.\.current, \[group\.key\]: linked \}\)\);\s*setConfirmations\(\(current\) => \(\{ \.\.\.current, \[group\.key\]: checked \? linked : null \}\)\);/);
     assert.match(panel, /void acquire\(effectiveGroup, linked, closes\)/);
     assert.doesNotMatch(panel, /setLinks\(suggestions\)/);
 });
@@ -2698,7 +2698,7 @@ test('in blocco il rifiuto della prenotazione lascia applicare l’altro documen
     const x = await dueLettere();
     x.onPut(async (id, count, commit) => { if (id === x.first && count > 2) throw new DossierReviewNotice(RIFIUTO); await commit(); });
     const result = await x.bulk();
-    assert.deepEqual(result.applied.map(item => [item.attachmentId, item.stopped, item.refused]), [[x.first, 'registry', true], [x.second, null, undefined]]);
+    assert.deepEqual(result.applied.map(item => [item.attachmentId, item.stopped]), [[x.first, 'refused'], [x.second, null]]);
     assert.equal('unverified' in result, false);
     assert.deepEqual([x.entries(x.first), x.entries(x.second)], [0, 1]);
 });
@@ -2814,4 +2814,100 @@ test('in blocco una vecchia scrittura che la fonte non sostiene più resta segna
     assert.ok(result.applied[0]!.outcomes.some(entry => entry.outcome === 'uncertain' && entry.reviewClaimAt));
     assert.equal('unverified' in result, false);
     assert.ok([...records.values()].some(row => !(row.attachments as string[]).includes(item.meta.id)));
+});
+
+test('un documento arrivato dopo la conferma non riceve le scritture del lotto in corso', async () => {
+    const x = await dueLettere();
+    x.onPut(async (_id, count, commit) => {
+        await commit();
+        if (count === 2) throw perso();
+    });
+    const first = await x.bulk();
+    assert.equal(first.unverified?.step, 'decisions');
+    assert.equal(x.counts().clinicalCreates, 0);
+    x.onPut((_id, _count, commit) => commit());
+    const list = x.ports.listAttachments;
+    x.ports.listAttachments = async (...args) => {
+        x.ports.listAttachments = list;
+        return (await list(...args)).filter(item => item.id !== x.second);
+    };
+    const again = await x.bulk();
+    assert.deepEqual(again.applied.map(item => item.attachmentId), [x.first]);
+    assert.deepEqual([x.entries(x.first), x.entries(x.second), x.puts.includes(x.second)], [1, 0, false]);
+    await x.bulk();
+    assert.deepEqual([x.entries(x.first), x.entries(x.second)], [1, 1]);
+});
+
+test('la decisione concorrente su un documento non autorizza il lotto rifiutato a scrivere quel documento', async () => {
+    const x = await dueLettere();
+    const update = x.ports.updateArtifact;
+    let conflict = false;
+    x.ports.updateArtifact = async (meta, snapshot) => {
+        if (!conflict && meta.id === x.first) {
+            conflict = true;
+            await update(meta, snapshot);
+        }
+        await update(meta, snapshot);
+    };
+    const result = await x.bulk();
+    assert.equal(conflict, true);
+    assert.equal(result.skipped, 1);
+    assert.deepEqual(result.applied.map(item => item.attachmentId), [x.second]);
+    assert.deepEqual([x.entries(x.first), x.entries(x.second)], [0, 1]);
+    await x.bulk();
+    assert.deepEqual([x.entries(x.first), x.entries(x.second)], [1, 1]);
+});
+
+for (const field of ['revision', 'freshnessEpoch', 'missing'] as const) test(`il lotto salta il documento se la scheda mostrata non è più attuale (${field})`, async () => {
+    const x = await dueLettere();
+    const selection = await x.documents();
+    if (field === 'missing') x.attachments.delete(x.first);
+    else {
+        const meta = x.attachments.get(x.first)!.meta;
+        const expected = meta.currentness!;
+        meta.currentness = { ...expected, [field]: expected[field] + 1 };
+    }
+    const result = await acceptVerifiedAndApply(x.ports, { ...live, patientId: 'pa', includeSummaries: true, selection });
+    assert.equal(result.skipped, 1);
+    assert.deepEqual(result.applied.map(item => item.attachmentId), [x.second]);
+    assert.deepEqual([x.entries(x.first), x.entries(x.second), x.puts.includes(x.first)], [0, 1, false]);
+});
+
+test('una modifica al registro dopo le decisioni non autorizza la scrittura sulla nuova versione', async () => {
+    const x = await dueLettere();
+    x.onPut(async (_id, count, commit) => {
+        await commit();
+        if (count === 2) {
+            const meta = x.attachments.get(x.first)!.meta;
+            const previous = meta.currentness!;
+            meta.currentness = { ...previous, revision: previous.revision + 1, freshnessEpoch: previous.freshnessEpoch + 1 };
+        }
+    });
+    const first = await x.bulk();
+    assert.equal(first.skipped, 1);
+    assert.deepEqual(first.applied.map(item => item.attachmentId), [x.second]);
+    assert.deepEqual([x.entries(x.first), x.entries(x.second)], [0, 1]);
+    assert.equal(x.puts.filter(id => id === x.first).length, 1);
+    await x.bulk();
+    assert.deepEqual([x.entries(x.first), x.entries(x.second)], [1, 1]);
+});
+
+test('un documento assente alla rilettura intermedia rimane escluso dal lotto anche se ricompare', async () => {
+    const x = await dueLettere();
+    x.onPut(async (_id, count, commit) => {
+        await commit();
+        if (count !== 2) return;
+        const list = x.ports.listAttachments;
+        x.ports.listAttachments = async (...args) => {
+            x.ports.listAttachments = list;
+            return (await list(...args)).filter(item => item.id !== x.first);
+        };
+    });
+    const first = await x.bulk();
+    assert.deepEqual(first.applied.map(item => item.attachmentId), [x.second]);
+    assert.deepEqual([x.entries(x.first), x.entries(x.second)], [0, 1]);
+    assert.equal(first.skipped, 1);
+    assert.equal(x.puts.filter(id => id === x.first).length, 1);
+    await x.bulk();
+    assert.deepEqual([x.entries(x.first), x.entries(x.second)], [1, 1]);
 });

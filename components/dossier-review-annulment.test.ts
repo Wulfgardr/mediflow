@@ -1,7 +1,7 @@
 import * as preparedParser from '../lib/domain/documents/dossier-prepared.ts';
 import * as session from '../lib/document-dossier-session.ts';
 import { dossierCreationSource } from '../lib/dossier-backup-gate.ts';
-import { evaluateDossierGroupIdentity, excludedProfessionalCode } from '../lib/domain/documents/dossier-import.ts';
+import { evaluateDossierGroupIdentity, excludedProfessionalCode, isWrittenOutcome } from '../lib/domain/documents/dossier-import.ts';
 import { syntheticTaxCode } from '../lib/patient-identity.test-support.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -10,7 +10,7 @@ import * as identity from '../lib/patient-identity.ts';
 import * as formatCount from '../lib/format-count.ts';
 import { find, flatten, mountContract, text, type TestNode } from './settings/settings-presentation.test-support.ts';
 
-type Guard = { isCurrent: () => boolean };
+type Guard = { isCurrent: () => boolean; patientId?: string; confirmed?: boolean; selection?: { attachment: { id: string; currentness: { revision: number } } }[] };
 const person = (id: string, firstName: string) => ({ id, firstName, lastName: 'Sintetica', taxCode: '', birthDate: '1980-01-01', diagnoses: [], exemptions: [] });
 const A = person('a', 'Qax'), B = person('b', 'Qaw'), C = person('c', 'Qav');
 const settled = async () => { for (let turn = 0; turn < 12; turn++) await new Promise(resolve => setImmediate(resolve)); };
@@ -21,13 +21,13 @@ function call(value: unknown, ...args: unknown[]): unknown {
     return value(...args);
 }
 
-type Options = { staged?: boolean; reading?: Promise<void>; scope?: Promise<void>; patients?: typeof A[]; archived?: typeof A; missing?: boolean; broken?: boolean; coded?: boolean; second?: boolean };
+type Options = { staged?: boolean; reading?: Promise<void>; scope?: Promise<void>; patients?: typeof A[]; archived?: typeof A; missing?: boolean; broken?: boolean; coded?: boolean; second?: boolean; bulk?: { step: string; attachmentId?: string } | null };
 async function workspace(initialPatientId: string | null = A.id, options: Options = {}) {
     const net = { inventories: 0, settled: 0, serial: 0, patients: options.patients ?? [A, B], reads: new Array<string>(), reading: options.reading ?? Promise.resolve(), writing: Promise.resolve(), saves: new Array<Guard>(),
         confirming: Promise.resolve(true), withdrawing: Promise.resolve<object | null>({ revision: 2 }), withdrawals: new Array<Guard>(), learning: Promise.resolve(new Set<string>()) };
     const group = { key: 'g', sources: [{ key: 's', sha256: 'sha', status: 'ready', fileName: 'referto.pdf', relativePath: 'referto.pdf', taxCodes: options.coded ? [{ value: syntheticTaxCode(903), role: 'patient_cf', checksumValid: true }] : [], facts: [],
         classification: { reason: '' }, extraction: { state: 'stored_only' }, file: {} }] };
-    const document = (id: string) => ({ attachment: { id: `doc-${id}`, patientId: id, currentness: { revision: 1, freshnessEpoch: 1 } }, record: { source: { sha256: 'sha' }, facts: [] } });
+    const document = (id: string) => ({ attachment: { id: `doc-${id}`, patientId: id, currentness: { revision: 1, freshnessEpoch: 1 } }, record: { source: { sha256: 'sha', fileName: 'referto.pdf' }, facts: options.bulk === undefined ? [] : [{ origin: 'prepared' }] } });
     const write = async (_ports: unknown, input: Guard) => {
         net.saves.push(input);
         await net.writing;
@@ -78,10 +78,14 @@ async function workspace(initialPatientId: string | null = A.id, options: Option
                     if (options.missing || !net.patients.some(patient => patient.id === id) && options.archived?.id !== id) return null;
                     return { serial, patient: [A, B, C].find(item => item.id === id), documents: [document(id)], invalidDocuments: 0, assessments: new Map(), exemptionCodes: new Set() };
                 },
-                saveDossierReview: write, applyDossierDocument: write, acceptVerifiedAndApply: write,
+                saveDossierReview: write, applyDossierDocument: write, acceptVerifiedAndApply: async (ports: unknown, input: Guard) => {
+                    await write(ports, input);
+                    return { accepted: 2, alreadyPresent: 0, superseded: 0, setAside: 0, leftPending: 1, skipped: 1, unverified: options.bulk,
+                        applied: options.bulk ? [] : [{ attachmentId: 'doc-a', outcomes: [{ outcome: 'applied' }, { outcome: 'rejected' }], partial: true }] };
+                },
                 withdrawDossierAcquisition: async (_ports: unknown, input: Guard) => { net.withdrawals.push(input); return net.withdrawing; },
             },
-            '@/lib/domain/documents/dossier-import': { DOSSIER_FACT_KIND_LABELS: {}, DOSSIER_GAP_LABELS: {}, excludedProfessionalCode, isWrittenOutcome: () => false,
+            '@/lib/domain/documents/dossier-import': { DOSSIER_FACT_KIND_LABELS: {}, DOSSIER_GAP_LABELS: {}, excludedProfessionalCode, isWrittenOutcome,
                 buildDossierReceipt: () => ({ measuredStoredBytes: {} }) },
             '@/lib/domain/documents/dossier-prepared': preparedParser,
             '@/lib/ai-labels': {},
@@ -332,11 +336,12 @@ test('l’errore di lettura della destinazione corrente resta visibile', async (
     assert.match(alerts(page), /Documenti della scheda non leggibili/u);
 });
 
-const saveOf = (page: Workspace) => {
+const actions = (page: Workspace) => {
     const node = flatten(page.draw()).find(item => typeof item.props.children === 'function' && 'patientId' in item.props && 'choices' in item.props);
     assert.ok(node);
-    return find(call(node.props.children, {}), item => typeof item.props.onClick === 'function').props.onClick;
+    return call(node.props.children, {});
 };
+const saveOf = (page: Workspace) => find(actions(page), item => typeof item.props.onClick === 'function').props.onClick;
 
 test('selezione in attesa, preparata per A non parte se durante la lettura si passa a B', async () => {
     const reading = Promise.withResolvers<void>();
@@ -598,4 +603,124 @@ test('un errore di lettura corrente resta visibile', async () => {
     await settled();
     assert.match(preparedNotice(page), /Estrazione preparata non leggibile/u);
     assert.equal(preparedStatus(page), '');
+});
+
+const batchResult = (page: Workspace) => find(page.draw(), node => node.type === 'batch').props.onCreated;
+const destination = (page: Workspace) => find(page.draw(), node => node.props.label === 'Scheda di destinazione').props.value;
+const confirmSources = (page: Workspace) => call(find(actions(page), node => node.type === 'input').props.onChange, { currentTarget: { checked: true } });
+
+for (const timing of ['prima della lettura', 'durante la lettura', 'dopo altri file']) {
+    test(`la risposta del lotto rispetta la destinazione scelta ${timing}`, async () => {
+        const page = await workspace(null);
+        page.files(); await settled();
+        const choose = async () => {
+            page.pick('Scheda di destinazione', B.id); await settled();
+            confirmSources(page);
+        };
+        if (timing === 'prima della lettura') await choose();
+        const complete = batchResult(page);
+        if (timing === 'dopo altri file') { page.files(); await settled(); }
+        if (timing !== 'prima della lettura') await choose();
+        page.net.patients = [A, B, C];
+        await call(complete, { g: C.id }); await settled();
+        assert.equal(destination(page), B.id);
+        call(saveOf(page)); await settled();
+        assert.deepEqual(page.net.saves.map(({ patientId, confirmed }) => [patientId, confirmed]), [[B.id, true]]);
+    });
+}
+
+for (const changed of [true, false]) test(`il lotto può proporre la destinazione soltanto per gli stessi file, cambio: ${changed}`, async () => {
+    const page = await workspace(null);
+    page.files(); await settled();
+    const complete = batchResult(page);
+    if (changed) { page.files(); await settled(); }
+    page.net.patients = [A, B, C];
+    await call(complete, { g: C.id }); await settled();
+    assert.equal(destination(page), changed ? '' : C.id);
+    if (changed) { page.pick('Scheda di destinazione', B.id); await settled(); }
+    assert.equal(find(actions(page), node => node.type === 'input').props.checked, false);
+    assert.equal(find(actions(page), node => node.type === 'button').props.disabled, true);
+});
+
+test('la scomparsa della scheda in revisione non interrompe il salvataggio su un’altra persona', async () => {
+    const page = await workspace(null);
+    page.files(); await settled();
+    page.pick('Scheda di destinazione', B.id); await settled();
+    page.pick('Scheda', A.id); await settled();
+    confirmSources(page);
+    const writing = Promise.withResolvers<void>();
+    page.net.writing = writing.promise;
+    call(saveOf(page)); await settled();
+    page.net.patients = [B];
+    await page.refresh(); await settled();
+    assert.equal(page.net.saves[0]?.isCurrent(), true);
+    assert.notEqual(page.person(), A);
+    writing.resolve(); await settled();
+    assert.equal(page.person(), B);
+    assert.equal(alerts(page), '');
+});
+
+test('la rilettura fallita lascia visibile il ritiro da verificare', async () => {
+    const page = await ready();
+    const reading = Promise.withResolvers<void>();
+    page.net.reading = reading.promise;
+    page.net.withdrawing = Promise.resolve(null);
+    call(page.document().onWithdraw); await settled();
+    reading.reject(new Error('lettura')); await settled();
+    assert.match(alerts(page), /Esito del ritiro da verificare/u);
+    assert.match(alerts(page), /Dossier non leggibile/u);
+    assert.equal(page.net.withdrawals.length, 1);
+});
+
+function report(page: Workspace) {
+    return flatten(page.draw()).find(node => node.props['data-testid'] === 'dossier-bulk-result');
+}
+
+async function applyBatch(page: Workspace) {
+    call(find(page.opened().tree, node => node.props['data-testid'] === 'dossier-bulk').props.onClick);
+    await settled();
+    assert.equal(page.net.saves.length, 1);
+    const docs = page.net.saves[0]?.selection;
+    assert.equal(docs?.length, 1);
+    assert.equal(docs[0]?.attachment.id, 'doc-a');
+    assert.equal(docs[0]?.attachment.currentness.revision, 1);
+}
+
+for (const [step, expected] of [
+    ['decisions', 'Verifica se le scelte sono state salvate'],
+    ['writes', 'Controlla le voci in scheda'],
+    ['completion', 'Verifica se la revisione del documento è stata chiusa'],
+    ['reread', 'Non è stato possibile rileggere la scheda'],
+] as const) test(`il resoconto del lotto resta visibile se non si ricarica la scheda (${step})`, async () => {
+    const options: Options = { bulk: { step, ...(step === 'reread' ? {} : { attachmentId: 'doc-a' }) } };
+    const page = await workspace(A.id, options);
+    if (step === 'writes') options.missing = true;
+    else options.broken = true;
+    await applyBatch(page);
+    assert.equal(page.person(), undefined);
+    const result = report(page);
+    assert.ok(result);
+    assert.ok(text(result).includes(expected));
+    assert.equal(text(result).includes('passaggio saltato'), false);
+    if (step !== 'reread') {
+        assert.ok(flatten(result).some(node => node.type === 'privacy-blur' && text(node) === 'referto.pdf'));
+        assert.equal(text(result).includes('doc-a'), false);
+    }
+    options.missing = options.broken = false;
+    page.pick('Scheda', B.id); await settled();
+    assert.equal(page.person(), B);
+    assert.equal(report(page), undefined);
+});
+
+test('il resoconto distingue i passaggi saltati dalle scritture confermate e si cancella con altri file', async () => {
+    const page = await workspace(A.id, { bulk: null });
+    await applyBatch(page);
+    assert.equal(page.person(), A);
+    const result = report(page);
+    assert.ok(result);
+    assert.match(text(result), /1 passaggio saltato/u);
+    assert.match(text(result), /1 scrittura confermata/u);
+    assert.doesNotMatch(text(result), /Verifica se|Controlla le voci|Non è stato possibile/u);
+    page.files(); await settled();
+    assert.equal(report(page), undefined);
 });
