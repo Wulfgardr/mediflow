@@ -3,13 +3,7 @@ import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 
-import {
-    evaluateEgress,
-    type EgressEntityCounts,
-    type EvaluateEgressInput,
-    type EgressGateResult,
-    type EgressGateStatus,
-} from './ai-egress-gate';
+import type { EgressEntityCounts, EgressGateStatus } from './ai-egress-gate';
 
 export interface EgressGateAuditRecord {
     timestamp: string;
@@ -35,24 +29,6 @@ export function getEgressGateAuditPath(): string {
             ? path.join(os.homedir(), 'Library', 'Application Support', 'MediFlow')
             : path.join(os.homedir(), '.mediflow'));
     return path.join(dataDir, 'ai', 'egress-gate', 'audit.ndjson');
-}
-
-export function appendEgressGateAudit(input: {
-    text: string;
-    lane: string;
-    status: EgressGateStatus;
-    entityCounts: EgressEntityCounts;
-    timestamp?: Date;
-}): EgressGateAuditRecord {
-    const record: EgressGateAuditRecord = {
-        timestamp: (input.timestamp ?? new Date()).toISOString(),
-        payloadSha256: createHash('sha256').update(input.text, 'utf8').digest('hex'),
-        lane: input.lane,
-        status: input.status,
-        entityCounts: { ...input.entityCounts },
-    };
-    appendRecord(record);
-    return record;
 }
 
 /** The caller supplies the exact prepared wire bytes, never the original text.
@@ -95,17 +71,4 @@ export function appendProviderEgressAudit(input: {
     mkdirSync(path.dirname(auditPath), { recursive: true });
     appendFileSync(auditPath, `${JSON.stringify({ timestamp: new Date().toISOString(), payloadSha256: createHash('sha256').update(input.payload, 'utf8').digest('hex'),
         lane: input.capability, provider: input.provider, model: input.model, dataClass: input.dataClass, status: 'sent' })}\n`, { encoding: 'utf8', mode: 0o600 });
-}
-
-// This server-side composition point is the future egress chokepoint. Keeping
-// filesystem I/O here preserves evaluateEgress as a pure, browser-safe Layer 1.
-export function evaluateAndAuditEgress(input: EvaluateEgressInput): EgressGateResult {
-    const result = evaluateEgress(input);
-    appendEgressGateAudit({
-        text: input.text,
-        lane: input.lane,
-        status: result.status,
-        entityCounts: result.entityCounts,
-    });
-    return result;
 }

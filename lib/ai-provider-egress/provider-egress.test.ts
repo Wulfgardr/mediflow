@@ -203,6 +203,14 @@ test('minaccia 6: senza GLiNER osservato, con preparazione altrui o ritirata, lâ
     assert.equal(calls.length, 0);
 });
 
+test('minaccia 6: un riferimento di passo non porta testo fuori da GLiNER', () => {
+    for (const ref of ['1.1 figlia Chiara', 'Chiara', '', `v1:${'a'.repeat(64)}:1:1`]) {
+        const request = { ...clinicalRequest('Febbre.'), steps: [{ ref, text: 'Febbre.' }] };
+        assert.throws(() => createProviderEgressPreparation({ capability: 'dossier_step_entries', request }, RUNNER), { code: 'input_invalid' }, ref);
+    }
+    assert.deepEqual(neural.seen, []);
+});
+
 test('minaccia 6: testo dei passi e tipo di documento passano da GLiNER e il corpo esce senza i nomi trovati', async () => {
     neural.detects = /Chiara|Valerio Spina/gu;
     const job = preparation('La figlia Chiara gestisce la terapia.', 'Lettera di Valerio Spina');
@@ -260,8 +268,9 @@ test('minaccia 4: date e identificativi in chiaro nei byte finali fermano lâ€™us
     for (const input of leaks) {
         assert.deepEqual(prepareProviderEgress({ provider: 'anthropic', input }), { kind: 'denied', reason: 'identifiers_in_clear' }, input);
     }
-    assert.deepEqual(prepareProviderEgress({ provider: 'anthropic', input: 'Il signor Qai Casom ha febbre.', known: { names: ['Qai Casom'] } }),
-        { kind: 'denied', reason: 'identifiers_in_clear' });
+    const job = createProviderEgressPreparation({ capability: 'dossier_step_entries', request: clinicalRequest('Il signor Qai Casom ha febbre.') },
+        RUNNER, undefined, { names: ['Qai Casom'] });
+    try { assert.doesNotMatch(String(readPreparedContent(await job.ready).content.input), /Qai|Casom/u); } finally { await job.close(); }
     const forged = { ...trial, body: trial.body.replace('[1.1]', expandDemoIdentifiers('[1.1] CF_TEST_00000007')) };
     await assert.rejects(sendToProvider(forged, sha256(forged.body)));
     assert.equal(calls.length, 0);
