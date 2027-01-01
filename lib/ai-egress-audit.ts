@@ -2,6 +2,7 @@ import { appendFileSync, mkdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 
+import { isProviderEgressCapability, type ProviderEgressCapability, type ProviderEgressProvider } from './ai-provider-egress/provider-egress-routes';
 import { getDataDir } from './data-dir';
 import type { EgressEntityCounts, EgressGateStatus } from './ai-egress-gate';
 
@@ -17,7 +18,7 @@ export type ChatGptEgressAuditRecord = EgressGateAuditRecord & {
     provider: 'chatgpt_subscription';
 };
 
-function appendRecord(record: EgressGateAuditRecord): void {
+function appendRecord(record: object): void {
     const auditPath = getEgressGateAuditPath();
     mkdirSync(path.dirname(auditPath), { recursive: true });
     appendFileSync(auditPath, `${JSON.stringify(record)}\n`, { encoding: 'utf8', mode: 0o600 });
@@ -36,8 +37,8 @@ export function appendChatGptEgressAudit(input: {
     entityCounts: EgressEntityCounts;
     timestamp?: Date;
 }): ChatGptEgressAuditRecord {
-    const { payload, lane, status } = input;
-    const timestamp = input.timestamp === undefined ? new Date().toISOString() : new Date(Date.prototype.getTime.call(input.timestamp)).toISOString();
+    const { payload, lane, status, timestamp: at = new Date() } = input;
+    const timestamp = new Date(Date.prototype.getTime.call(at)).toISOString();
     const lanes = ['patient_insight', 'smart_import', 'document_synthesis', 'treatment_reasoning'];
     const entities = ['person', 'date', 'phone', 'address', 'tax_id', 'email', 'organization', 'identifier', 'other'];
     if (typeof payload !== 'string' || !payload || !lanes.includes(lane)
@@ -58,13 +59,12 @@ export function appendChatGptEgressAudit(input: {
 
 export function appendProviderEgressAudit(input: {
     payload: string;
-    provider: 'openai' | 'anthropic';
-    capability: string;
+    provider: ProviderEgressProvider;
+    capability: ProviderEgressCapability;
     model: string;
     dataClass: 'synthetic' | 'pseudonymized';
 }): void {
-    const auditPath = getEgressGateAuditPath();
-    mkdirSync(path.dirname(auditPath), { recursive: true });
-    appendFileSync(auditPath, `${JSON.stringify({ timestamp: new Date().toISOString(), payloadSha256: createHash('sha256').update(input.payload, 'utf8').digest('hex'),
-        lane: input.capability, provider: input.provider, model: input.model, dataClass: input.dataClass, status: 'sent' })}\n`, { encoding: 'utf8', mode: 0o600 });
+    if (!isProviderEgressCapability(input.capability)) throw new Error('Invalid egress audit');
+    appendRecord({ timestamp: new Date().toISOString(), payloadSha256: createHash('sha256').update(input.payload, 'utf8').digest('hex'),
+        lane: input.capability, provider: input.provider, model: input.model, dataClass: input.dataClass, status: 'sent' });
 }
