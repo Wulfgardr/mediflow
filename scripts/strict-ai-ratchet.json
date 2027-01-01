@@ -475,7 +475,7 @@
   "components/dossier-import-panel.tsx": {
     "catch-discards-error": 3,
     "exact-optional-property-types": 7,
-    "type-assertion": 6
+    "type-assertion": 5
   },
   "components/dossier-separation.tsx": {
     "catch-discards-error": 1
@@ -511,7 +511,7 @@
     "no-misused-promises": 1
   },
   "components/fse-folder-button.tsx": {
-    "type-assertion": 2
+    "type-assertion": 1
   },
   "components/function-models/function-preferences-panel.tsx": {
     "catch-discards-error": 1,
