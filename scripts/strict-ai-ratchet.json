@@ -473,7 +473,7 @@
     "type-assertion": 5
   },
   "components/dossier-import-panel.tsx": {
-    "catch-discards-error": 4,
+    "catch-discards-error": 3,
     "exact-optional-property-types": 7,
     "type-assertion": 6
   },
