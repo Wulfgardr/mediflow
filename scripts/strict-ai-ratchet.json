@@ -3296,7 +3296,7 @@
     "type-assertion": 1
   },
   "lib/dossier-extraction-route.test.ts": {
-    "no-unchecked-indexed-access": 157,
+    "no-unchecked-indexed-access": 149,
     "type-assertion": 10
   },
   "lib/dossier-folder-settlement.test.ts": {
