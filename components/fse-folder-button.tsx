@@ -3,19 +3,11 @@
 import { useRef, useState } from 'react';
 import { FolderDown } from 'lucide-react';
 
-import type { DossierInputFile } from '@/lib/document-dossier-session';
+import { inputFile } from '@/lib/dossier-pending-selection';
 import { fseFolderMessage, readFseFolder, type FseFolderReading } from '@/lib/territorial/lombardia/fse-folder';
 import { formatCountLabel } from '@/lib/format-count';
 
 export type FseFolderReady = Extract<FseFolderReading, { kind: 'ready' }>;
-
-function inputFile(file: File): DossierInputFile {
-    return {
-        name: file.name, size: file.size, type: file.type, lastModified: file.lastModified,
-        relativePath: (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name,
-        read: async () => new Uint8Array(await file.arrayBuffer()),
-    };
-}
 
 export function fseUnreadNotice(unread: number): string {
     return `${formatCountLabel(unread, 'file non ha', 'file non hanno')} il nome dato dal Fascicolo: non letti.`;

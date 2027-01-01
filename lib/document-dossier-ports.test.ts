@@ -4,7 +4,7 @@ import { currentPresence } from './domain/documents/dossier-import';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createDossierPorts } from './document-dossier-ports';
-import { DossierListUnreadable, DossierVersionConflict } from './document-dossier-session';
+import { DossierListUnreadable, DossierReviewNotice, DossierVersionConflict } from './document-dossier-session';
 import { db } from './db';
 import { LOCKED_DATA_PLACEHOLDER } from './locked-field-guard';
 
@@ -120,4 +120,47 @@ test('an unreadable scale title cannot establish that the result is new', async 
     const result = currentPresence({ kind: 'reported_scale', factId: 'new-scale', origin: 'manual', evidence: null,
         negated: false, decision: 'accepted', values: { date, scaleName: 'Scala sintetica', scaleTotal: '2', scaleMax: '10' } }, 'new#scale', rows);
     assert.equal(result?.status, 'conflict');
+});
+
+test('la revisione distingue il conflitto dal rifiuto e dalla risposta non verificabile', async t => {
+    const currentness = { sourceRef: 'a'.repeat(64), revision: 3, freshnessEpoch: 5 };
+    const next = { ...currentness, revision: 4, freshnessEpoch: 6 };
+    const attachment = { id: 'documento', patientId: 'synthetic', name: 'a.pdf', type: 'application/pdf', size: 1, currentness };
+    db.setKey(await generateMasterKey());
+    t.after(() => db.setKey(null));
+    let answer: () => Response = () => Response.json({ success: true, currentness: next });
+    const calls: unknown[] = [];
+    t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+        const { patientId, expected } = JSON.parse(String(init.body));
+        calls.push({ url, method: init.method, patientId, expected });
+        return answer();
+    });
+    const update = () => createDossierPorts().updateArtifact(attachment, '{}');
+    await update();
+    const expected = { url: '/api/attachments/documento', method: 'PUT', patientId: 'synthetic', expected: currentness };
+    assert.deepEqual(calls, [expected]);
+    answer = () => Response.json({ error: 'Attachment changed; reload and retry' }, { status: 409 });
+    await assert.rejects(update(), DossierVersionConflict);
+    answer = () => Response.json({ code: 'READ_PROOF_MISMATCH', error: 'denied' }, { status: 409 });
+    await assert.rejects(update(), DossierReviewNotice);
+    const denied = [400, 401, 403, 404, 409, 413, 422, 423];
+    for (const status of denied) {
+        answer = () => Response.json({ error: 'denied' }, { status });
+        await assert.rejects(update(), DossierReviewNotice);
+    }
+    const unknown = [
+        () => { throw new TypeError('fetch failed'); },
+        () => Response.json({ error: 'Update Failed' }, { status: 500 }),
+        () => new Response(''),
+        () => Response.json({ success: true }),
+        () => Response.json({ success: false, currentness: next }),
+        () => Response.json({ success: true, currentness: next }, { status: 202 }),
+        ...[{ sourceRef: 'b'.repeat(64) }, { revision: 3 }, { revision: 5 }, { freshnessEpoch: 5 }, { freshnessEpoch: 7 }]
+            .map(change => () => Response.json({ success: true, currentness: { ...next, ...change } })),
+    ];
+    for (const response of unknown) {
+        answer = response;
+        await assert.rejects(update(), error => !(error instanceof DossierVersionConflict || error instanceof DossierReviewNotice));
+    }
+    assert.deepEqual(calls, Array(3 + denied.length + unknown.length).fill(expected));
 });

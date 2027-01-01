@@ -215,7 +215,12 @@ test('WUL-949: con un’estrazione preparata che copre parte della cartella il c
         await page.goto(`/patients/import/dossier?patientId=${patientId}`);
         await unlockIfNeeded(page, PIN);
         const panel = page.getByTestId('dossier-import');
-        await panel.getByTestId('dossier-prepared').setInputFiles(preparedPath);
+        await panel.getByRole('button', { name: 'Estrazione preparata (.json)' }).click();
+        const upload = panel.getByRole('button', { name: 'Carica estrazione preparata', exact: true });
+        await expect(upload).toBeEnabled();
+        const picker = page.waitForEvent('filechooser');
+        await upload.click();
+        await (await picker).setFiles(preparedPath);
         await expect(panel.getByTestId('dossier-prepared-status')).toContainText('1 documento');
         await expect(panel.getByRole('button', { name: 'Documenti dal Fascicolo', exact: true })).toBeEnabled();
         await panel.getByTestId('fse-folder').setInputFiles(folder);
@@ -240,4 +245,67 @@ test('WUL-949: con un’estrazione preparata che copre parte della cartella il c
     } finally {
         rmSync(root, { recursive: true, force: true });
     }
+});
+
+test('Rileggi dossier conserva il file escluso al posto della cartella in attesa', async ({ page }, info) => {
+    test.setTimeout(120_000);
+    await page.route('**/api/siss/session-status', (route) => route.fulfill({ json: SYNTHETIC_SISS_SESSION }));
+    const taxCode = randomSyntheticTaxCode();
+    const root = mkdtempSync(path.join(tmpdir(), 'mediflow-retry-e2e-'));
+    const folder = path.join(root, 'FSE_' + taxCode);
+    mkdirSync(folder);
+    try {
+        await writeFseDocument(folder, '2025-03-14_LAB_REFERTO_SPECIALISTICO_LABORATORIO_ASST_SINTETICA_0a1b2c3d.pdf', taxCode, 'In attesa');
+        await bootstrapUnlockedSession(page, PIN);
+        await switchPreset(page, 'core+it+lom');
+        const patientId = await createPatient(page, 'Sintetico', taxCode);
+        await page.goto('/patients/' + patientId + '/modules');
+        await unlockIfNeeded(page, PIN);
+        await openPatientSection(page, 'siss');
+        const patient = '**/api/patients/' + patientId;
+        let failures = 0;
+        const writes: string[] = [];
+        page.on('request', request => {
+            if (request.method() !== 'GET' && /^\/api\/(?:attachments|therapies|observations|entries)(?:\/|$)/.test(new URL(request.url()).pathname)) writes.push(request.method());
+        });
+        await page.route(patient, route => {
+            if (route.request().method() !== 'GET') return route.continue();
+            failures++;
+            return route.abort('failed');
+        });
+        await page.locator('#siss').getByTestId('fse-folder').setInputFiles(folder);
+        const panel = page.getByTestId('dossier-import');
+        const retry = panel.getByRole('button', { name: 'Rileggi dossier', exact: true });
+        await expect(retry).toBeVisible();
+        const previous = failures;
+        expect(previous).toBeGreaterThan(0);
+        const group = panel.getByTestId('dossier-group');
+        await expect(group).toHaveCount(0);
+        await panel.getByTestId('dossier-files').setInputFiles({ name: 'conserva.pdf', mimeType: 'application/pdf',
+            buffer: Buffer.from(await textPdf(['Scelta manuale', 'Paziente: Xdemo Sintetico C.F.: ' + taxCode, 'Testo sintetico per la prova.'])) });
+        await expect(group).toContainText('conserva.pdf', { timeout: 30_000 });
+        await expect(panel).toHaveAttribute('aria-busy', 'false');
+        const excluded = group.getByLabel('Escludi questa fonte', { exact: true });
+        await excluded.check();
+        await expect(excluded).toBeChecked();
+        await expect(retry).toHaveCount(0);
+        await panel.getByLabel('Scheda', { exact: true }).selectOption(patientId);
+        await expect(retry).toBeEnabled();
+        expect(failures).toBeGreaterThan(previous);
+        await expect(excluded).toBeChecked();
+        await page.unroute(patient);
+        await retry.click();
+        await expect(retry).toHaveCount(0);
+        await expect(panel.getByTestId('dossier-review-patient')).toContainText('Sintetico');
+        await expect(panel).toHaveAttribute('aria-busy', 'false', { timeout: 30_000 });
+        await info.attach('dopo-rilettura', { body: await panel.screenshot(), contentType: 'image/png' });
+        expect(await attachmentCount(page, patientId)).toBe(0);
+        expect(await clinicalRows(page, patientId)).toBe(0);
+        expect(writes).toEqual([]);
+        await expect(group, 'Dopo la rilettura deve restare il file scelto dal medico').toContainText('conserva.pdf');
+        await expect(excluded).toBeChecked();
+        await excluded.uncheck();
+        await expect(excluded).not.toBeChecked();
+        await expect(group).toContainText('conserva.pdf');
+    } finally { rmSync(root, { force: true, recursive: true }); }
 });

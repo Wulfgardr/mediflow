@@ -259,3 +259,74 @@ test('content replacement invalidates earlier metadata and delete snapshots', as
         assert.deepEqual(atomicSnapshot(), committed);
     }
 });
+
+for (const scenario of ['confirmed', 'lost response', 'unread', 'stale version', 'stale proof'] as const) {
+    test(`dossier artifact PUT with encrypted evidence: ${scenario}`, async t => {
+        const { db: client } = await import('./db.ts');
+        const { generateMasterKey } = await import('./security/security.ts');
+        const { createDossierPorts } = await import('./document-dossier-ports.ts');
+        const { DossierReviewNotice, DossierVersionConflict } = await import('./document-dossier-session.ts');
+        const { READ_PROOF_HEADER, readProofsFor, sha256Hex } = await import('./read-proof-ledger.ts');
+        reset({ revision: 2, epoch: 4 });
+        client.setKey(await generateMasterKey());
+        t.after(() => client.setKey(null));
+        const initial = await client.attachments.prepareWritePayload({ parseEvidenceArtifactSnapshot: '{"fixture":1}' }, true);
+        const envelope = initial.parseEvidenceArtifactSnapshot;
+        assert.ok(envelope && envelope.startsWith('ENC:'));
+        assert.equal((await invoke('PUT', initial)).status, 200);
+
+        const endpoint = `/api/attachments/${ATTACHMENT}`;
+        const params = Promise.resolve({ id: ATTACHMENT });
+        const lost = new TypeError('Synthetic response loss');
+        const statuses: number[] = [];
+        t.mock.method(serverAuth, 'requireSession', async () => auth);
+        t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+            assert.equal(url, endpoint);
+            const req = syntheticArchiveRequest(archiveGeneration, new URL(url, 'http://localhost/'), init);
+            if (req.method === 'GET') return route.GET(req, { params });
+            assert.equal(req.method, 'PUT');
+            assert.equal(init.redirect, 'error');
+            if (scenario !== 'unread') req.headers.set(READ_PROOF_HEADER, readProofsFor(url));
+            const response = await route.PUT(req, { params });
+            statuses.push(response.status);
+            if (scenario === 'stale proof' || scenario === 'unread') {
+                const refusal = await response.clone().json();
+                assert.equal(refusal.code, scenario === 'unread' ? 'READ_PROOF_CLIENT_OUTDATED' : 'READ_PROOF_MISMATCH');
+            }
+            if (scenario === 'lost response') throw lost;
+            return response;
+        });
+        const attachment = await client.attachments.get(ATTACHMENT);
+        assert.ok(attachment);
+        assert.equal(attachment.parseEvidenceArtifactSnapshot, '{"fixture":1}');
+        assert.equal(readProofsFor(endpoint), await sha256Hex(envelope));
+        if (scenario === 'stale version') {
+            assert.equal((await invoke('PUT', { summarySnapshot: 'updated' })).status, 200);
+        }
+        if (scenario === 'stale proof') {
+            const replacement = await client.attachments.prepareWritePayload({ parseEvidenceArtifactSnapshot: '{"fixture":3}' }, true);
+            const concurrent = request('PUT', { ...observed(), ...replacement });
+            concurrent.headers.set(READ_PROOF_HEADER, readProofsFor(endpoint));
+            assert.equal((await route.PUT(concurrent, { params })).status, 200);
+            assert.deepEqual(observed().expected, { sourceRef: REF, revision: 4, freshnessEpoch: 6 });
+            assert.equal(readProofsFor(endpoint), await sha256Hex(envelope));
+        }
+        const before = atomicSnapshot();
+        const write = createDossierPorts().updateArtifact(attachment, '{"fixture":2}');
+        if (scenario === 'unread' || scenario === 'stale version' || scenario === 'stale proof') {
+            const failure = await write.catch((error: unknown) => error);
+            assert.deepEqual(statuses, [409]);
+            assert.deepEqual(atomicSnapshot(), before);
+            assert.ok(failure instanceof (scenario === 'stale version' ? DossierVersionConflict : DossierReviewNotice), String(failure));
+            return;
+        }
+        if (scenario === 'lost response') await assert.rejects(write, error => error === lost);
+        else await write;
+        assert.deepEqual(statuses, [200]);
+        const saved = await client.attachments.get(ATTACHMENT);
+        assert.equal(saved?.parseEvidenceArtifactSnapshot, '{"fixture":2}');
+        assert.deepEqual(saved?.currentness, { sourceRef: REF, revision: 4, freshnessEpoch: 6 });
+        const events = atomicSnapshot().audit.slice(before.audit.length);
+        assert.deepEqual(events.map(event => [event.event_type, event.subject_ref]), [['attachment.updated', ATTACHMENT]]);
+    });
+}

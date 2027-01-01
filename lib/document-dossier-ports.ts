@@ -1,6 +1,6 @@
 'use client';
 
-import { ApiConflictError, captureAttachmentWritePrecondition, db, type Attachment, type Patient } from './db';
+import { ApiConflictError, ApiWriteRejectedError, captureAttachmentWritePrecondition, db, type Attachment, type Patient } from './db';
 import { parseClinicalDate } from './clinical-date';
 import { AttachmentCollectionChangedError, AttachmentCollectionView } from './attachment-collection-client';
 import { decodeBase64, encodeBase64 } from './security/attachment-file-envelope';
@@ -8,7 +8,7 @@ import { isLockedDataPlaceholder, LOCKED_DATA_PLACEHOLDER } from './locked-field
 import { readEncryptedList } from './encrypted-list';
 import { notifyReportWaits } from './hooks/use-report-waits';
 import { checkWhoCode } from './icd-code-check-client';
-import { entryFactRef, DossierCollectionChanged, DossierListUnreadable, DossierVersionConflict, DossierWriteRejected,
+import { entryFactRef, DossierCollectionChanged, DossierListUnreadable, DossierReviewNotice, DossierVersionConflict, DossierWriteRejected,
     type DossierAttachmentMeta, type DossierPatient, type DossierPatientCode, type DossierPorts, type DossierRecordTable } from './document-dossier-session';
 import { readDossierOriginEvidence } from './domain/documents/dossier-admission';
 import { dossierCdaSchema } from './domain/documents/pdf-cda-source';
@@ -169,9 +169,10 @@ export function createDossierPorts(): DossierPorts {
             const attachmentPrecondition = captureAttachmentWritePrecondition({ id: attachment.id, patientId: attachment.patientId, currentness: attachment.currentness });
             try {
                 await db.attachments.update(attachment.id, { parseEvidenceArtifactSnapshot: snapshot }, { attachmentPrecondition });
-            } catch {
-                // D-02 risponde 409 su currentness cambiata: il chiamante rilegge sempre prima di riprovare.
-                throw new DossierVersionConflict();
+            } catch (error) {
+                if (!(error instanceof ApiWriteRejectedError)) throw error;
+                if (error.attachmentChanged) throw new DossierVersionConflict();
+                throw new DossierReviewNotice('Il server ha rifiutato il salvataggio. Rileggi il dossier.');
             }
         },
         async measureCreate(input) {

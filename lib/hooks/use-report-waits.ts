@@ -37,11 +37,12 @@ async function unsettledReportWaits(patientId: string, attachmentId: string, rec
     return receive ? `Il referto non ha chiuso: ${named(left)}. Controlla l’attesa e il documento, poi riprova.` : `Attesa non riaperta: ${named(left)}. Se serve, riaprila in Prestazioni.`;
 }
 
-export async function settleReportWaits(ports: DossierSourcePorts, patientId: string, { attachment }: ReportSource, chosenSha256: string | null, waits: readonly ReportWait[], signal: AbortSignal) {
+export async function settleReportWaits(ports: DossierSourcePorts, patientId: string, { attachment }: ReportSource, chosenSha256: string | null, waits: readonly ReportWait[], signal: AbortSignal, isCurrent = () => !signal.aborted) {
     const target = { patientId, attachmentId: attachment.id }, receive = chosenSha256 !== null, reportAction = receive ? 'receive' : 'reopen';
     const original = receive ? await readDossierAcquisitionSource(ports, { ...target, sourceSha256: chosenSha256, signal }).catch(() => undefined) : undefined;
     if (original) original.fill(0);
     if (original || !receive) for (const { id, version } of waits) {
+        if (!isCurrent()) break;
         const response = await fetch(`/api/service-prescription-items/${encodeURIComponent(id)}`, {
             method: 'PUT', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ ...target, version, reportAction, expected: receive ? attachment.currentness : undefined }),
@@ -53,14 +54,14 @@ export async function settleReportWaits(ports: DossierSourcePorts, patientId: st
 }
 
 export async function settleAcquiredWaits(ports: DossierSourcePorts, patientId: string, documents: readonly ReportSource[], sources: readonly { key: string; sha256: string }[],
-    outcomes: readonly { key: string; status: string; attachmentId?: string | undefined }[], closes: Readonly<Record<string, readonly ReportWait[]>>, signal: AbortSignal) {
+    outcomes: readonly { key: string; status: string; attachmentId?: string | undefined }[], closes: Readonly<Record<string, readonly ReportWait[]>>, signal: AbortSignal, isCurrent?: () => boolean) {
     const notices: string[] = [];
     for (const [sha256, waits] of Object.entries(closes)) {
         if (!waits.length) continue;
         const outcome = outcomes.find(item => item.attachmentId && sources.some(source => source.key === item.key && source.sha256 === sha256));
         const id = outcome?.attachmentId ?? '';
         const document = outcome?.status === 'reused' && documents.find(({ attachment }) => attachment.id === id);
-        notices.push(document ? await settleReportWaits(ports, patientId, document, sha256, waits, signal) : await unsettledReportWaits(patientId, id, true, waits));
+        notices.push(document ? await settleReportWaits(ports, patientId, document, sha256, waits, signal, isCurrent) : await unsettledReportWaits(patientId, id, true, waits));
     }
     return notices.filter(Boolean).join(' ');
 }

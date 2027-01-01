@@ -473,9 +473,9 @@
     "type-assertion": 5
   },
   "components/dossier-import-panel.tsx": {
-    "catch-discards-error": 5,
+    "catch-discards-error": 3,
     "exact-optional-property-types": 7,
-    "type-assertion": 6
+    "type-assertion": 5
   },
   "components/dossier-separation.tsx": {
     "catch-discards-error": 1
@@ -511,7 +511,7 @@
     "no-misused-promises": 1
   },
   "components/fse-folder-button.tsx": {
-    "type-assertion": 2
+    "type-assertion": 1
   },
   "components/function-models/function-preferences-panel.tsx": {
     "catch-discards-error": 1,
@@ -2935,7 +2935,7 @@
     "type-assertion": 9
   },
   "lib/document-dossier-ports.ts": {
-    "catch-discards-error": 2,
+    "catch-discards-error": 1,
     "eslint-disable-without-reason": 1,
     "exact-optional-property-types": 3,
     "no-explicit-any": 1,
@@ -3296,7 +3296,7 @@
     "type-assertion": 1
   },
   "lib/dossier-extraction-route.test.ts": {
-    "no-unchecked-indexed-access": 157,
+    "no-unchecked-indexed-access": 149,
     "type-assertion": 10
   },
   "lib/dossier-folder-settlement.test.ts": {

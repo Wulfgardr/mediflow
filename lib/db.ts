@@ -48,7 +48,7 @@ function checkReconciliationConflict(response: Response, payload: unknown) {
 }
 
 export class ApiWriteRejectedError extends Error {
-    constructor(readonly status: number) { super('Therapy update rejected'); }
+    constructor(readonly status: number, readonly attachmentChanged = false) { super('Update rejected'); }
 }
 
 export type ApiVersionConflictPayload =
@@ -548,7 +548,8 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
         attachmentPrecondition?: AttachmentWritePrecondition; sissPrecondition?: SissHandoffWritePrecondition;
         legacyRevisionProtection?: LegacyRevisionProtection;
     }): Promise<void> {
-        const precondition = this.sissWritePayload(id, options?.sissPrecondition) ?? this.attachmentWritePayload(id, options?.attachmentPrecondition);
+        const attachment = this.attachmentWritePayload(id, options?.attachmentPrecondition);
+        const precondition = this.sissWritePayload(id, options?.sissPrecondition) ?? attachment;
         const maybeVersion = (changes as Record<string, unknown> | undefined)?.version;
         if (this.versionedEntity && typeof maybeVersion !== 'number') {
             throw new Error(`Missing required version for ${this.versionedEntity} update`);
@@ -563,7 +564,7 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
             method: 'PUT',
             ...(options?.signal ? { signal: options.signal } : {}),
             headers: { 'Content-Type': 'application/json' },
-            ...(protection ? { redirect: 'error' } : {}),
+            ...(protection || attachment ? { redirect: 'error' } : {}),
             body: JSON.stringify({ ...encryptedChanges, ...precondition, ...(protection ? { legacyRevisionProtection: protection } : {}) })
         });
         if (!res.ok) {
@@ -580,10 +581,18 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
                 const rejected = lockedFieldWriteRejection(payload);
                 if (rejected) throw rejected;
             }
-            if (this.tableName === 'therapies' && [400, 401, 403, 404, 409, 413, 422, 423].includes(res.status)) throw new ApiWriteRejectedError(res.status);
+            if (['therapies', 'attachments'].includes(this.tableName) && [400, 401, 403, 404, 409, 413, 422, 423].includes(res.status)) {
+                throw new ApiWriteRejectedError(res.status, res.status === 409 && payload?.error === 'Attachment changed; reload and retry');
+            }
             if (this.tableName === 'siss_handoff_events') throw new Error(res.status === 409
                 ? 'Il passaggio SISS è cambiato. Ricarica il diario prima di riprovare.' : 'Modifica del passaggio SISS non riuscita.');
             throw new Error("Failed to update item");
+        }
+        if (attachment) {
+            const { success, currentness } = await res.json();
+            const { sourceRef, revision, freshnessEpoch } = attachment.expected;
+            if (res.status !== 200 || success !== true || !validCurrentness(currentness) || currentness.sourceRef !== sourceRef
+                || currentness.revision !== revision + 1 || currentness.freshnessEpoch !== freshnessEpoch + 1) throw new Error('Unconfirmed attachment update');
         }
         if (!options?.suppressNotify) this.emitChange();
     }

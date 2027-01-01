@@ -4,7 +4,6 @@
     "app/settings/agenti/page.tsx": 2,
     "components/backup-scheduler-ui.tsx": 2,
     "components/diagnostic-hub.tsx": 1,
-    "components/dossier-import-panel.tsx": 1,
     "components/lock-screen.tsx": 1,
     "components/onboarding-wizard.tsx": 2,
     "components/patient-edit-form.tsx": 1,

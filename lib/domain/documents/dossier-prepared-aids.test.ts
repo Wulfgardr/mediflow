@@ -31,7 +31,7 @@ async function prepare(phrase: string, item: PreparedFactInput) {
             assert.deepEqual(attachment.currentness, attachments[0]?.currentness);
             const current = attachment.currentness;
             assert.ok(current);
-            attachments[0] = { ...attachment, parseEvidenceArtifactSnapshot: snapshot, currentness: { ...current, revision: current.revision + 1 } };
+            attachments[0] = { ...attachment, parseEvidenceArtifactSnapshot: snapshot, currentness: { ...current, revision: current.revision + 1, freshnessEpoch: current.freshnessEpoch + 1 } };
         },
         measureCreate: async () => ({ original: bytes.length, artifact: 1, request: bytes.length + 1 }), measureArtifact: async value => value.length,
         limits: { createRequestBytes: 1_000_000, updateRequestBytes: 1_000_000 },
