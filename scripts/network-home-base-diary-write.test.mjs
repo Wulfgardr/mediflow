@@ -119,13 +119,14 @@ test('paired diary write requires capability, session, scope, version, and PHI-s
         });
         assert.equal(tooLongVisitDraft.response.status, 413);
 
+        const inlineTranscript = 'S: tosse persistente. P: continuare terapia e rivalutare.';
         const visitDraft = await request('POST', '/api/v1/network/visit-draft', {
             headers: {
                 ...pairedHeaders(diaryWriter),
                 ...sessionHeaders,
             },
             body: {
-                transcript: 'S: tosse persistente. P: continuare terapia e rivalutare.',
+                transcript: inlineTranscript,
                 events: [{ type: 'start', atMs: 0 }, { type: 'stop', atMs: 180000 }],
             },
         });
@@ -136,6 +137,37 @@ test('paired diary write requires capability, session, scope, version, and PHI-s
         assert.equal(visitDraft.json?.safety?.reviewRequired, true);
         assert.equal(visitDraft.json?.safety?.rawAudioPersisted, false);
         assert.deepEqual(visitDraft.json?.safety?.writesPerformed, []);
+        assert.ok(visitDraft.json.sections.subjective.length + visitDraft.json.sections.plan.length > 0);
+        assert.equal(visitDraft.json.draftText, inlineTranscript);
+        assert.deepEqual(visitDraft.json.medications, []);
+        const computeDraft = transcript => request('POST', '/api/v1/network/visit-draft', {
+            headers: { ...pairedHeaders(diaryWriter), ...sessionHeaders }, body: { transcript },
+        });
+        const unchanged = await computeDraft(visitDraft.json.draftText);
+        assert.equal(unchanged.response.status, 200);
+        assert.equal(unchanged.json.draftText, inlineTranscript);
+        assert.deepEqual(unchanged.json.medications, []);
+        const split = await computeDraft('Riferisce tosse. Controllo a 48 ore.');
+        assert.equal(split.response.status, 200);
+        assert.deepEqual(split.json.draftText.match(/^[SOAP]:/gmu), ['S:', 'O:', 'A:', 'P:']);
+        const repeated = 'P: Prima riga\nP: Seconda riga\nP: Terza riga';
+        const partial = await computeDraft(repeated);
+        assert.equal(partial.response.status, 200);
+        assert.deepEqual(partial.json.sections.plan, ['Prima riga', 'Seconda riga', 'Terza riga']);
+        for (const [body, reason] of [
+            [{ transcript: split.json.draftText }, 'Draft already divided'],
+            [{ transcript: repeated + '\nP: Quarta riga' }, 'Draft already divided'],
+            [{ segments: [{ text: 'S: Riferisce tosse' }, { text: 'P: Controllo' }, { text: 'Altra riga' }] }, 'Draft already divided'],
+            [{ transcript: 'Non è\npiù in terapia con Zeprova 5 mg.' }, 'Manual review required'],
+            [{ segments: [{ text: 'Riferisce tosse' }, { text: 'Controllo tra due giorni' }] }, 'Manual review required'],
+            [{ transcript: 'S: \u200B\nP:' }, 'Manual review required'],
+        ]) {
+            const refusedDraft = await request('POST', '/api/v1/network/visit-draft', {
+                headers: { ...pairedHeaders(diaryWriter), ...sessionHeaders }, body,
+            });
+            assert.equal(refusedDraft.response.status, 400, reason);
+            assert.deepEqual(refusedDraft.json, { error: reason });
+        }
         assert.deepEqual(await listAuditEvents(sessionHeaders), auditBeforeVisitDraft);
 
         const scaleHeaders = { ...pairedHeaders(diaryWriter), ...sessionHeaders,

@@ -137,6 +137,40 @@ esempio suggerimento follow-up che precompila il form controlli): il record
 risultante e una scrittura manuale con provenance nel campo cifrato, come
 sul web.
 
+### Bozza della visita da rivedere a mano
+
+Il medico conserva la trascrizione. Il servizio riconosce le intestazioni
+S, O, A e P seguite dai due punti. Rifiuta con 400 una bozza già divisa o
+che alterna intestazioni e righe libere. Se almeno quattro righe iniziano
+con un titolo, la bozza conta come già divisa anche quando i titoli si
+ripetono. Il rifiuto precede la ricerca dei farmaci. Nelle bozze accettate
+le righe con la stessa intestazione restano separate. Su più righe il
+servizio non propone terapie, perché una negazione può trovarsi su una riga
+diversa dal nome del farmaco. Un titolo interno a una riga può anche indicare
+un gruppo sanguigno o una vitamina. Se accetta quella riga, il servizio
+conserva il testo e sospende le proposte di farmaci. Per le sezioni, una riga senza titolo
+iniziale segue le stesse regole del dettato libero.
+
+Il client Web può mantenere il testo libero senza suddividerlo. Il client
+abbinato inserisce soltanto le sezioni che contengono testo. Se non ne
+rimane nessuna leggibile, il servizio abbinato risponde con 400 e chiede
+una revisione manuale. Un esito positivo con tutte le sezioni vuote
+produrrebbe una conferma senza contenuto. Non si assegna d’ufficio una
+sezione clinica al testo libero. La trascrizione resta disponibile e il
+medico può compilare la voce a mano. Il formato delle richieste e delle
+risposte è invariato. Il servizio non salva la voce.
+
+**Compatibilità di transizione con il client precedente, specifica 4.4.1.**
+Il 400, già previsto dal contratto, sostituisce il 200 in questi casi
+pericolosi. È una restrizione osservabile sui contenuti accettati. Vale
+anche per i client già installati. Il vecchio editor deve conservare sia
+il dettato sia la voce in corso dopo il rifiuto, senza invii automatici e
+con modifica manuale disponibile. Per verificarlo si provano i due errori
+nel modello Apple preesistente e la risposta della rotta abbinata con
+sessione. Prima di accettare su rete una proposta senza sezioni occorre
+verificare che il client possa mostrarla e inserirla senza introdurre
+un’etichetta clinica. Fino ad allora l’operazione rimane esclusa.
+
 Vincolo trasversale di sanitizzazione: il contenuto HTML delle voci e
 cifrato, quindi il server non puo sanitizzarlo mai. Ogni client che scrive
 HTML deve sanitizzare prima di sigillare, con la stessa allowlist di

@@ -496,6 +496,48 @@ final class PairedPatientsWorkspaceModelS7Tests: XCTestCase {
 
     // MARK: - D5/ADR 0076 Classe E: visit draft, mandatory review gate
 
+    func testRefusedVisitDraftRetainsTranscriptAndAllowsManualEditing() async {
+        for (reason, message) in [
+            ("Manual review required", "Controlla la trascrizione e compila la voce a mano."),
+            ("Draft already divided", "Il testo è già diviso in sezioni. Riportalo nella voce a mano.")
+        ] {
+            let patient = detail(id: "p1")
+            let source = S7MockDataSource(details: ["p1": patient], draftRefusal: reason)
+            let model = await makeModel(source: source)
+            await model.configurePairedOnlineForTests(masterKey: masterKey, selectedPatient: patient)
+            let transcript = reason == "Manual review required" ? "Prima riga\nSeconda riga" : "S: Uno\nO: Due\nA: Tre\nP: Quattro"
+            await MainActor.run {
+                model.newEntryVisitTranscript = transcript
+                model.newEntryEditorDocument.appendNewBlock(kind: .paragraph)
+                model.newEntryEditorDocument.updateText(id: model.newEntryEditorDocument.blocks[0].id, text: "Inizio")
+            }
+            await model.computeVisitDraftForNewEntry()
+            await MainActor.run {
+                XCTAssertEqual(model.errorMessage, message)
+                XCTAssertEqual(model.newEntryVisitTranscript, transcript)
+                XCTAssertNil(model.newEntryVisitDraftResponse)
+                XCTAssertFalse(model.canInsertVisitDraftIntoNewEntry)
+                model.insertVisitDraftIntoNewEntry()
+                XCTAssertEqual(model.newEntryEditorDocument.renderedHTML, "<p>Inizio</p>")
+                model.newEntryEditorDocument.updateText(id: model.newEntryEditorDocument.blocks[0].id, text: "Manuale")
+                XCTAssertEqual(model.newEntryEditorDocument.renderedHTML, "<p>Manuale</p>")
+                model.newEntryVisitTranscript = transcript
+                XCTAssertEqual(model.errorMessage, message)
+                model.newEntryVisitTranscript = "B"
+                XCTAssertNil(model.errorMessage)
+                model.newEntryVisitTranscript = transcript
+                XCTAssertNil(model.errorMessage)
+                XCTAssertEqual(model.newEntryEditorDocument.renderedHTML, "<p>Manuale</p>")
+            }
+            let calls = await source.computeVisitDraftCalls
+            let creates = await source.createEntryCalls
+            let updates = await source.updateEntryCalls
+            XCTAssertEqual(calls, 1)
+            XCTAssertEqual(creates, 0)
+            XCTAssertEqual(updates, 0)
+        }
+    }
+
     func testInsertVisitDraftIsBlockedWithoutReview() async {
         let patient = detail(id: "p1")
         let draft = visitDraftResponse(subjective: ["Tosse persistente"])
@@ -581,41 +623,84 @@ final class PairedPatientsWorkspaceModelS7Tests: XCTestCase {
         XCTAssertFalse(canInsertAfterMutation)
     }
 
-    func testInFlightVisitDraftDoesNotPublishAfterTranscriptChangesAwayAndBack() async {
+    @MainActor
+    func testInFlightVisitDraftKeepsManualTextAndOnlyReportsCurrentResults() async {
         let patient = detail(id: "p1")
-        let draft = visitDraftResponse(subjective: ["Bozza tardiva della versione A"])
-        let source = S7MockDataSource(
-            details: ["p1": patient],
-            visitDraft: draft,
-            visitDraftDelayNanoseconds: 50_000_000
-        )
-        let model = await makeModel(source: source)
-        await model.configurePairedOnlineForTests(masterKey: masterKey, selectedPatient: patient)
-        let originalTranscript = "Trascrizione sintetica A."
-        await MainActor.run { model.newEntryVisitTranscript = originalTranscript }
-
-        let computation = Task { await model.computeVisitDraftForNewEntry() }
-        for _ in 0..<100 {
-            if await source.computeVisitDraftCalls > 0 { break }
-            try? await Task.sleep(nanoseconds: 1_000_000)
+        let failures: [HomeBaseClientError?] = [nil, .httpStatus(400, "Rifiuto"), .httpStatus(500, nil), .contract]
+        for failure in failures {
+            for (intermediate, changed) in [("B", true), ("A\u{300}", true), ("À", false)] {
+                let source = S7MockDataSource(details: ["p1": patient], visitDraft: visitDraftResponse(subjective: ["Bozza"]))
+                let model = makeModel(source: source)
+                model.configurePairedOnlineForTests(masterKey: masterKey, selectedPatient: patient)
+                model.newEntryVisitTranscript = "À"
+                await source.beforeVisitReply {
+                    XCTAssertTrue(model.isWorking)
+                    model.newEntryEditorDocument = .load(html: "<p>Manuale</p>")
+                    model.newEntryVisitTranscript = intermediate
+                    model.newEntryVisitTranscript = "À"
+                    if let failure { throw failure }
+                }
+                await model.computeVisitDraftForNewEntry()
+                let calls = await source.computeVisitDraftCalls
+                XCTAssertEqual(calls, 1)
+                XCTAssertFalse(model.isWorking)
+                XCTAssertEqual(model.newEntryVisitTranscript, "À")
+                XCTAssertEqual(model.errorMessage, changed ? nil : failure?.localizedDescription, String(describing: failure))
+                let available = !changed && failure == nil
+                XCTAssertEqual(model.newEntryVisitDraftResponse != nil, available)
+                XCTAssertFalse(model.newEntryVisitDraftReviewed)
+                XCTAssertFalse(model.canInsertVisitDraftIntoNewEntry)
+                XCTAssertEqual(model.newEntryEditorDocument.renderedHTML, "<p>Manuale</p>")
+                model.newEntryVisitDraftReviewed = true
+                model.insertVisitDraftIntoNewEntry()
+                XCTAssertEqual(model.newEntryEditorDocument.renderedHTML, available ? "<p>Manuale</p><p>S: Bozza</p>" : "<p>Manuale</p>")
+            }
         }
-        let startedCalls = await source.computeVisitDraftCalls
-        XCTAssertEqual(startedCalls, 1)
+    }
 
-        await MainActor.run {
-            model.newEntryVisitTranscript = "Trascrizione sintetica B."
-            model.newEntryVisitTranscript = originalTranscript
+    @MainActor
+    func testInFlightVisitDraftAfterEditPreservesAccessFailuresOnly() async {
+        let patient = detail(id: "p1")
+        for (code, reason) in [(401, "Unauthorized"), (403, "Forbidden"), (400, "Manual review required"), (400, "Draft already divided")] {
+            let source = S7MockDataSource(details: ["p1": patient])
+            let model = makeModel(source: source)
+            model.configurePairedOnlineForTests(masterKey: masterKey, selectedPatient: patient)
+            model.newEntryVisitTranscript = "A"
+            let failure = HomeBaseClientError.httpStatus(code, reason)
+            await source.beforeVisitReply {
+                model.newEntryVisitTranscript = "B"
+                model.newEntryVisitTranscript = "A"
+                throw failure
+            }
+            await model.computeVisitDraftForNewEntry()
+            XCTAssertEqual(model.selectedPatient?.id, code == 401 ? nil : "p1")
+            XCTAssertEqual(model.canComputeVisitDraft, code != 401)
+            XCTAssertNil(model.newEntryVisitDraftResponse)
+            XCTAssertEqual(model.errorMessage, code == 400 ? nil : failure.localizedDescription)
+            model.newEntryVisitTranscript = "C"
+            XCTAssertEqual(model.errorMessage, code == 400 ? nil : failure.localizedDescription)
         }
-        await computation.value
+    }
 
-        let transcriptAfterCompletion = await model.newEntryVisitTranscript
-        let responseAfterCompletion = await model.newEntryVisitDraftResponse
-        let reviewedAfterCompletion = await model.newEntryVisitDraftReviewed
-        let canInsertAfterCompletion = await model.canInsertVisitDraftIntoNewEntry
-        XCTAssertEqual(transcriptAfterCompletion, originalTranscript)
-        XCTAssertNil(responseAfterCompletion)
-        XCTAssertFalse(reviewedAfterCompletion)
-        XCTAssertFalse(canInsertAfterCompletion)
+    @MainActor
+    func testVisitDraftEditKeepsUnrelatedErrors() async {
+        let patient = detail(id: "p1")
+        for failure in [HomeBaseClientError.httpStatus(400, nil), .httpStatus(500, "Draft already divided"),
+                        .httpStatus(400, "Controlla la trascrizione e compila la voce a mano.")] {
+            let source = S7MockDataSource(details: ["p1": patient], draftRefusal: "Manual review required")
+            let model = makeModel(source: source)
+            model.configurePairedOnlineForTests(masterKey: masterKey, selectedPatient: patient)
+            model.newEntryVisitTranscript = "A"
+            await model.computeVisitDraftForNewEntry()
+            await model.changePin(currentPin: "", newPin: "")
+            model.newEntryVisitTranscript = "B"
+            XCTAssertEqual(model.errorMessage, "Inserisci il PIN attuale.")
+            await source.beforeVisitReply { throw failure }
+            await model.computeVisitDraftForNewEntry()
+            XCTAssertEqual(model.errorMessage, failure.localizedDescription)
+            model.newEntryVisitTranscript = "C"
+            XCTAssertEqual(model.errorMessage, failure.localizedDescription)
+        }
     }
 
     func testVisitDraftRejectsUTF8OversizeBelowCharacterLimit() async {
@@ -811,6 +896,7 @@ final class PairedPatientsWorkspaceModelS7Tests: XCTestCase {
 actor S7MockDataSource: HomeBasePatientsDataSource {
     private var details: [String: HomeBasePatientDetail]
     private let attachments: [HomeBaseAttachmentSummary]
+    private let draftRefusal: String?
     private let visitDraft: HomeBaseVisitDraftResponse?
     private let visitDraftDelayNanoseconds: UInt64
     private var scaleCommitMode = false
@@ -836,10 +922,12 @@ actor S7MockDataSource: HomeBasePatientsDataSource {
         details: [String: HomeBasePatientDetail],
         attachments: [HomeBaseAttachmentSummary] = [],
         visitDraft: HomeBaseVisitDraftResponse? = nil,
-        visitDraftDelayNanoseconds: UInt64 = 0
+        visitDraftDelayNanoseconds: UInt64 = 0,
+        draftRefusal: String? = nil
     ) {
         self.details = details
         self.attachments = attachments
+        self.draftRefusal = draftRefusal
         self.visitDraft = visitDraft
         self.visitDraftDelayNanoseconds = visitDraftDelayNanoseconds
     }
@@ -980,11 +1068,21 @@ actor S7MockDataSource: HomeBasePatientsDataSource {
         HomeBaseCreatedResource(id: "attachment", version: nil)
     }
 
+    private var beforeReply: (@MainActor @Sendable () throws -> Void)?
+
+    func beforeVisitReply(_ edit: @escaping @MainActor @Sendable () throws -> Void) {
+        beforeReply = edit
+    }
+
     func computeVisitDraft(input: HomeBaseVisitDraftInput, credentials: HomeBasePairedCredentials, sessionCookie: String, ambulatoryId: String?) async throws -> HomeBaseVisitDraftResponse {
         computeVisitDraftCalls += 1
+        let edit = beforeReply
+        beforeReply = nil
+        try await edit?()
         if visitDraftDelayNanoseconds > 0 {
             try await Task.sleep(nanoseconds: visitDraftDelayNanoseconds)
         }
+        if let draftRefusal { throw HomeBaseClientError.httpStatus(400, draftRefusal) }
         guard let visitDraft else { throw HomeBaseClientError.contract }
         return visitDraft
     }

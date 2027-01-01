@@ -136,6 +136,11 @@ function surface(t: TestContext, options: { therapies?: object; patientUnread?: 
         dictate: (value: string) => call(node(item => item.props.id === 'dictated-draft').props.onChange, { target: { value } }),
         elements: (action: draftItems.DraftItemsAction) => call(node(value => value.type === 'elements').props.dispatch, action),
         draftText: () => net.draft,
+        mountDictation(value: string) {
+            const ref = node(item => item.props.id === 'dictated-draft').props.ref;
+            assert.ok(ref && typeof ref === 'object' && 'current' in ref);
+            ref.current = { value };
+        },
         dictated: () => node(item => item.props.id === 'dictated-draft').props.value,
         async register() { await submit(); await submit(); },
         async settle(label: string) { this.press(label); await new Promise(resolve => setImmediate(resolve)); },
@@ -359,6 +364,21 @@ test('l’elaborazione arrivata tardi non sostituisce il testo cambiato nel frat
     answer.resolve(Response.json({ draftText: 'Testo elaborato' }));
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(page.dictated(), 'Testo corretto a mano');
+});
+
+test('una bozza rifiutata durante la pausa conserva il testo e la possibilità di riprendere', async t => {
+    for (const [error, status] of [['Draft already divided', 400], ['Unauthorized', 401]] as const) {
+        const page = surface(t), text = 'S: tosse\nnota';
+        page.press('Avvia sessione');
+        page.press('Pausa');
+        page.dictate(text);
+        page.mountDictation(text);
+        page.net.draftAnswer = Promise.resolve(Response.json({ error }, { status }));
+        await page.settle('Elabora bozza');
+        assert.equal(page.dictated(), text);
+        assert.ok(page.has('Riprendi'));
+        assert.match(page.shown(), status === 400 ? /già divisa in sezioni/u : /Elaborazione non riuscita/u);
+    }
 });
 
 test('due invii nello stesso istante registrano una sola visita', async t => {

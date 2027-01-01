@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MediFlow Local API v1
-  version: 4.4.0
+  version: 4.4.1
   summary: Executable home-base network slice with explicit pairing review, paired-client auth boundary, ambulatory scope options, scoped remote patient, cross-patient agenda and diary reads, therapy, checkup, observation, and catalog read boundaries, replica planning state, explicit identity summary, and declarative AI runtime summary for the local `/api/v1` surface.
   description: |
     OpenAPI contract for the client-facing local API defined by ADR 0010.
@@ -604,6 +604,16 @@ paths:
         compute operation does not apply a patient scope. The same capability
         covers `/api/v1/network/visit-dictation`, which uses the voice model on
         the Mac and is not deterministic.
+        A draft already split into sections, or a mixture of section headers
+        and free lines, returns 400 (Draft already divided). Four or more lines
+        starting with a heading count as already split, even if headings repeat.
+        In accepted drafts, lines with the same heading stay separate.
+        Multiline input and possible section labels
+        inside a line suppress medication suggestions. A line without an initial
+        heading uses the usual free-text classification for sections. If no section contains text
+        the paired editor can insert, the route returns 400 (Manual review
+        required). Keep the original transcript for manual review in either
+        case. The Web editor can retain free text without generating sections.
       security:
         - pairedClientId: []
           pairedClientToken: []
