@@ -9,12 +9,12 @@ export type NormalizedScanView = Readonly<{
 }>;
 
 const FORMAT_CHAR = /\p{Cf}/u;
-const SCAN_NORM_TRIGGER = /[\p{Cf}\u0370-\u04FF]/u;
+const SCAN_NORM_TRIGGER = /[\p{Cf}\u0370-\u04FFıİſłŁ]/u;
 const CONFUSABLES: Readonly<Record<string, string>> = {
     А: 'A', В: 'B', С: 'C', Е: 'E', Н: 'H', І: 'I', Ј: 'J', К: 'K', М: 'M', О: 'O', Р: 'P', Ѕ: 'S', Т: 'T', Х: 'X', У: 'Y',
     а: 'a', в: 'b', с: 'c', е: 'e', н: 'h', і: 'i', ј: 'j', к: 'k', м: 'm', о: 'o', р: 'p', ѕ: 's', т: 't', х: 'x', у: 'y',
     Α: 'A', Β: 'B', Ε: 'E', Ζ: 'Z', Η: 'H', Ι: 'I', Κ: 'K', Μ: 'M', Ν: 'N', Ο: 'O', Ρ: 'P', Τ: 'T', Υ: 'Y', Χ: 'X',
-    α: 'a', ο: 'o', ρ: 'p',
+    α: 'a', ο: 'o', ρ: 'p', ı: 'i', İ: 'I', ſ: 's', ł: 'l', Ł: 'L',
 };
 
 export function normalizeForIdentifierScan(input: string): NormalizedScanView {
@@ -60,22 +60,52 @@ const spokenDigit = '(?:zero|uno|due|tre|quattro|cinque|sei|sette|otto|nove)';
 const spokenPhone = new RegExp(`(?<!\\p{L})(?:(?:più|piu)\\s+(?:trentanove|tre\\s+nove)\\s+)?(?:${spokenDigit}[\\s,.-]+){6,31}${spokenDigit}(?!\\p{L})`, 'giu');
 const unitAfter = /^\s*(?:mmhg|mg|mcg|µg|μg|g|kg|ml|dl|mmol|ui|bpm|%)(?!\p{L})/iu;
 const phoneContext = /\b(?:telefono|telefonico|cellulare|recapito|chiamare|contatto)\b[^.;\r\n]{0,40}$/iu;
-export const documentFileName = /(?<![^\s"'<>()[\]{};,:])[^\s"'<>()[\]{};,:]+\.(?:pdf|docx?|xlsx?|csv|jpe?g|png|tiff?|dcm|xml|json|txt|rtf|od[tpfgsm])\b/giu;
+export const documentFileName = /(?<![^\s"'<>()[\]{};,:])[^\s"'<>()[\]{};,:]+\.(?:pdf|docx?|xlsx?|csv|jpe?g|png|tiff?|dcm|xml|json|txt|rtf|od[tpfgsm]|hei[cf]|webp|bmp|gif|mp[34]|m4a|wav|ogg|opus|aac|mov|p7m|eml|msg)\b/giu;
 const placeCue = '(?:(?:trasferit[oa]|trasferisc(?:e|ono|o))\\s+(?:da|a|in)\\s+|(?:domiciliat[oaie]|resident[ei]|risied(?:e|ono)|abit(?:a|ano)|viv(?:e|ono))\\s+(?:a\\s+|nel\\s+comune\\s+di\\s+|in\\s+(?=(?:via|viale|piazza|corso|comune|città)\\b))|(?:luogo(?:\\s+di\\s+nascita)?|indirizzo|residenza|domicilio|comune(?:\\s+di\\s+nascita)?)\\s*:\\s*)';
 const clinicalStatement = '(?:e|ed|ma)\\s+(?:(?:non|poi)\\s+)?(?:assum\\p{L}*|esegu\\p{L}*|riferisc\\p{L}*|prosegu\\p{L}*|continua|prende|presenta|gestisce|segue|necessita|lamenta|nega)\\b';
 const careDepartment = /^(?:\p{L}+(?:logia|iatria)|medicina\b|chirurgia\b|ortopedia\b|terapia intensiva\b|pronto soccorso\b)/iu;
-const nonPlaceNoun = /^(?:casa|domicilio|letto|solo|sola|famiglia|moglie|marito|figli[oa]?)$/iu;
+const nonPlaceWord = String.raw`(?!(?:a|ad|in|nel|nella|presso|via|viale|piazza|corso|largo)\b)\p{Ll}+`;
+const nonPlaceNoun = new RegExp(String.raw`^(?:[Cc]asa|CASA|[Dd]omicilio|DOMICILIO|[Ll]etto|LETTO|[Ss]ol[oa]|[Ff]amiglia|[Mm]oglie|[Mm]arito|[Ff]igli[oa]?)(?:\s+(?:in\s+(?:(?:piena|completa|parziale|totale|discreta|buona)\s+)?autonomia|da\s+sol[oa]|propri[oa]|sua|suo|(?:con|senza)(?:\s+${nonPlaceWord}){1,3}|(?:del|della|dei|delle|di)\s+(?:figli[oae]?|genitori|madre|padre|sorella|fratello|famiglia))){0,2}(?:\s+(?:e|ed|ma)(?:\s+${nonPlaceWord}){1,3})?$`, 'u');
 const place = new RegExp(`\\b${placeCue}([^\\r\\n;,.]+?)(?=\\s+(?:(?:con|per|dove|mentre)\\b|${clinicalStatement})|[,;.\\r\\n]|$)`, 'giu');
 const namedWord = String.raw`\p{Lu}[\p{L}\p{M}'’-]*`;
 const namedValue = String.raw`${namedWord}(?:[ \t]+(?:(?:di|de|del|della|dei|degli|da)[ \t]+)?${namedWord})*`;
-const namedEntityCues = [
-    ['person', /(?:[Ff]irma(?:to da|ta da)?|[Dd]ott(?:or(?:essa)?|\.ssa|\.)|[Ss]ignor(?:a|e)?|[Ss]ig\.(?:ra)?)/u],
-    ['organization', /(?:[Oo]spedale|Clinica|[Pp]resso (?:la )?clinica|[Pp]residio [Oo]spedaliero|[Pp]oliambulatorio)/u],
-    ['address', /(?:[Vv]ia|[Vv]iale|[Pp]iazza|[Ll]argo|[Cc]orso)/u],
-] as const;
-const explicitNames = namedEntityCues.map(([type, cue]) => ({
-    type, pattern: new RegExp(String.raw`(?<!\p{L})${cue.source}[: \t]+(${namedValue}${type === 'address' ? String.raw`[, \t]+\d{1,4}(?:\/[\p{L}\d]+)?` : ''})(?![\p{L}\p{M}])`, 'gu'),
-}));
+const named = String.raw`(?!(?:Dott|Dr|Sig|Prof)\b)${namedValue}(?![\p{L}\p{M}])`;
+const wrapped = String.raw`(?:[: \t]+|[: \t]?\r?\n[ \t]*)`;
+const near = String.raw`(?:[ \t]{1,2}|\r?\n[ \t]?)`;
+const street = String.raw`(?:[Vv]ia(?:le)?|[Pp]iazza|[Ll]argo|[Cc]orso)`;
+const careHead = String.raw`(?:\p{L}+(?:logia|iatria)|[Mm]edicina|[Cc]hirurgia|[Oo]rtopedia|[Tt]erapia|[Pp]ronto|[Rr]eparto|[Aa]mbula\p{L}+|[Oo]spedale|[Mm]alattia|[Mm]orbo|[Ss]indrome|[Pp]aralisi|[Ff]enomeno|[Dd]iabete)\b`;
+const nickname = String.raw`(?!${careHead}|[\p{L}\d'’ -]{0,40}(?:disease|syndrome|diabetes)\b)(?:(?:[Ii]l|[Ll][oa])\s+)?\p{Lu}\p{Ll}[\p{L}'’-]*(?:[ \t]\p{Lu}\p{Ll}[\p{L}'’-]*)?`;
+const documentNumber = String.raw`\s*(?:(?:n|no|nr|num|numero)\b[.°]?)?\s*:?\s*`;
+const ibanLengths: Readonly<Record<number, string>> = {
+    15: 'NO', 16: 'BE', 18: 'DK|FI|NL', 19: 'SI', 20: 'AT|EE|LT|LU', 21: 'CH|HR|LI|LV', 22: 'BG|DE|GB|IE|VA',
+    24: 'CZ|ES|RO|SE|SK', 25: 'PT', 27: 'FR|GR|IT|MC|SM', 28: 'CY|HU|PL', 31: 'MT',
+};
+const iban = Object.entries(ibanLengths).map(([length, countries]) => String.raw`(?:${countries})\d{2}(?:[\s-]?[A-Z0-9]){${Number(length) - 4}}`).join('|');
+function hasIbanChecksum(value: string): boolean {
+    const compact = value.replace(/[\s-]/gu, '').toUpperCase();
+    return BigInt(`${compact.slice(4)}${compact.slice(0, 4)}`.replace(/[A-Z]/gu, letter => String(letter.charCodeAt(0) - 55))) % BigInt(97) === BigInt(1);
+}
+type SourceRule = readonly [type: RedactionEntityType, pattern: RegExp, accepts?: (value: string, before: string, after: string) => boolean];
+const sourceRules: readonly SourceRule[] = [
+    ['person', new RegExp(String.raw`(?<!\p{L})(?:[Ff]irma(?:to da|ta da)?|[Ss]ignor[ae]?)[: \t]+(?<value>${named})`, 'gu')],
+    ['person', new RegExp(String.raw`(?<!\p{L})(?:[Ff]irmat[oa] da|[Dd]ott(?:or(?:essa)?|\.ssa|\.)|[Ss]ignor|[Ss]ig\.(?:ra)?|[Dd]r\.(?:ssa)?|Dr|[Pp]rof\.(?:ssa)?|Mrs?\.?|Ms\.)${wrapped}(?<value>${named})`, 'gu')],
+    ['organization', new RegExp(String.raw`(?<!\p{L})(?:[Oo]spedale|Clinica|[Pp]resso (?:la )?clinica|[Pp]residio [Oo]spedaliero|[Pp]oliambulatorio)[: \t]+${namedValue}(?![\p{L}\p{M}])`, 'gu')],
+    ['address', new RegExp(String.raw`(?<!\p{L})${street}${wrapped}${namedValue}[, \t]+\d{1,4}(?:\/[\p{L}\d]+)?(?![\p{L}\p{M}\d]|\s*(?:mg|mcg|µg|μg|g|ml|UI|%)(?!\p{L}))`, 'gu')],
+    ['address', new RegExp(String.raw`(?<!\p{L})(?:[Nn]at[oaie]\s+a|[Pp]rovenient[ei]\s+da|[Bb]orn\s+in|[Rr]esident\s+in)${near}(?!${careHead})(?<value>${namedValue})`, 'gu')],
+    ['email', spokenEmail],
+    ['phone', spokenPhone, (_value, before, after) => phoneContext.test(before) && !unitAfter.test(after)],
+    ['identifier', documentFileName],
+    ['identifier', /(?<![\p{L}\p{N}])(?:\/(?:Users|home|Volumes)\/|[A-Za-z]:\\[Uu]sers\\)[^\s"'<>;,]*[^\s"'<>;,.:)\]]/gu],
+    ['identifier', new RegExp(String.raw`(?<![\p{L}\p{N}])(?:${iban})(?![\p{L}\p{N}])`, 'giu'), hasIbanChecksum],
+    ['identifier', new RegExp(String.raw`\bpatente(?:\s+di\s+guida)?(?:\s+[A-E]E?)?${documentNumber}(?<value>(?:[A-Z]{2}\d{7}|U1[A-Z0-9]{7})[A-Z])\b`, 'giu')],
+    ['identifier', new RegExp(String.raw`(?<!\p{L})(?:carta\s+d(?:i\s+|['’]?\s*)identit(?:à|a['’]?)(?:\s+elettronica)?|CIE|passaporto|passport)${documentNumber}(?<value>[A-Z]{2}\s?(?:\d{5}\s?[A-Z]{2}|\d{7}))\b`, 'giu')],
+    ['identifier', new RegExp(String.raw`(?<!\p{L})(?:[Tt]arga(?:t[oa])?|TARGA|[Aa]utovettura|[Vv]eicolo|[Pp]ermesso\s+sosta)\b[^.;\r\n]{0,36}?\b(?<value>[A-Z]{2}\s?\d{3}\s?[A-Z]{2}|[a-z]{2}\d{3}[a-z]{2})\b`, 'gu')],
+    ['person', new RegExp(String.raw`(?<!\p{L}|\b[Hh](?:o|a|ai|anno)\s)(?:[Dd]ett[oa]|[Ss]oprannominat[oa]|[Cc]onosciut[oa](?:\s+in\s+\p{L}+)?\s+come|[Cc]hiamano|(?:[Ss]i|[Mm]i)\s+chiam[ao]|[Aa]lias|aka|[Kk]nown\s+as)${near}["'“”«»]?(?<value>${nickname})(?!\p{L})`, 'gu')],
+    ['date', /(?<!\p{L})classe\s+(?:19\d{2}|20\d{2}|['’]?\d{2})(?![\p{L}\p{N}]|\s*[-–/]\s*\d)/giu],
+    ['date', /(?<![\p{L}\p{N}.,])(?:(?:9\d|1[0-2]\d)(?:\s+anni|[- ]?enne|[- ]years?[- ]old)|novant\p{L}*(?:\s+anni|enne)|(?:ultra)?centenari[oa]|nonagenari[oa]|aged?\s+(?:9\d|1[0-2]\d))(?![\p{L}\p{N}])/giu],
+    ['date', /(?<=(?<!\p{L})(?:del|il|dal|al|data|visita|controllo|on)\s)(?:0[1-9]|[12]\d|3[01])([/.-])(?:0[1-9]|1[0-2])\1\d{2}(?![\p{L}\p{N}]|[/.-]\d)/giu, (_value, _before, after) => !unitAfter.test(after)],
+    ['other', /(?<!\p{L})(?:unic[oa]\s+[\p{L}-]+\s+del\s+(?:comune|paese|borgo)|(?:attuale|ex)\s+(?:sindac[oa]|parroco)\s+del\s+(?:paese|comune))(?!\p{L})/giu],
+];
 const placeLabel = /^(?:luogo(?: di nascita)?|comune(?: di nascita)?|indirizzo|residenza|domicilio|provenienza|birthplace|birth place|address|residence)$/iu;
 
 /**
@@ -108,20 +138,14 @@ export function localIdentifierSpans(text: string, view: NormalizedScanView = no
         const mapped = view.mapSpan(start, end);
         addRaw(mapped.start, mapped.end, type);
     };
-    for (const { type, pattern } of explicitNames) {
+    for (const [type, pattern, accepts] of sourceRules) {
         for (const match of scanText.matchAll(pattern)) {
-            const [, captured = ''] = match;
             const end = match.index + match[0].length;
-            addMapped(type === 'person' ? end - captured.length : match.index, end, type);
+            if (accepts && !accepts(match[0], scanText.slice(Math.max(0, match.index - 80), match.index), scanText.slice(end))) continue;
+            addMapped(end - (match.groups?.value ?? match[0]).length, end, type);
         }
     }
     for (const { start, end } of taxCodeCandidateSpans(text, view)) addRaw(start, end, 'tax_id');
-    for (const match of scanText.matchAll(spokenEmail)) addMapped(match.index, match.index + match[0].length, 'email');
-    for (const match of scanText.matchAll(spokenPhone)) {
-        if (phoneContext.test(scanText.slice(Math.max(0, match.index - 80), match.index))
-            && !unitAfter.test(scanText.slice(match.index + match[0].length))) addMapped(match.index, match.index + match[0].length, 'phone');
-    }
-    for (const match of scanText.matchAll(documentFileName)) addMapped(match.index, match.index + match[0].length, 'identifier');
     for (const match of scanText.matchAll(place)) {
         const [, captured = ''] = match;
         const value = captured.trimEnd();

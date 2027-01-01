@@ -93,7 +93,7 @@ test('an uncued birth date without registry never leaves as an offset, and clini
         try {
             const prepared = session.prepare({ text, entities: [] });
             assert.ok(!prepared.redactedText.includes('14/02/1948'), text);
-            const [birth, visit, control] = placeholders(prepared.redactedText);
+            const [birth, visit, control] = placeholders(prepared.redactedText).filter(role => role !== 'IND');
             assert.equal(typeof birth, 'string', text);
             assert.ok(birth === 'DAT' || birth === 'NAS', text);
             assert.equal((control as number) - (visit as number), 7, text);

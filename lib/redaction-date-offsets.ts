@@ -2,7 +2,7 @@ const DAY_MS = 86_400_000;
 const DAY_MONTH_YEAR = /^(0[1-9]|[12][0-9]|3[01])[/.-](0[1-9]|1[0-2])[/.-]((?:19|20)[0-9]{2})$/u;
 const ISO_DATE = /^((?:19|20)[0-9]{2})-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/u;
 const YEAR_MONTH_DAY = /^((?:19|20)[0-9]{2})([/.-])(0[1-9]|1[0-2])\2(0[1-9]|[12][0-9]|3[01])$/u;
-const BIRTH_CUE = /(?:\bnat[oaie]\b|\bnascita\b|\bDN\b|\bDOB\b|\bbirth)(?:[^\r\n.!?]|\.(?!\s)){0,64}$/iu;
+const BIRTH_CUE = /(?:\bnat[oaie]\b|\bnascita\b|\bDN\b|\bDOB\b|\bbirth|\bborn\b|\bnacid[oa]\b|\bnée? le\b|\bgeboren\b)(?:[^\r\n.!?]|\.(?!\s)){0,64}$/iu;
 const LABEL_ONLY_LINE = /^[\s:.,-]*$/u;
 const FIRST_DAY = Date.UTC(1900, 0, 1) / DAY_MS;
 const LAST_DAY = Date.UTC(2099, 11, 31) / DAY_MS;
@@ -27,7 +27,11 @@ export function clinicalDateDay(text: string): number | null {
 const months = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
 const writtenDay = new RegExp(String.raw`^([0-3]?\d)\s+(${months.join('|')})\s+((?:19|20)\d{2})$`, 'iu');
 const numericDay = /^([0-3]?\d)[./-]([01]?\d)[./-]((?:19|20)\d{2})$/u;
-const dateMention = new RegExp(String.raw`(?<!\d)(?:(?:19|20)\d{2}-\d{2}-\d{2}|[0-3]?\d[./-][01]?\d[./-](?:19|20)\d{2}|[0-3]?\d\s+(?:${months.join('|')})\s+(?:19|20)\d{2})(?!\d)`, 'giu');
+const foreignMonths = 'january|february|march|april|may|june|july|august|september|october|november|december|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre|janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre|januar|februar|märz|juni|juli|oktober|dezember';
+const dayWord = '(?:primo|uno|due|tre|quattro|cinque|sei|sette|otto|nove|dieci|(?:un|do|tre|quattor|quin|se)dici|dicia(?:ssette|nnove)|diciotto|vent(?:i(?:due|tr[eé]|quattro|cinque|sei|sette|nove)?|uno|otto)|trent(?:a|uno))';
+const registryDate = String.raw`(?:19|20)\d{2}-\d{2}-\d{2}|[0-3]?\d[./-][01]?\d[./-](?:19|20)\d{2}|[0-3]?\d\s+(?:${months.join('|')})\s+(?:19|20)\d{2}`;
+const cuedDate = String.raw`(?<!apgar[^.;\r\n]{0,24})[0-3]?\d(?<separator>[./-])[0-3]?\d\k<separator>(?:(?:19|20)\d{2}|\d{2})|(?:[0-3]?\d|(?<!\p{L})${dayWord})(?:\.|st|nd|rd|th|º|°)?\s+(?:(?:de|di|of)\s+)?(?:${months.join('|')}|${foreignMonths})\s+(?:del?\s+)?(?:(?:19|20)\d{2}|['’]?\d{2}|(?:mille|duemila)\p{L}*)|(?<!\p{L})(?:${foreignMonths})\s+[0-3]?\d(?:st|nd|rd|th)?,?\s+(?:19|20)\d{2}`;
+const dateMention = new RegExp(String.raw`(?<!\d)(?:${registryDate}|${cuedDate})(?!\d)`, 'giu');
 
 export function writtenDateDay(text: string): number | null {
     const iso = ISO_DATE.exec(text);

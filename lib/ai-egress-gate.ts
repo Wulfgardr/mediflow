@@ -38,9 +38,10 @@ const DATE_REGEX = /\b(?:0[1-9]|[12]\d|3[01])\s*[/.\-]\s*(?:0[1-9]|1[0-2])\s*[/.
 const YEAR_FIRST_DATE_REGEX = /(?<!\d)(?:19|20)\d{2}([/.-])(?:0[1-9]|1[0-2])\1(?:0[1-9]|[12]\d|3[01])(?!\d)/g;
 const LOCAL_ENTITY_MAP: Readonly<Record<RedactionEntityType, string>> = {
     person: 'known_name', organization: 'organization', address: 'address', date: 'birth_date',
-    email: 'email', phone: 'phone', tax_id: 'codice_fiscale_candidate', identifier: 'document_name', other: 'patient_identifier',
+    email: 'email', phone: 'phone', tax_id: 'codice_fiscale_candidate', identifier: 'patient_identifier', other: 'patient_identifier',
 };
 const KNOWN_VALUE_SEPARATOR = '[\\s,.\\-\'’\\p{Cf}]{0,3}';
+const LINE_HYPHENATION = '(?:[-‐¬][ \\t]*\\r?\\n\\s*)?';
 const ACCENT_CLASSES: Readonly<Record<string, string>> = {
     a: '[aàáâãä]', e: '[eèéêë]', i: '[iìíîï]', o: '[oòóôõö]', u: '[uùúûü]', c: '[cç]', n: '[nñ]',
 };
@@ -94,7 +95,6 @@ export function egressIdentifierSpans(input: Pick<EvaluateEgressInput, 'text' | 
         redactKnownValue('known_name', name, redact, uncovered);
     }
     for (const span of localIdentifierSpans(input.text, view)) {
-        if (matches.some((match) => span.start < match.end && match.start < span.end)) continue;
         matches.push({ start: span.start, end: span.end, entity: LOCAL_ENTITY_MAP[span.type] });
     }
 
@@ -124,7 +124,7 @@ function redactKnownValue(
     redact: (entity: string, pattern: RegExp, predicate?: (value: string, start: number, end: number) => boolean) => void,
     uncovered: (entity: string, start: number, end: number) => boolean,
 ): void {
-    const tokens = value.split(/[\s,]+/u).filter(Boolean)
+    const tokens = normalizeForIdentifierScan(value).text.split(/[\s,]+/u).filter(Boolean)
         .map((token) => token.split(/[.\-'’\p{Cf}]+/u).filter(Boolean).map(foldWord).join(KNOWN_VALUE_SEPARATOR))
         .filter(Boolean);
     if (!tokens.length) return;
@@ -140,7 +140,7 @@ function foldWord(word: string): string {
         if (/\p{M}/u.test(character)) return [];
         const accentClass = ACCENT_CLASSES[character.toLowerCase()];
         return [accentClass ? `${accentClass}\\p{M}?` : escapeRegExp(character)];
-    }).join('');
+    }).join(LINE_HYPHENATION);
 }
 
 function escapeRegExp(value: string): string {
