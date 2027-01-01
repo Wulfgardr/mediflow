@@ -372,7 +372,7 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
         setBusy(`Lettura locale di ${formatCountLabel(files.length, 'file', 'file')}…`);
         try {
             const next = await buildDossierInventory(ports, files, { ...op, prepared: extraction,
-                declaredTaxCode: origin?.declaredTaxCode, skipImportedFor: origin?.patientId ?? undefined,
+                ...(origin ? { declaredTaxCode: origin.declaredTaxCode, ...(origin.patientId ? { skipImportedFor: origin.patientId } : {}) } : {}),
                 onProgress: (done, total) => {
                     if (op.isCurrent()) setBusy(`Lettura locale: ${done} di ${total}. Nessun file viene ancora salvato.`);
                 } });
