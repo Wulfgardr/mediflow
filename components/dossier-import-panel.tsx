@@ -570,14 +570,14 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
                     <button {...tooltipProps("Riprova la lettura senza ripetere il salvataggio")} type="button" className="mf-button-secondary" disabled={Boolean(busy)}
                         onClick={() => { void openPatient(dossierPatientId, selectedExtraction); }}>Rileggi dossier</button></p>}
                 {!groups.length && <DossierBatchPatients key={batchSelection} proposals={[]} scope={batchScope} revision={batchRevision}
-                    busy={Boolean(busy)} onBusy={setBusy} onCreated={refreshPatients} />}
+                    busy={Boolean(busy)} onBusy={operation} onCreated={refreshPatients} />}
                 {groups.length ? (
                     <section className={styles.section} aria-labelledby={`${ids}-groups`}>
                         <h2 id={`${ids}-groups`}>{filed ? 'Trascrizione in scheda' : first ? 'Verifica a chi appartiene la trascrizione' : newPatient ? 'Collega i documenti alla scheda' : '2. Collega i documenti alla scheda'}</h2>
                         {backupProposed ? <DossierBackupProposal patients={dossierWritablePatientCount(groups)} disabled={Boolean(busy)} onChoice={setBackupChoice} />
                             : backupChoice.kind === 'made' ? <p role="status" data-testid="dossier-backup-made">Backup creato: {backupChoice.fileName}.</p> : null}
                         {!backupProposed && !creating && <DossierBatchPatients key={batchSelection} proposals={batchProposals}
-                            scope={batchScope} revision={batchRevision} busy={Boolean(busy)} onBusy={setBusy} onCreated={async (created) => {
+                            scope={batchScope} revision={batchRevision} busy={Boolean(busy)} onBusy={operation} onCreated={async (created) => {
                                 setLinks(current => current === links ? { ...created, ...current } : current);
                                 await refreshPatients();
                             }} />}

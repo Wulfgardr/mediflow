@@ -937,3 +937,24 @@ test('la rilettura della cartella attende che il JSON scelto sia disponibile', a
     assert.deepEqual(page.net.preparations, ['2000-01-04']);
     assert.deepEqual([page.net.saves.length, page.person()], [0, A]);
 });
+
+for (const stage of ['in corso', 'concluso'] as const) {
+    for (const valid of [false, true]) test(`un JSON tardivo non cambia il lotto ${stage}, estrazione valida: ${valid}`, async () => {
+        const page = await workspace(null);
+        page.files(); await settled();
+        const batch = () => find(page.draw(), node => node.type === 'batch');
+        const original = [...page.net.preparations];
+        const pending = startPrepared(page);
+        call(batch().props.onBusy, 'Preparazione della conferma…');
+        assert.equal(batch().props.busy, true);
+        if (stage === 'concluso') call(batch().props.onBusy, null);
+        pending.resolve(valid ? extraction('2000-01-03') : 'null'); await settled();
+        assert.equal(batch().props.busy, stage === 'in corso');
+        assert.equal(preparedNotice(page), '');
+        assert.equal(preparedStatus(page), '');
+        assert.deepEqual(page.net.preparations, original);
+        if (stage === 'in corso') call(batch().props.onBusy, null);
+        assert.equal(batch().props.busy, false);
+        assert.deepEqual(page.net.saves, []);
+    });
+}
