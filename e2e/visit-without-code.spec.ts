@@ -132,15 +132,21 @@ test('WUL-852: una visita senza codice arriva dalla riga di comando ed entra nel
         const posts: string[] = [];
         page.on('request', request => { if (request.method() === 'POST' && request.url().includes('/api/agent-mandates/incoming')) posts.push(request.url()); });
         let release!: () => void;
+        let intercepted = 0;
         const held = new Promise<void>(resolve => { release = resolve; });
-        await page.route('**/api/agent-mandates/incoming?visit=' + visitId, async route => { await held; await route.continue(); }, { times: 1 });
-        await change.click();
-        await expect(search).toBeFocused();
-        await expect(search).toHaveValue('Xdemo Zcase');
-        await pick(1950).click();
-        await expect(apply).toBeDisabled();
-        await expect(visit.getByRole('heading', { name: 'Paziente senza codice fiscale', exact: true })).toBeVisible();
-        release();
+        await page.route('**/api/agent-mandates/incoming?visit=' + visitId, async route => { intercepted++; await held; await route.continue(); }, { times: 3 });
+        try {
+            await expect.poll(() => intercepted, { timeout: 30000 }).toBe(1);
+            await change.click();
+            await expect(search).toBeFocused();
+            await expect(search).toHaveValue('Xdemo Zcase');
+            await expect.poll(() => intercepted).toBe(2);
+            await pick(1950).click();
+            await expect(change).toBeFocused();
+            await expect.poll(() => intercepted).toBe(3);
+            await expect(apply).toBeDisabled();
+            await expect(visit.getByRole('heading', { name: 'Paziente senza codice fiscale', exact: true })).toBeVisible();
+        } finally { release(); }
         await expect(apply).toBeEnabled();
         await expect(apply).toHaveAccessibleDescription('Zcase Xdemo anno stimato 1950 · senza codice fiscale');
         expect(posts).toEqual([]);
