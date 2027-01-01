@@ -179,7 +179,11 @@ test('CDA2 reaches Dossier review through the real loopback extraction, with no 
         updateArtifact: async (attachment, snapshot) => {
             const row = attachments.find((item) => item.id === attachment.id);
             assert.ok(row);
+            const previous = row.currentness;
+            assert.ok(previous);
+            assert.deepEqual(attachment.currentness, previous);
             row.parseEvidenceArtifactSnapshot = snapshot;
+            row.currentness = { ...previous, revision: previous.revision + 1, freshnessEpoch: previous.freshnessEpoch + 1 };
         },
         currentRecords: async () => ({ diagnoses: [], exemptions: [], entries: [], therapies: [],
             observations: [], servicePrescriptions: [], prostheticPrescriptions: [] }),
@@ -277,13 +281,18 @@ test('CDA2 reaches Dossier review through the real loopback extraction, with no 
         const view = await loadPatientDossier(ports, patient.id, live.signal);
         assert.deepEqual(view?.documents[0].record.cda, cda);
         assert.deepEqual(view?.documents[0].record.facts, [fact]);
-        const document = { patientId: patient.id, attachmentId: attachments[0].id, expected: currentness, ...live };
-        assert.deepEqual((await applyDossierDocument(ports, document)).outcomes, []);
+        const initial = { patientId: patient.id, attachmentId: attachments[0].id, expected: currentness, ...live };
+        assert.deepEqual((await applyDossierDocument(ports, initial)).outcomes, []);
         assert.equal(clinicalWrites.length, 0);
-        await saveDossierReview(ports, { ...document, change: (record) => ({
+        await saveDossierReview(ports, { ...initial, change: (record) => ({
             ...record, facts: record.facts.map((item) => ({ ...item, decision: 'accepted' })),
         }) });
         assert.equal(clinicalWrites.length, 0);
+        const reviewed = attachments[0].currentness;
+        assert.ok(reviewed);
+        assert.deepEqual(reviewed, { ...currentness, revision: 2, freshnessEpoch: 2 });
+        assert.equal((await applyDossierDocument(ports, initial)).stopped, 'stale');
+        const document = { ...initial, expected: reviewed };
         const acceptedSnapshot = attachments[0].parseEvidenceArtifactSnapshot;
         assert.ok(acceptedSnapshot);
         const unquoted = JSON.parse(acceptedSnapshot);
@@ -319,7 +328,11 @@ test('CDA2 reaches Dossier review through the real loopback extraction, with no 
         const unverified = await applyDossierDocument(ports, document);
         assert.deepEqual(unverified.outcomes.map(({ outcome }) => outcome), ['conflict']);
         hideStoredCitation = false;
-        const applied = await applyDossierDocument(ports, document);
+        const released = attachments[0].currentness;
+        assert.ok(released);
+        assert.deepEqual(released, { ...currentness, revision: 4, freshnessEpoch: 4 });
+        assert.equal((await applyDossierDocument(ports, document)).stopped, 'stale');
+        const applied = await applyDossierDocument(ports, { ...document, expected: released });
         assert.deepEqual(applied.outcomes.map(({ outcome }) => outcome), ['applied']);
         assert.deepEqual(clinicalWrites.map(({ content }) => content), [CDA_NARRATIVE]);
         assert.deepEqual((clinicalWrites[0].metadata as { dossier: { cdaEvidence: unknown } }).dossier.cdaEvidence, fact.cdaEvidence);

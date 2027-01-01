@@ -282,7 +282,7 @@ for (const scenario of ['confirmed', 'lost response', 'unread', 'stale version',
         t.mock.method(serverAuth, 'requireSession', async () => auth);
         t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
             assert.equal(url, endpoint);
-            const req = syntheticArchiveRequest(archiveGeneration, `http://localhost${url}`, init);
+            const req = syntheticArchiveRequest(archiveGeneration, new URL(url, 'http://localhost/'), init);
             if (req.method === 'GET') return route.GET(req, { params });
             assert.equal(req.method, 'PUT');
             assert.equal(init.redirect, 'error');
