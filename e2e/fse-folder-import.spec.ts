@@ -215,7 +215,12 @@ test('WUL-949: con un’estrazione preparata che copre parte della cartella il c
         await page.goto(`/patients/import/dossier?patientId=${patientId}`);
         await unlockIfNeeded(page, PIN);
         const panel = page.getByTestId('dossier-import');
-        await panel.getByTestId('dossier-prepared').setInputFiles(preparedPath);
+        await panel.getByRole('button', { name: 'Estrazione preparata (.json)' }).click();
+        const upload = panel.getByRole('button', { name: 'Carica estrazione preparata', exact: true });
+        await expect(upload).toBeEnabled();
+        const picker = page.waitForEvent('filechooser');
+        await upload.click();
+        await (await picker).setFiles(preparedPath);
         await expect(panel.getByTestId('dossier-prepared-status')).toContainText('1 documento');
         await expect(panel.getByRole('button', { name: 'Documenti dal Fascicolo', exact: true })).toBeEnabled();
         await panel.getByTestId('fse-folder').setInputFiles(folder);

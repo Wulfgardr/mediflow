@@ -97,6 +97,7 @@ legacyArchive('Dossier: con un codice discordante la creazione si ferma senza pe
         await group.getByRole('button', { name: 'Chiudi la creazione' }).click();
         await expect(exclude).toBeEnabled();
         await exclude.check();
+        await expect(source.locator('option')).toHaveText(['referto-2.pdf']);
         await expect(source.locator('option:checked')).toHaveText('referto-2.pdf');
         await group.getByRole('button', { name: 'Crea nuova scheda' }).click();
         await expect(create).toContainText('Una lavorazione da documento richiede verifica');

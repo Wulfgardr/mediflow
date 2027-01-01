@@ -143,9 +143,14 @@ test('il referto arrivato chiude la sua attesa, si riapre e si riapre anche elim
     expect(await state(page, patientId)).toMatchObject({ statuses: ['prescribed', 'prescribed', 'prescribed'], documents: 0 });
 });
 
+async function requestDate(page: Page) {
+    return page.evaluate(() => new Date().getFullYear() === 2026 ? '30/11' : '30/11/2026');
+}
+
 test('nessuna attesa nasce scelta e ogni attesa rimasta aperta è nominata', async ({ page }, info) => {
     test.setTimeout(180_000);
     await bootstrapUnlockedSession(page, PIN);
+    const requested = await requestDate(page);
     const taxCode = syntheticTaxCode(742);
     const patientId = await seed(page, taxCode);
     const { panel, group, save } = await deliver(page, `/patients/import/dossier?patientId=${patientId}`, patientId, [['2026-12-20__laboratorio__esami.pdf',
@@ -155,7 +160,7 @@ test('nessuna attesa nasce scelta e ogni attesa rimasta aperta è nominata', asy
     const question = group.getByRole('group', { name: QUESTION });
     await expect(question.getByRole('checkbox')).toHaveCount(2);
     await expect(question.getByRole('checkbox', { checked: true })).toHaveCount(0);
-    await question.getByLabel('Emocromo, chiesta il 30/11').check();
+    await question.getByLabel(`Emocromo, chiesta il ${requested}`).check();
     await expectLeft(group, ['Ecografia addome', 'Visita cardiologica']);
     await shots(page, info, question, 'scelta');
 
@@ -164,7 +169,7 @@ test('nessuna attesa nasce scelta e ogni attesa rimasta aperta è nominata', asy
     await group.getByLabel(CONFIRM).check();
     await save.click();
     await expect(group).toContainText('Non salvato: l’attesa è cambiata. Controllala e riprova', { timeout: 60_000 });
-    const notice = panel.getByRole('alert').filter({ hasText: 'Il referto non ha chiuso: Emocromo, chiesta il 30/11.' });
+    const notice = panel.getByRole('alert').filter({ hasText: `Il referto non ha chiuso: Emocromo, chiesta il ${requested}.` });
     await expect(notice).toBeVisible();
     expect(await state(page, patientId)).toMatchObject({ statuses: ['prescribed', 'prescribed', 'prescribed'], documents: 0 });
     await expect(question.getByRole('checkbox', { checked: true })).toHaveCount(0);
@@ -177,7 +182,7 @@ test('nessuna attesa nasce scelta e ogni attesa rimasta aperta è nominata', asy
         expect((await fetchInterceptedRequest(route, { postData: { ...other, id: 'altra-scheda' } })).status()).toBe(201);
         await route.abort();
     });
-    await question.getByLabel('Emocromo, chiesta il 30/11').check();
+    await question.getByLabel(`Emocromo, chiesta il ${requested}`).check();
     await save.click();
     const document = panel.getByTestId('dossier-document');
     const close = document.getByRole('button', { name: 'Chiudi questa attesa' });
@@ -186,7 +191,7 @@ test('nessuna attesa nasce scelta e ogni attesa rimasta aperta è nominata', asy
     expect(await state(page, patientId)).toMatchObject({ statuses: ['prescribed', 'prescribed', 'prescribed'], documents: 1 });
     await shots(page, info, notice, 'persa');
     await close.click();
-    await expect(panel.getByTestId('report-wait-closed')).toContainText('Attesa chiusa: Emocromo, chiesta il 30/11', { timeout: 60_000 });
+    await expect(panel.getByTestId('report-wait-closed')).toContainText(`Attesa chiusa: Emocromo, chiesta il ${requested}`, { timeout: 60_000 });
     expect(await state(page, patientId)).toMatchObject({ statuses: ['prescribed', 'report_received', 'prescribed'], recipes: ['prescribed', 'prescribed'], documents: 1 });
     await expect(notice).toHaveCount(0);
 });
@@ -220,6 +225,7 @@ test('fogli diversi con lo stesso numero di ricetta non chiudono nulla da soli',
 test('un file già allegato chiude la voce scelta, non l’altra, e dice dove riaprire se è cambiata', async ({ page }, info) => {
     test.setTimeout(180_000);
     await bootstrapUnlockedSession(page, PIN);
+    const requested = await requestDate(page);
     const taxCode = syntheticTaxCode(744);
     const patientId = await seed(page, taxCode, PAIR);
     const name = '2026-12-20__visita_specialistica__cardio.pdf';
@@ -233,29 +239,29 @@ test('un file già allegato chiude la voce scelta, non l’altra, e dice dove ri
     const { panel, group, save } = await deliver(page, `/patients/import/dossier?patientId=${patientId}`, patientId, [[name, buffer]]);
     const question = group.getByRole('group', { name: QUESTION });
     await expect(question.getByRole('checkbox', { checked: true })).toHaveCount(0);
-    await question.getByLabel('Visita cardiologica, chiesta il 30/11').check();
+    await question.getByLabel(`Visita cardiologica, chiesta il ${requested}`).check();
     await group.getByLabel(CONFIRM).check();
     await save.click();
     const closed = panel.getByTestId('report-wait-closed');
-    await expect(closed).toContainText('Attesa chiusa: Visita cardiologica, chiesta il 30/11', { timeout: 60_000 });
+    await expect(closed).toContainText(`Attesa chiusa: Visita cardiologica, chiesta il ${requested}`, { timeout: 60_000 });
     expect(await state(page, patientId)).toMatchObject({ statuses: ['prescribed', 'prescribed', 'report_received'], documents: 1 });
     const left = panel.getByTestId('dossier-document').getByRole('group', { name: QUESTION });
-    await expect(left.getByLabel('Emocromo, chiesta il 30/11')).not.toBeChecked();
+    await expect(left.getByLabel(`Emocromo, chiesta il ${requested}`)).not.toBeChecked();
     await expect(panel.getByRole('button', { name: 'Chiudi questa attesa' })).toHaveCount(0);
 
     await touch(page, (await state(page, patientId)).items[2]!);
     await closed.getByRole('button', { name: 'Riapri l’attesa' }).click();
-    await expect(panel.getByTestId('dossier-document').getByRole('alert').filter({ hasText: 'Attesa non riaperta: Visita cardiologica, chiesta il 30/11. Se serve, riaprila in Prestazioni.' })).toBeInViewport();
+    await expect(panel.getByTestId('dossier-document').getByRole('alert').filter({ hasText: `Attesa non riaperta: Visita cardiologica, chiesta il ${requested}. Se serve, riaprila in Prestazioni.` })).toBeInViewport();
     expect((await state(page, patientId)).statuses).toEqual(['prescribed', 'prescribed', 'report_received']);
     await shots(page, info, closed, 'riapertura');
 
     const copy = await deliver(page, `/patients/import/dossier?patientId=${patientId}`, patientId, [['2026-12-20__visita_specialistica__copia.pdf', [...lines, 'Copia firmata.']]]);
-    await expect(copy.group.getByLabel('Emocromo, chiesta il 30/11')).not.toBeChecked();
-    await copy.group.getByLabel('Emocromo, chiesta il 30/11').check();
+    await expect(copy.group.getByLabel(`Emocromo, chiesta il ${requested}`)).not.toBeChecked();
+    await copy.group.getByLabel(`Emocromo, chiesta il ${requested}`).check();
     await copy.group.getByLabel(CONFIRM).check();
     await page.route('**/api/attachments?*', route => route.abort());
     await copy.save.click();
-    await expect(copy.panel.getByText('Acquisizione interrotta.')).toContainText('Chiusura non confermata: Emocromo, chiesta il 30/11. Controlla in Prestazioni prima di riprovare.');
+    await expect(copy.panel.getByText('Acquisizione interrotta.')).toContainText(`Chiusura non confermata: Emocromo, chiesta il ${requested}. Controlla in Prestazioni prima di riprovare.`);
 });
 
 test('dopo un ripristino Prestazioni chiede com’era la voce e la riapre solo dopo la scelta', async ({ page }, info) => {

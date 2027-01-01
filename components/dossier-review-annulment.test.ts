@@ -41,15 +41,16 @@ async function workspace(initialPatientId: string | null = A.id, options: Option
         return { applied: [], outcomes: [] };
     };
     const stub = (...names: string[]) => Object.fromEntries(names.map(name => [name, nothing]));
-    const mounted = mountContract('components/dossier-import-panel.tsx', 'DossierFolderReview', {
-        shallow: true, props: { initialPatientId },
+    let content: unknown;
+    const mounted = mountContract('components/dossier-import-panel.tsx', 'default', {
+        props: { initialPatientId },
         imports: {
             '@/lib/patient-identity': identity, '@/lib/format-count': formatCount, '@/lib/report-wait': reportWait,
             'react-dom': { flushSync: (run: () => void) => run() },
             '@/lib/domain/documents/dossier-admission': { DOSSIER_ADMISSION_LABEL: {} },
             '@/components/dossier-separation': stub('DossierSeparation'),
             '@/components/dossier-evidence': stub('DossierEvidenceText', 'splitDossierPassage'),
-            '@/components/kree8/kree8-workspace-shell': stub('Kree8WorkspaceShell'),
+            '@/components/kree8/kree8-workspace-shell': { Kree8WorkspaceShell: ({ children }: { children: unknown }) => { content = children; return null; } },
             '@/components/privacy-blur': { default: 'privacy-blur' },
             './dossier-cda-evidence': stub('DossierCdaEvidence'),
             '@/lib/domain/documents/dossier-cda-facts': stub('cdaFactIsSupported', 'dossierCdaReferences'),
@@ -109,7 +110,9 @@ async function workspace(initialPatientId: string | null = A.id, options: Option
         globals: { Error, window: { addEventListener: nothing, removeEventListener: nothing }, console },
     });
     const draw = () => {
-        const [active] = flatten(mounted.render());
+        mounted.render();
+        const [folder] = flatten(content);
+        const [active] = flatten(call(folder?.type, folder?.props));
         return call(active?.type, active?.props);
     };
     const named = (name: string) => (node: TestNode) => typeof node.type === 'function' && node.type.name === name;
@@ -901,4 +904,36 @@ for (const removed of [false, true]) test(`la prima lettura riuscita della carte
     await reread(page);
     assert.deepEqual(page.net.preparations, [removed ? null : '2000-01-02']);
     assert.deepEqual([page.net.settled, page.net.saves.length, page.person()], [1, 0, A]);
+});
+
+test('un cambio forzato del JSON durante la lettura iniziale non lascia occupato il dossier', async () => {
+    const reading = Promise.withResolvers<void>();
+    const page = await workspace(A.id, { reading: reading.promise });
+    const input = () => find(page.draw(), node => node.props['data-testid'] === 'dossier-prepared');
+    const before = input().props.disabled;
+    startPrepared(page).resolve(extraction('2000-01-03')); await settled();
+    reading.resolve(); await settled();
+    assert.equal(page.person(), A);
+    assert.deepEqual([before, input().props.disabled], [true, false]);
+    assert.equal(preparedStatus(page), '');
+    assert.equal(page.net.saves.length, 0);
+});
+
+test('la rilettura della cartella attende che il JSON scelto sia disponibile', async () => {
+    const options: Options = { staged: true, broken: true };
+    const page = await workspace(A.id, options);
+    const retry = () => find(page.draw(), node => node.type === 'button' && text(node) === 'Rileggi dossier');
+    const first = startPrepared(page);
+    assert.equal(retry().props.disabled, true);
+    first.resolve('null'); await settled();
+    assert.equal(retry().props.disabled, false);
+    assert.equal(preparedStatus(page), '');
+    const next = startPrepared(page);
+    assert.equal(retry().props.disabled, true);
+    next.resolve(extraction('2000-01-04')); await settled();
+    assert.equal(retry().props.disabled, false);
+    options.broken = false;
+    await reread(page);
+    assert.deepEqual(page.net.preparations, ['2000-01-04']);
+    assert.deepEqual([page.net.saves.length, page.person()], [0, A]);
 });

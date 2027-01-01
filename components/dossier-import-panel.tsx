@@ -274,18 +274,20 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
         return () => { signal.removeEventListener('abort', retire); window.removeEventListener('pagehide', retire); };
     }, [selectFiles, setReview]);
 
-    const operation = useCallback(() => {
+    const operation = useCallback((message: string | null = null) => {
         const mine = ++generation.current;
+        setBusy(message);
         const signal = db.getSessionReadSignal();
         return { signal, isCurrent: () => generation.current === mine && !signal.aborted && db.isKeySet() };
     }, []);
 
+    const progress = useCallback((op: ReviewOperation, message: string | null = null) => { if (op.isCurrent()) setBusy(message); }, []);
     const showReview = useCallback((patientId: string, next: PatientDossier | null) => {
         setReview({ patientId, view: next });
         setBulkResult(null);
     }, [setReview]);
     const clearCreationReceipt = () => { setCreating(current => current?.created ? null : current); setNotice(null); };
-    const closeReview = useCallback((nextId = '') => { operation(); setBusy(null); showReview(nextId, null); }, [operation, showReview]);
+    const closeReview = useCallback((nextId = '') => { operation(); showReview(nextId, null); }, [operation, showReview]);
     const listPatients = useCallback(async (signal: AbortSignal) => {
         const request = ++roster.current;
         const listed = await ports.listPatients(signal);
@@ -310,8 +312,7 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
 
     const loadDossier = useCallback(async (patientId: string) => {
         if (!patientId || currentReview.current.patientId !== patientId) return false;
-        const op = operation();
-        setBusy('Lettura del dossier dalla scheda…');
+        const op = operation('Lettura del dossier dalla scheda…');
         const view = await loadDossierView(ports, patientId, op.signal).catch(() => undefined);
         if (!op.isCurrent()) return false;
         setBusy(null);
@@ -319,9 +320,10 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
         return Boolean(view);
     }, [operation, ports, setReview]);
     const loadPrepared = async (file: File | undefined) => {
-        if (!file) return;
+        if (!file || busy) return;
         const op = operation();
         if (file.size > DOSSIER_PREPARED_MAX_BYTES) return setNotice('Estrazione preparata oltre il limite di 20 MiB.');
+        if (review.failed) setBusy('Lettura dell’estrazione preparata…');
         try {
             const json = await file.text();
             if (!op.isCurrent()) return;
@@ -330,6 +332,7 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
             setPrepared({ extraction: parsed.value, warnings: parsed.warnings });
             if (lastSelection.current) await readFiles(lastSelection.current, parsed.value, lastOrigin.current);
         } catch { if (op.isCurrent()) setNotice('Estrazione preparata non leggibile.'); }
+        finally { progress(op); }
     };
 
     const prepareDestinations = useCallback(async (next: DossierDraftGroup[], op: ReturnType<typeof operation>, origin?: FolderOrigin) => {
@@ -365,13 +368,12 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
     const readFiles = useCallback(async (files: readonly DossierInputFile[], extraction: PreparedExtraction | null, origin?: FolderOrigin): Promise<boolean> => {
         selectFiles(files, origin);
         if (origin?.patientId !== currentReview.current.patientId) closeReview();
-        const op = operation();
-        setBusy(`Lettura locale di ${formatCountLabel(files.length, 'file', 'file')}…`);
+        const op = operation(`Lettura locale di ${formatCountLabel(files.length, 'file', 'file')}…`);
         try {
             const next = await buildDossierInventory(ports, files, { ...op, prepared: extraction,
                 ...(origin ? { declaredTaxCode: origin.declaredTaxCode, ...(origin.patientId ? { skipImportedFor: origin.patientId } : {}) } : {}),
                 onProgress: (done, total) => {
-                    if (op.isCurrent()) setBusy(`Lettura locale: ${done} di ${total}. Nessun file viene ancora salvato.`);
+                    progress(op, `Lettura locale: ${done} di ${total}. Nessun file viene ancora salvato.`);
                 } });
             if (!op.isCurrent()) return false;
             setGroups(next);
@@ -385,10 +387,10 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
         } catch (error) {
             if (op.isCurrent()) setNotice(error instanceof DossierAbortedError ? error.message : 'Lettura della cartella non riuscita.');
             return false;
-        } finally { if (op.isCurrent()) setBusy(null); }
-    }, [closeReview, operation, ports, prepareDestinations, selectFiles]);
+        } finally { progress(op); }
+    }, [closeReview, operation, ports, prepareDestinations, progress, selectFiles]);
 
-    const selectedExtraction = prepared?.extraction ?? null;
+    const selectedExtraction = newPatient ? null : prepared?.extraction ?? null;
     const readSelectionFiles = (files: readonly DossierInputFile[], origin?: FolderOrigin) => {
         setBackupChoice({ kind: 'pending' });
         void readFiles(files, selectedExtraction, origin);
@@ -423,8 +425,7 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
     const separateSource = async (source: DossierDraftSource) => {
         const selection = lastSelection.current;
         if (!selection || lastOrigin.current) return;
-        const op = operation();
-        setBusy('Verifica degli originali separati…');
+        const op = operation('Verifica degli originali separati…');
         setNotice(null);
         try {
             const files = await confirmDossierSeparation(ports, { source, confirmed: true, ...op });
@@ -432,7 +433,7 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
         } catch (error) {
             if (op.isCurrent()) setNotice(error instanceof DossierAdmissionBlocked || error instanceof DossierAbortedError
                 ? error.message : 'Separazione interrotta. Riprova.');
-        } finally { if (op.isCurrent()) setBusy(null); }
+        } finally { progress(op); }
     };
 
     const canChangeExclusion = (source: DossierDraftSource) => !source.admission && (source.status === 'ready' || source.status === 'excluded');
@@ -482,9 +483,8 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
 
     const acquire = async (group: DossierDraftGroup, patientId: string, closes: Record<string, ReportWait[]>) => {
         if (!patientId || backupProposed) return;
-        const op = operation();
+        const op = operation('Salvataggio e rilettura degli originali…');
         if (currentReview.current.patientId !== patientId) showReview(patientId, null);
-        setBusy('Salvataggio e rilettura degli originali…');
         setNotice(null);
         try {
             const acquired = await acquireDossierGroup(ports, { group, patientId, confirmed: confirmations[group.key] === patientId, closes, ...op,
@@ -498,7 +498,7 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
         } catch (error) {
             if (op.isCurrent()) setNotice(`${error instanceof DossierIdentityBlocked || error instanceof DossierAbortedError ? error.message
                 : 'Acquisizione interrotta. Le fonti già rilette restano salvate; ripeti per completare senza duplicati.'} ${unconfirmedReportWaits(Object.values(closes).flat())}`.trim());
-        } finally { if (op.isCurrent()) setBusy(null); }
+        } finally { progress(op); }
     };
 
     const deletionAdvice = groups.some((group) => group.declaredTaxCode)
@@ -529,8 +529,7 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
                     <div data-new-patient-source="documents" hidden={newPatient.source !== 'documents'}>
                         <PatientDocumentCreate onActiveChange={newPatient.onActiveChange} onDocuments={(files) => {
                             if (loneDocumentImage(files)) return false;
-                            setBackupChoice({ kind: 'pending' });
-                            void readFiles(files.map(inputFile), null);
+                            readSelectionFiles(files.map(inputFile));
                             return true;
                         }} />
                         {lombardy ? <div className={styles.actions}>
@@ -558,7 +557,7 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
                             {prepared ? 'Sostituisci estrazione preparata' : 'Carica estrazione preparata'}</button>
                         {prepared ? <button {...tooltipProps("Escludi i dati preparati")} type="button" className="mf-button-secondary" disabled={Boolean(busy)}
                             onClick={() => { operation(); setPrepared(null); if (lastSelection.current) void readFiles(lastSelection.current, null, lastOrigin.current); }}>Rimuovi estrazione</button> : null}
-                        <input ref={preparedInput} type="file" hidden accept="application/json,.json" data-testid="dossier-prepared"
+                        <input ref={preparedInput} type="file" hidden disabled={Boolean(busy)} accept="application/json,.json" data-testid="dossier-prepared"
                             onChange={(event) => { void loadPrepared(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }} />
                     </div></Disclosure>
                     {prepared ? <p role="status" data-testid="dossier-prepared-status">Estrazione preparata: {formatCountLabel(prepared.extraction.sources.length, 'documento', 'documenti')}
