@@ -1628,7 +1628,7 @@
     "empty-catch": 3
   },
   "lib/agent-visit-review.test.ts": {
-    "type-assertion": 8
+    "type-assertion": 7
   },
   "lib/agent-visit-review.ts": {
     "exact-optional-property-types": 3,
@@ -2272,7 +2272,7 @@
   },
   "lib/api-v1-clinical-write-normalization.ts": {
     "catch-discards-error": 1,
-    "exact-optional-property-types": 4
+    "exact-optional-property-types": 3
   },
   "lib/api-v1-route-helpers.ts": {
     "type-assertion": 1
@@ -2943,13 +2943,13 @@
   },
   "lib/document-dossier-session.test.ts": {
     "exact-optional-property-types": 6,
-    "no-unchecked-indexed-access": 281,
-    "type-assertion": 27
+    "no-unchecked-indexed-access": 278,
+    "type-assertion": 26
   },
   "lib/document-dossier-session.ts": {
     "catch-discards-error": 7,
     "exact-optional-property-types": 14,
-    "no-unchecked-indexed-access": 22,
+    "no-unchecked-indexed-access": 17,
     "switch-default-over-union": 1,
     "type-assertion": 2
   },
@@ -3372,7 +3372,7 @@
     "type-assertion": 4
   },
   "lib/entry-write-input.ts": {
-    "type-assertion": 2
+    "type-assertion": 1
   },
   "lib/entry-write-operation.property.test.ts": {
     "exact-optional-property-types": 1,
@@ -3810,7 +3810,7 @@
     "type-assertion": 2
   },
   "lib/observation-write-input.ts": {
-    "type-assertion": 2
+    "type-assertion": 1
   },
   "lib/observation-write-operation.ts": {
     "exact-optional-property-types": 2,
