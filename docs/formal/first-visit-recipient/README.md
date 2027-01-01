@@ -101,3 +101,9 @@ Ogni lettura fatta da `lib/agent-incoming.ts`, `lib/agent-visit-review.ts` e dal
 La nota confermata da «Da decidere» continua a passare da `writeAgentItem` in modalità web, con l’identificativo della scheda confermata. Qui `expectedDiaryState` è assente. Restano invariati il destinatario della prima nota, la sessione, la generazione e il controllo della versione.
 
 Solo la creazione da un dispositivo abbinato può richiedere il confronto con il diario letto. Nella stessa transazione, dopo aver verificato i permessi e riconosciuto un eventuale invio identico, una nuova richiesta con il diario superato si ferma con `412 DIARY_CHANGED` prima di scrivere nota, richiamo o evento. Lo verificano `lib/network-entry-commit-currentness.test.ts` e `lib/network-visit-follow-up.test.ts`.
+
+## WUL-973 · Visite in coda a fine sessione
+
+La coda può chiudersi mentre il medico applica una visita. Se la risposta arriva prima che termini la sessione, la rilettura può riportare in memoria le visite rimaste. La fine della sessione deve svuotare anche questa coda. Il client registra la pulizia prima di riusare una richiesta in corso.
+
+I controlli sulla scheda mostrata e su quella che riceve la scrittura restano in `Show` e `Commit`. Il modello non copre il cambio di sessione nell’interfaccia. La prova in `lib/agent-incoming-session-end.test.ts` verifica il contenuto della coda in attesa della prima lettura della sessione successiva.
