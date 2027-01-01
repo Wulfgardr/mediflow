@@ -2650,7 +2650,7 @@ async function dueLettere() {
     };
     onPut((_id, _count, commit) => commit());
     const bulk = (context = live) => acceptVerifiedAndApply(x.ports, { patientId: 'pa', includeSummaries: true, ...context });
-    const entries = (id: string) => [...x.records.values()].filter(row => (row.attachments as string[] | undefined)?.includes(id)).length;
+    const entries = (id: string) => [...x.records.values()].filter(row => Array.isArray(row.attachments) && row.attachments.includes(id)).length;
     const decided = async (id: string) => (await documents()).find(document => document.attachment.id === id)!.record.facts.some(fact => fact.decision !== 'pending');
     return { ...x, first: defined(ids[0]), second: defined(ids[1]), puts, onPut, bulk, entries, decided, documents };
 }
@@ -2813,7 +2813,7 @@ test('in blocco una vecchia scrittura che la fonte non sostiene più resta segna
     assert.deepEqual(result.applied.map(applied => applied.attachmentId === item.meta.id), [true, false]);
     assert.ok(result.applied[0]!.outcomes.some(entry => entry.outcome === 'uncertain' && entry.reviewClaimAt));
     assert.equal('unverified' in result, false);
-    assert.ok([...records.values()].some(row => !(row.attachments as string[]).includes(item.meta.id)));
+    assert.ok([...records.values()].some(row => Array.isArray(row.attachments) && !row.attachments.includes(item.meta.id)));
 });
 
 test('un documento arrivato dopo la conferma non riceve le scritture del lotto in corso', async () => {

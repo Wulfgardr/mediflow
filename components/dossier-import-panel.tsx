@@ -126,7 +126,7 @@ const RETRY_NOTICE: Record<string, string> = {
     source_changed: 'L’originale riletto non coincide con la fonte registrata: nessuna estrazione.', stale: 'Il documento è cambiato: rileggi il dossier.',
 };
 const STOPPED_LABEL: Record<string, string> = { stale: 'documento cambiato', identity: 'identità da risolvere', registry: 'registro da verificare', refused: 'scrittura rifiutata' };
-type BulkReport = DossierBulkResult & { fileName?: string };
+type BulkReport = DossierBulkResult & { fileName: string | undefined };
 const BULK_CHECK = {
     decisions: 'Verifica se le scelte sono state salvate. In questo passaggio non sono state scritte voci in scheda.',
     writes: 'Controlla le voci in scheda e il registro del documento prima di proseguire.',

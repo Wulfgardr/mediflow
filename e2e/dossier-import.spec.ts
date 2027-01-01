@@ -1448,11 +1448,15 @@ isolatedTest('Dossier: la ricevuta del lotto precedente non sposta il consenso s
     let receipts = 0;
     let created = '';
     await page.route('**/api/patients/document-create', async route => {
-        const { operation } = route.request().postDataJSON() as { operation: string };
+        const request: unknown = route.request().postDataJSON();
+        if (!request || typeof request !== 'object' || !('operation' in request)) throw new Error('Operazione assente');
+        const { operation } = request;
         if (operation === 'batch-execute') {
             const response = await fetchInterceptedRequest(route);
             expect(response.status()).toBe(200);
-            created = (await response.json() as { patientId: string }).patientId;
+            const receipt: unknown = await response.json();
+            if (!receipt || typeof receipt !== 'object' || !('patientId' in receipt) || typeof receipt.patientId !== 'string') throw new Error('Ricevuta senza scheda');
+            created = receipt.patientId;
             return route.abort('failed');
         }
         if (operation === 'receipt') {
