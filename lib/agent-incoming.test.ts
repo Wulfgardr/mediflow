@@ -19,6 +19,7 @@ import { checkAuthHealthRequest } from './security/client-auth-api';
 import type { AgentPrincipal } from './agent-pairing-store';
 import type { BackupAuditRow } from './backup-audit';
 import { agentApplicationSchema, type AgentApplication, type AgentApplicationInput } from './agent-visit-application-contract';
+import { OBSERVATION_NEEDS_DECISION } from './agent-visit-review';
 import { visitConfirmationActionSchema, visitConfirmationDurationMs, visitConfirmationPurpose } from './agent-visit-confirmation-contract';
 
 const directory = mkdtempSync(join(tmpdir(), 'mediflow-agent-incoming-'));
@@ -31,7 +32,7 @@ fixture.seedComposition();
 const { createAgentMandateStore } = await import('./agent-mandate-store.ts');
 const { createAgentPairingStore } = await import('./agent-pairing-store.ts');
 const { createAgentCassetteStore, readAgentCassette, readAgentCassetteIndex, agentCassetteReviewStatus } = await import('./agent-cassette-store.ts');
-const { applyAgentVisit, incomingVisitDecisions, agentAppliedItemIds, agentCorrectedItemIds, AgentApplicationDenied, applyConfirmedAgentVisit, agentConfirmationFiscalCode, agentConfirmationPatientState } = await import('./agent-visit-application.ts');
+const { applyAgentVisit, incomingVisitDecisions, agentAppliedItemIds, agentCorrectedItemIds, AgentApplicationDenied, applyConfirmedAgentVisit, decideAgentVisitItem: decideOnServer, agentConfirmationFiscalCode, agentConfirmationPatientState } = await import('./agent-visit-application.ts');
 const { startVisitConfirmation, nextVisitConfirmation, presentVisitConfirmation, readVisitConfirmationReceipt } = await import('./agent-visit-confirmation.ts');
 const { createVisitConfirmationChallenge } = await import('./agent-visit-confirmation-proof.ts');
 const { GET: readOutcome, POST: openConfirmation } = await import('../app/api/agent/v1/confirmation/route.ts');
@@ -62,6 +63,7 @@ const published: string[] = [];
 const inbox = '/api/agent-mandates/incoming';
 let confirmationRoute: ((init?: RequestInit) => Response) | null = null;
 let patientAvailableForApplication = true;
+let examDecisions = false;
 let selectedAmbulatory: string | undefined;
 let beforeIndexRead: ((signal?: AbortSignal | null) => Promise<void>) | undefined;
 const visitReads: number[] = [];
@@ -78,6 +80,7 @@ mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: Request
         { headers: { ETag: '"synthetic-incoming-session"' } });
     if (url.pathname === '/api/auth/profile') return Response.json({ doctorTaxCode: null });
     if (url.pathname === '/api/agent-mandates/confirmation' && confirmationRoute) return confirmationRoute(init);
+    if (url.pathname === inbox + '/items' && examDecisions) return Response.json(decideOnServer(new Request('http://127.0.0.1' + inbox, { method: 'POST', headers: new Headers(init?.headers) }), fixture.session, JSON.parse(String(init?.body))));
     if (url.pathname !== inbox) return Response.json({}, { status: 404 });
     if (init?.method === 'POST') {
         const body = JSON.parse(String(init.body));
@@ -298,32 +301,45 @@ test('WUL-976: Tieni non aspetta la rilettura automatica, non rilegge la coda e 
     }
 });
 
-test('J5a: «Applica la visita» applies a cloud cassette without egress whole, PDFs included, without publishing their bytes', async () => {
+async function keepExam(visitId: string, itemId: string, reader: typeof contentReadPdf = contentReadPdf) {
+    await refreshAgentIncoming(db.getSessionReadSignal(), reader);
+    examDecisions = true;
+    try { return await decideAgentVisitItem(shownVisit(visitId) ?? assert.fail('Visita assente'), itemId, 'keep'); } finally { examDecisions = false; }
+}
+
+test('J5a: «Applica le voci chiare» applies a cloud cassette without egress, PDFs included, without publishing their bytes; the exam waits for its own gesture', async () => {
     posts.length = 0;
     const f = await cloudCassette(), before = snapshot();
     await refreshAgentIncoming(db.getSessionReadSignal(), readPdf);
     assert.equal(posts.length, 0);
     const shown = agentIncomingSnapshot().visits.find(review => review.visit.cassette.id === f.visitId);
     assert.ok(shown);
-    assert.deepEqual([...shown.blockers, ...shown.proposalBlockers], []);
-    assert.equal(agentVisitAwaitsReview(shown), true);
+    assert.deepEqual([...shown.blockers, ...shown.proposalBlockers], [OBSERVATION_NEEDS_DECISION]);
+    assert.equal(agentVisitAwaitsReview(shown), false);
+    const examId = f.ids.at(-1) ?? assert.fail('missing exam'), grouped = f.ids.slice(0, -1);
     await applyReviewedAgentVisits([f.visitId]);
     assert.equal(agentIncomingSnapshot().error, null);
     assert.equal(posts.length, 1);
     assert.equal(posts[0]!.phase, 'review');
-    assert.deepEqual((posts[0]!.items as { kind: string }[]).map(item => item.kind).sort(), ['note', 'observation', 'pdf', 'pdf', 'transcription']);
-    assert.deepEqual(agentAppliedItemIds(f.visitId).sort(), [...f.ids].sort());
+    assert.deepEqual((posts[0]!.items as { kind: string }[]).map(item => item.kind).sort(), ['note', 'pdf', 'pdf', 'transcription']);
+    assert.deepEqual(posts[0]!.deferredItemIds, [examId]);
+    assert.deepEqual(agentAppliedItemIds(f.visitId).sort(), grouped.sort());
     const after = snapshot();
-    assert.deepEqual(added(after, before), [2, 2, 1]);
-    assert.equal(itemEvents(f.visitId), 5);
+    assert.deepEqual(added(after, before), [2, 2, 0]);
+    assert.equal(itemEvents(f.visitId), 4);
     const pdfIds = (posts[0]!.items as { id: string; kind: string }[]).filter(item => item.kind === 'pdf').map(item => item.id);
     assert.deepEqual(pdfIds.map(id => database.prepare('SELECT size FROM attachments WHERE id=?').pluck().get(id)).sort(), f.pdfs.map(pdf => pdf.length).sort());
     const [event] = visitApplied(f.visitId);
-    assert.deepEqual(JSON.parse(event!.redacted_metadata).flags, ['review', 'cassette_complete']);
-    assert.ok(!agentIncomingSnapshot().visits.some(review => review.visit.cassette.id === f.visitId));
+    assert.deepEqual(JSON.parse(event!.redacted_metadata).flags, ['review']);
+    assert.deepEqual(pending(shownVisit(f.visitId) ?? assert.fail('Visita assente')), [examId]);
     for (const pdf of f.pdfs) assert.ok(published.every(value => !value.includes(pdf.toString('base64'))));
     assert.equal(applyAgentVisit(new Request('http://127.0.0.1' + inbox, { method: 'POST' }), fixture.session, posts[0]).eventId, event!.event_id);
     assert.deepEqual(snapshot(), after);
+    assert.equal(await applyReviewedAgentVisits([f.visitId]), 0);
+    assert.deepEqual(snapshot(), after);
+    assert.equal(await keepExam(f.visitId, examId, readPdf), true);
+    assert.deepEqual(added(snapshot(), after), [0, 0, 1]);
+    assert.equal(shownVisit(f.visitId), undefined);
 });
 
 const beyondTextMarker = 'SYNTHETIC_IMAGE_LAYER';
@@ -1172,12 +1188,12 @@ function legacyAutomaticPass(visitId: string, principal: { agentRef: string; man
     }, { behavior: 'immediate' });
 }
 
-test('L5: a cassette whose note, dictation and PDFs entered under the previous rule keeps them and completes only the pending proposal', async () => {
+test('L5: a cassette whose note, dictation and PDFs entered under the previous rule keeps them and completes only the pending proposal, decided on its own', async () => {
     posts.length = 0;
     const f = await modelNoteVisit(undefined, undefined, [observation]), signal = db.getSessionReadSignal();
     const review = await inspectAgentVisit({ ...readAgentCassette(database, f.visitId, actor)!, appliedItemIds: [] }, [patient()], null, signal, contentReadPdf);
-    assert.deepEqual([...review.blockers, ...review.proposalBlockers], []);
-    const prepared = await prepareAgentApplication(review, signal);
+    assert.deepEqual([...review.blockers, ...review.proposalBlockers], [OBSERVATION_NEEDS_DECISION]);
+    const prepared = await prepareAgentApplication(review, signal, undefined, {}, {}, true);
     legacyAutomaticPass(f.visitId, f.principal, prepared!.items.filter(item => item.kind === 'note' || item.kind === 'transcription' || item.kind === 'pdf'));
     assert.deepEqual(readVisitConfirmationReceipt(f.principal, f.visitId), { reference: f.visitId, status: 'unavailable', outcome: { stato: 'parziale' } });
     assert.deepEqual(incomingVisitDecisions(f.visitId).recipientIds, [fixture.patientId]);
@@ -1191,20 +1207,118 @@ test('L5: a cassette whose note, dictation and PDFs entered under the previous r
     await refreshAgentIncoming(signal, contentReadPdf);
     assert.equal(posts.length, 0);
     const shown = shownVisit(f.visitId);
-    assert.ok(shown && agentVisitAwaitsReview(shown));
-    await applyReviewedAgentVisits([f.visitId]);
-    assert.equal(agentIncomingSnapshot().error, null);
-    assert.deepEqual(posts.map(body => body.phase), ['review']);
-    assert.deepEqual((posts[0]!.items as { id: string }[]).map(item => item.id), f.proposalIds);
+    assert.ok(shown && !agentVisitAwaitsReview(shown));
+    assert.equal(await applyReviewedAgentVisits([f.visitId]), 0);
+    assert.deepEqual([posts.length, snapshot()], [0, legacy]);
+    assert.equal(await keepExam(f.visitId, f.proposalIds[0]!), true);
     const after = snapshot();
     assert.deepEqual(added(after, legacy), [0, 0, 1]);
     assert.deepEqual(after.slice(0, 2), legacy.slice(0, 2));
     assert.deepEqual(agentAppliedItemIds(f.visitId).sort(), [...f.ids].sort());
     assert.deepEqual(readVisitConfirmationReceipt(f.principal, f.visitId), { reference: f.visitId, status: 'unavailable', outcome: { stato: 'registrata' } });
-    assert.deepEqual(visitApplied(f.visitId).map(event => JSON.parse(event.redacted_metadata).flags), [['automatic'], ['review', 'cassette_complete']]);
-    assert.equal(applyAgentVisit(new Request('http://127.0.0.1' + inbox, { method: 'POST' }), fixture.session, posts[0]).eventId, visitApplied(f.visitId)[1]!.event_id);
+    assert.deepEqual(visitApplied(f.visitId).map(event => JSON.parse(event.redacted_metadata).flags), [['automatic'], ['item', 'cassette_complete']]);
     assert.throws(() => applyAgentVisit(new Request('http://127.0.0.1' + inbox, { method: 'POST' }), fixture.session, { ...prepared, phase: 'automatic' }), /AGENT_APPLICATION_DENIED/);
     assert.deepEqual(snapshot(), after);
+});
+
+test('R2, esami: la conferma nativa e «Applica tutte» lasciano ferma la visita con un esame', async () => {
+    await withNativeConfirmation(async (_agreement, shownPlans, actions) => {
+        posts.length = 0;
+        const f = await modelNoteVisit(undefined, undefined, [observation]);
+        await refreshAgentIncoming(db.getSessionReadSignal(), contentReadPdf);
+        const before = snapshot();
+        assert.equal(startVisitConfirmation(f.principal, f.visitId).status, 'waiting');
+        await attemptNativeConfirmation(db.getSessionReadSignal(), contentReadPdf);
+        const { applyAllReadyAgentVisits } = await import('./agent-incoming');
+        await applyAllReadyAgentVisits();
+        assert.deepEqual([shownPlans.length, actions, posts.filter(body => body.visitId === f.visitId)], [0, [], []]);
+        assert.deepEqual(agentAppliedItemIds(f.visitId), []);
+        assert.deepEqual(snapshot()[2], before[2]);
+        assert.ok(shownVisit(f.visitId));
+    });
+});
+
+for (const [index, outcome] of ['correzione', 'scarto', 'rifiuto', 'risposta persa', 'tieni'].entries()) test('R2, scheda nuova ed esame: ' + outcome, async t => {
+    const ambulatoryId = randomUUID();
+    database.prepare('INSERT INTO ambulatories (id, name) VALUES (?, ?)').run(ambulatoryId, 'Sede ' + ambulatoryId);
+    selectedAmbulatory = ambulatoryId;
+    t.after(() => { selectedAmbulatory = undefined; });
+    const directory: Patient[] = [], realFetch = globalThis.fetch;
+    let writes = 0;
+    const transport = t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (input === '/api/context') return Response.json({ ambulatoryId });
+        const response = await realFetch(input, init);
+        if (input === inbox && init?.method === 'POST' && JSON.parse(String(init.body)).visitId === visitId) {
+            writes++;
+            if (outcome === 'correzione') throw new TypeError('Risposta di creazione persa');
+        }
+        return response;
+    });
+    t.mock.method(db.patients, 'query', () => ({ toArray: async () => directory }));
+    t.mock.method(db.patients, 'get', async (id: string) => directory.find(chart => chart.id === id));
+    const code = demoIdentifier([15, 16, 18, 19, 20][index]), pdf = syntheticPdf('Paziente CF ' + code + '\n' + quote);
+    const { visitId, ids: [pdfId, examId] } = await depositCassette('local', false, [{ kind: 'pdf', value: { name: 'referto.pdf' }, pdf },
+        { kind: 'observation', value: { ...(observation.value as object), source: { sha256: pdfHash(pdf), fileName: 'referto.pdf' } } }], { fiscalCode: code });
+    assert.ok(pdfId && examId);
+    await refreshAgentIncoming(db.getSessionReadSignal(), contentReadPdf);
+    const { revision } = (shownVisit(visitId) ?? assert.fail('Visita assente')).visit.cassette;
+    const article = async () => (await drawnVisit(visitId)).html.match(/<article\b[\s\S]*?<\/article>/gu)?.find(section => section.includes('Glucosio')) ?? assert.fail('Esame assente');
+    const initial = await article();
+    const kept = stageNewAgentVisitItem(visitId, revision, examId, { decision: 'keep' });
+    const correction = { value: '107' };
+    const staged = stageNewAgentVisitItem(visitId, revision, examId, { decision: 'correct', correction });
+    const before = await article();
+    if (outcome === 'scarto') {
+        assert.ok(stageNewAgentVisitItem(visitId, revision, examId, { decision: 'discard' }));
+        assert.match(await article(), /Da scartare/u);
+    }
+    const identity = { taxCode: code, firstName: 'Qax', lastName: 'Prova' };
+    assert.equal(await applyReviewedAgentVisitAndCreatePatient({ visitId, revision, identity }), 1);
+    assert.equal(writes, 1);
+    assert.deepEqual(agentAppliedItemIds(visitId), [pdfId]);
+    const measured = () => database.prepare('SELECT patient_id FROM observations WHERE id=?').pluck().all(examId);
+    assert.deepEqual(measured(), []);
+    const row = database.prepare<[string], { version: number; taxCode: string }>('SELECT version, tax_code AS taxCode FROM patients WHERE id=?').get(visitId)!;
+    directory.push({ ...patient(), ...identity, ...row, id: visitId });
+    await refreshAgentIncoming(db.getSessionReadSignal(), contentReadPdf);
+    if (outcome === 'scarto') {
+        assert.deepEqual(incomingVisitDecisions(visitId).discardedItemIds, [examId]);
+        assert.equal(shownVisit(visitId), undefined);
+        return;
+    }
+    const review = shownVisit(visitId) ?? assert.fail('Visita assente');
+    assert.deepEqual(pending(review), [examId]);
+    const after = await article();
+    const headline = (html: string) => html.match(/Glucosio · (\d+) mg\/dL/u)?.[1];
+    assert.deepEqual({ kept, staged, before: headline(before), after: headline(after) }, { kept: false, staged: false, before: '100', after: '100' });
+    assert.match(initial, /Per tenere o correggere questa voce, crea prima la scheda/u);
+    assert.doesNotMatch(initial, />Correggi<|>Tieni</u);
+    assert.match(initial, />Scarta</u);
+    assert.match(after, />Correggi</u);
+    assert.match(after, />Tieni</u);
+    let calls = 0, confirmations = 0;
+    transport.mock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (input === '/api/context') return Response.json({ ambulatoryId });
+        if (input !== inbox + '/items') return realFetch(input, init);
+        calls++;
+        if (outcome === 'rifiuto') return Response.json({ status: 'not_decided' }, { status: 409 });
+        const receipt = decideOnServer(new Request('http://127.0.0.1' + input, { method: 'POST', headers: new Headers(init?.headers) }), fixture.session, JSON.parse(String(init?.body)));
+        if (outcome === 'risposta persa') throw new TypeError('Risposta persa');
+        return Response.json(receipt);
+    });
+    assert.ok(review.patient);
+    const other = { ...review, patient: { ...review.patient, id: fixture.patientId } };
+    assert.equal(await decideAgentVisitItem(other, examId, 'correct', correction), false);
+    assert.equal(calls, 0);
+    const keep = outcome === 'tieni', confirmed = keep || outcome === 'correzione', refused = outcome === 'rifiuto';
+    assert.equal(await decideAgentVisitItem(review, examId, keep ? 'keep' : 'correct', keep ? undefined : correction, () => { confirmations++; }), confirmed);
+    if (!confirmed) assert.match(agentIncomingSnapshot().applicationErrors.get(visitId)?.message ?? '', refused ? /non è stata accolta/u : /Ricevuta non verificabile/u);
+    await refreshAgentIncoming(db.getSessionReadSignal(), contentReadPdf);
+    assert.deepEqual([calls, confirmations], [1, Number(confirmed)]);
+    assert.deepEqual(measured(), refused ? [] : [visitId]);
+    assert.deepEqual(database.prepare('SELECT value FROM observations WHERE id=?').pluck().all(examId), refused ? [] : [keep ? '100' : '107']);
+    assert.deepEqual(agentCorrectedItemIds(visitId), refused || keep ? [] : [examId]);
+    assert.equal(Boolean(shownVisit(visitId)), refused);
 });
 
 test('a note without any PDF waits for explicit review; an unreadable PDF still blocks the visit', async () => {

@@ -16,7 +16,7 @@ import { createAgentMandateStore } from './agent-mandate-store';
 import { AGENT_CASSETTE_COMPLETE, agentCassetteEvent, agentCassetteReviewStatus, readAgentCassette, readDepositedCassette } from './agent-cassette-store';
 import { superseded, visitDiscarded } from './agent-cassette-queue';
 import { cassetteItems } from './agent-cassette-contract';
-import { agentApplicationSchema, agentItemDecisionSchema, agentProfileFields, isProfileKind, agentVisitDiscardSchema, reviewedAgentApplicationSchema, type AgentApplication, type AgentApplicationReceipt,
+import { applicationProof, agentApplicationSchema, agentItemDecisionSchema, agentProfileFields, isProfileKind, agentVisitDiscardSchema, reviewedAgentApplicationSchema, type AgentApplication, type AgentApplicationReceipt,
     type AgentItemDecisionReceipt, type AgentVisitDecisionState, type AgentVisitDiscardReceipt } from './agent-visit-application-contract';
 import type { AgentCassette } from './agent-cassette-contract';
 import { createEntryOperationInTransaction } from './entry-write-operation';
@@ -54,7 +54,7 @@ export function agentConfirmationFiscalCode(patientId: string): string {
 }
 
 export class AgentApplicationDenied extends Error {
-    constructor(readonly status: 403 | 404 | 409 | 412, readonly refusal?: Readonly<{ code: string; error: string; field?: string; namesakes?: ReturnType<typeof findPatientNamesakes> }>) { super('AGENT_APPLICATION_DENIED'); }
+    constructor(readonly status: 403 | 404 | 409 | 412, readonly refusal?: Readonly<{ code: string; error?: string; status?: 'unverified'; field?: string; namesakes?: ReturnType<typeof findPatientNamesakes> }>) { super('AGENT_APPLICATION_DENIED'); }
 }
 function admitInput<S extends z.ZodType>(schema: S, value: unknown): z.output<S> {
     const parsed = schema.safeParse(value);
@@ -67,20 +67,29 @@ function itemEventIds(eventType: 'agent.item.applied' | 'agent.item.discarded', 
     return [...new Set(dbServer.select({ id: auditEvents.subjectRef, metadata: auditEvents.redactedMetadata }).from(auditEvents).where(and(eq(auditEvents.eventType, eventType), depositEvents(visitId))).all()
         .flatMap(row => row.id && (!flag || JSON.parse(row.metadata ?? '{}').flags?.includes(flag)) ? [row.id] : []))];
 }
+const eventVersion = sql<number>`coalesce(json_extract(${auditEvents.redactedMetadata}, '$.resourceVersion'), 0)`;
 export const agentAppliedItemIds = (visitId: string) => itemEventIds('agent.item.applied', visitId);
 export const agentDiscardedItemIds = (visitId: string) => itemEventIds('agent.item.discarded', visitId);
 export const agentCorrectedItemIds = (visitId: string) => itemEventIds('agent.item.applied', visitId, 'corrected');
+const visitApplications = (visitId: string) => dbServer.select({ eventId: auditEvents.eventId, request: auditEvents.requestId, metadata: auditEvents.redactedMetadata, version: eventVersion,
+    applicationDigest: sql<string | null>`json_extract(${auditEvents.redactedMetadata}, '$.reasonCode')` }).from(auditEvents).innerJoin(agentCassettes, and(eq(agentCassettes.id, auditEvents.subjectRef), eq(agentCassettes.mandateRef, auditEvents.mandateRef),
+        eq(agentCassettes.actorRef, auditEvents.actorRef), eq(agentCassettes.agentRef, auditEvents.proposerRef)))
+    .where(and(eq(agentCassettes.id, visitId), eq(auditEvents.eventType, 'agent.visit.applied'), eq(auditEvents.subjectType, 'agent_operation'),
+        eq(auditEvents.sourceSurface, 'agent'), eq(auditEvents.outcome, 'success'))).all();
+type ApplicationEvent = ReturnType<typeof visitApplications>[number];
+function provenApplications(rows: ApplicationEvent[]) {
+    const requests = Map.groupBy(rows, row => row.request), digests = Map.groupBy(rows, row => row.applicationDigest);
+    return rows.filter(row => requests.get(row.request)?.length === 1 && digests.get(row.applicationDigest)?.length === 1);
+}
+function storedApplicationProof({ eventId, metadata }: ApplicationEvent) {
+    const { reasonCode, counts, resourceVersion } = JSON.parse(metadata ?? '{}');
+    return applicationProof.safeParse({ eventId, itemCount: counts, applicationDigest: reasonCode, patientVersion: resourceVersion }).data;
+}
 const identifierEdits = z.array(z.object({ version: z.number().int().positive(), previous: z.object({ type: z.string(), value: z.string() }) }));
 function visitRegistration(visitId: string, restored = false): { recipientIds: string[]; recipientCheck?: number; recipientCodeKept?: boolean } {
-    const version = sql<number>`coalesce(json_extract(${auditEvents.redactedMetadata}, '$.resourceVersion'), 0)`;
-    const updated = dbServer.select({ id: auditEvents.subjectRef, version, event: auditEvents.eventType }).from(auditEvents).where(and(or(eq(auditEvents.eventType, 'patient.updated'),
+    const updated = dbServer.select({ id: auditEvents.subjectRef, version: eventVersion, event: auditEvents.eventType }).from(auditEvents).where(and(or(eq(auditEvents.eventType, 'patient.updated'),
         and(eq(auditEvents.eventType, 'patient.created'), eq(auditEvents.subjectRef, visitId))), eq(auditEvents.subjectType, 'patient'), depositEvents(visitId))).all();
-    const legacy = dbServer.select({ request: auditEvents.requestId, metadata: auditEvents.redactedMetadata, version }).from(auditEvents).innerJoin(agentCassettes,
-        and(eq(agentCassettes.id, auditEvents.subjectRef), eq(agentCassettes.mandateRef, auditEvents.mandateRef),
-            eq(agentCassettes.actorRef, auditEvents.actorRef), eq(agentCassettes.agentRef, auditEvents.proposerRef)))
-        .where(and(eq(agentCassettes.id, visitId), eq(auditEvents.eventType, 'agent.visit.applied'), eq(auditEvents.subjectType, 'agent_operation'),
-            eq(auditEvents.sourceSurface, 'agent'), eq(auditEvents.outcome, 'success'))).all();
-    const automatic = legacy.filter(row => JSON.parse(row.metadata ?? '{}').flags?.includes('automatic'));
+    const automatic = visitApplications(visitId).filter(row => JSON.parse(row.metadata ?? '{}').flags?.includes('automatic'));
     const ids = [...updated.map(row => row.id), ...automatic.map(row => row.request?.match(/^automatic:(.+)$/u)?.[1])];
     const recipientIds = [...new Set(ids.filter((id): id is string => Boolean(id)))];
     const [id] = recipientIds;
@@ -89,10 +98,10 @@ function visitRegistration(visitId: string, restored = false): { recipientIds: s
     const current = dbServer.select({ version: patients.version, taxCode: patients.taxCode, type: patients.identifierType, history: patients.identifierHistory })
         .from(patients).where(and(eq(patients.id, id), activePatients())).get();
     if (!current || seen === current.version) return { recipientIds };
-    const later = dbServer.select({ version, event: auditEvents.eventType, surface: auditEvents.sourceSurface, metadata: auditEvents.redactedMetadata }).from(auditEvents)
-        .where(and(eq(auditEvents.outcome, 'success'), gt(version, seen), or(and(eq(auditEvents.subjectType, 'patient'), eq(auditEvents.subjectRef, id)),
+    const later = dbServer.select({ version: eventVersion, event: auditEvents.eventType, surface: auditEvents.sourceSurface, metadata: auditEvents.redactedMetadata }).from(auditEvents)
+        .where(and(eq(auditEvents.outcome, 'success'), gt(eventVersion, seen), or(and(eq(auditEvents.subjectType, 'patient'), eq(auditEvents.subjectRef, id)),
             and(eq(auditEvents.subjectType, 'entry'), eq(auditEvents.eventType, 'visit.committed'),
-                inArray(auditEvents.subjectRef, dbServer.select({ id: entries.id }).from(entries).where(eq(entries.patientId, id))))))).orderBy(version).all();
+                inArray(auditEvents.subjectRef, dbServer.select({ id: entries.id }).from(entries).where(eq(entries.patientId, id))))))).orderBy(eventVersion).all();
     const complete = seen > 0 && later.length === current.version - seen && later.every((row, i) => row.version === seen + i + 1);
     let firstChange: number | undefined;
     const changes = later.flatMap(row => {
@@ -124,6 +133,7 @@ export function incomingVisitDecisions(id: string) {
     const restored = dbServer.select({ id: agentCassettes.id }).from(agentCassettes)
         .where(and(eq(agentCassettes.id, id), ne(agentCassettes.archiveGeneration, currentArchiveGeneration()))).get();
     return { appliedItemIds, discardedItemIds: agentDiscardedItemIds(id), correctedItemIds: agentCorrectedItemIds(id),
+        applications: provenApplications(visitApplications(id)).flatMap(row => storedApplicationProof(row) ?? []),
         ...((restored || appliedItemIds.length) && visitRegistration(id, Boolean(restored))) };
 }
 function ownedCassette(session: ServerSession, visitId: string, revision: number) {
@@ -273,18 +283,17 @@ function commitAgentVisit(request: Request, session: ServerSession, value: unkno
                 'revision:' + input.cassetteRevision, 'archive:' + confirmationDigest(generation), 'egress:' + (cassette.allowsClinicalEgress ? 'declared' : 'denied'));
         }
         const deposited = cassetteItems(cassette);
-        const prior = tx.select().from(auditEvents).where(and(eq(auditEvents.eventType, 'agent.visit.applied'),
-            eq(auditEvents.subjectRef, cassette.id), eq(auditEvents.requestId, receiptRequestId), eq(auditEvents.outcome, 'success'), eq(auditEvents.sourceSurface, 'agent'))).all();
-        if (input.applicationId && tx.select({ visitId: auditEvents.subjectRef }).from(auditEvents)
+        const recorded = visitApplications(cassette.id), replay = recorded.find(row => row.request === receiptRequestId), sameInput = (row: typeof recorded[number]) => row.applicationDigest === fingerprint;
+        const denied = new AgentApplicationDenied(409, recorded.find(sameInput) && { code: 'APPLICATION_UNVERIFIED', status: 'unverified' });
+        if (replay !== provenApplications(recorded).find(sameInput) || input.applicationId && tx.select({ visitId: auditEvents.subjectRef }).from(auditEvents)
             .where(and(eq(auditEvents.eventType, 'agent.visit.applied'), eq(auditEvents.requestId, receiptRequestId)))
-            .all().some(event => event.visitId !== cassette.id)) throw new AgentApplicationDenied(409);
-        const replay = prior.find(row => row.actorRef === session.userId && row.mandateRef === cassette.mandateRef && row.proposerRef === cassette.agentRef);
+            .all().some(event => event.visitId !== cassette.id)) throw denied;
         const appliedIds = agentAppliedItemIds(cassette.id), discardedIds = agentDiscardedItemIds(cassette.id);
         const pending = deposited.filter(item => !appliedIds.includes(item.id) && !discardedIds.includes(item.id));
         const decisions = new Map(input.decisions?.map(({ itemId, decision }) => [itemId, decision]));
         const discards = [...decisions.keys()].filter(itemId => decisions.get(itemId) === 'discard');
         const candidates = replay ? deposited : pending, omitted = candidates.filter(item => discards.includes(item.id)), discardedItemCount = omitted.length;
-        const receipt = (eventId: string, itemCount: number, patientVersion: number): AgentApplicationReceipt => ({ visitId: cassette.id, phase: input.phase, status: 'applied', eventId, itemCount,
+        const receipt = (eventId: string, itemCount: number, patientVersion: number): AgentApplicationReceipt => ({ visitId: cassette.id, phase: input.phase, status: 'applied', applicationDigest: fingerprint, eventId, itemCount,
             patientVersion, ...(discardedItemCount && { discardedItemCount }), modelProvider: cassette.modelProvider, allowsClinicalEgress: Boolean(cassette.allowsClinicalEgress) });
         const selected = candidates.filter(item => input.items.some(prepared => prepared.id === item.id && prepared.kind === item.kind));
         const planned = [...input.items.map(item => item.id), ...discards, ...(input.deferredItemIds ?? [])], covered = new Set(planned);
@@ -292,12 +301,12 @@ function commitAgentVisit(request: Request, session: ServerSession, value: unkno
             || !input.items.length && !appliedIds.length
             || !replay && (covered.size !== pending.length || pending.some(item => !covered.has(item.id)))) throw new AgentApplicationDenied(409);
         if (replay) {
-            if (confirmation) throw new AgentApplicationDenied(409);
-            if (!selected.every(item => appliedIds.includes(item.id)) || !omitted.every(item => discardedIds.includes(item.id))) throw new AgentApplicationDenied(409);
-            const metadata = JSON.parse(replay.redactedMetadata!);
-            if (metadata.reasonCode !== fingerprint || metadata.counts !== selected.length || !Number.isSafeInteger(metadata.resourceVersion) || metadata.resourceVersion < 1) throw new AgentApplicationDenied(409);
-            return receipt(replay.eventId, selected.length, metadata.resourceVersion);
+            const proof = storedApplicationProof(replay);
+            if (confirmation || proof?.itemCount !== selected.length || !selected.every(item => appliedIds.includes(item.id))
+                || !omitted.every(item => discardedIds.includes(item.id))) throw denied;
+            return receipt(proof.eventId, proof.itemCount, proof.patientVersion);
         }
+        if (input.items.some(item => item.kind === 'observation')) throw new AgentApplicationDenied(409);
         requireRegisteredRecipient(input);
         const baseFlags = [input.phase, ...confirmationFlags], audit = decisionAudit(session, cassette, generation, baseFlags);
         if (input.newPatient) {

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MediFlow Local API v1
-  version: 4.4.1
+  version: 4.4.2
   summary: Executable home-base network slice with explicit pairing review, paired-client auth boundary, ambulatory scope options, scoped remote patient, cross-patient agenda and diary reads, therapy, checkup, observation, and catalog read boundaries, replica planning state, explicit identity summary, and declarative AI runtime summary for the local `/api/v1` surface.
   description: |
     OpenAPI contract for the client-facing local API defined by ADR 0010.
@@ -4064,8 +4064,10 @@ paths:
         Creates an observation for one scoped patient. The route requires a
         paired client with `network.replica.write-observations`, an active
         operator session, and the effective ambulatory scope resolved by the
-        home-base node. AI/document-derived fields and client-controlled
-        lifecycle fields are excluded from this boundary. Parent admission,
+        home-base node. Clients must not submit document imports or automated
+        decisions here. The optional source label is metadata, not permission
+        to apply a result. Document links and client-controlled lifecycle
+        fields are rejected. Parent admission,
         scope, duplicate detection, mutation and mandatory audit share one
         transaction. Missing or soft-deleted parents return 404; archived-only
         parents remain eligible. An occupied identifier returns 409 only after
@@ -4179,8 +4181,9 @@ paths:
         route requires a paired client with
         `network.replica.write-observations`, an active operator session, and
         the effective ambulatory scope resolved by the home-base node. Remote
-        hard delete, AI fields, and document-derived writes are excluded; soft
-        delete and restore use `deletedAt` and `deletionReason`. Parent
+        hard delete and document links are rejected. The source label does
+        not authorize an automated decision or a document import. Soft delete
+        and restore use `deletedAt` and `deletionReason`. Parent
         admission, scope, current version, mutation and mandatory audit share
         one transaction. Missing or soft-deleted parents return 404; archived-only
         parents remain eligible. Restoring the observation does not restore its
@@ -8516,8 +8519,8 @@ components:
       description: |
         Observation creation payload for paired clients. Server-controlled
         `patientId`, `createdAt`, `updatedAt`, `version`, `deletedAt`, and
-        `deletionReason` are rejected. AI/document-derived writes remain outside
-        this boundary. Observation codes are limited to LOINC and units to UCUM
+        `deletionReason` are rejected. A client must not import results from a
+        document through this route. Observation codes are limited to LOINC and units to UCUM
         for this first paired slice. Unsupported properties are rejected,
         including the Web-only servicePrescriptionItemId even when null.
         An explicit id must be a nonblank string; omission generates an id.
@@ -8569,6 +8572,9 @@ components:
               not:
                 const: 0
         source:
+          description: |
+            Compatibility label for a manually entered value or a suggestion.
+            Neither label proves a review. The route rejects `document_review`.
           type:
             - string
             - 'null'
@@ -8583,8 +8589,8 @@ components:
         - version
       description: |
         Partial observation update payload. At least one field other than
-        `version` must be provided. AI/document-derived writes and remote hard
-        delete are rejected by the paired boundary. Unsupported properties,
+        `version` must be provided. The paired boundary rejects document links
+        and remote hard delete. Unsupported properties,
         including servicePrescriptionItemId and client-controlled timestamps,
         are rejected. Non-null notes and deletionReason must be ENC-sealed.
         Applied non-null deletedAt emits observation.deleted; omission and
@@ -8637,6 +8643,9 @@ components:
               not:
                 const: 0
         source:
+          description: |
+            Compatibility label for a manually entered value or a suggestion.
+            Neither label proves a review. The route rejects `document_review`.
           type:
             - string
             - 'null'

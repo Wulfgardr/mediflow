@@ -1,3 +1,4 @@
+import { fetchInterceptedRequest } from './fixtures/trusted-web-request';
 import { execFileSync } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
@@ -294,3 +295,141 @@ for (const theme of ['giorno', 'grafite']) for (const size of ['1440', '768', '3
         } finally { await zoom?.close(); }
     });
 }
+
+for (const outcome of ['interrotto prima', 'risposta persa', 'versione diversa'] as const) {
+    test(`Misure: ${outcome}, la conferma riguarda la misura inviata`, async ({ page }) => {
+        const patientId = await fixture(page, 0);
+        await creation(page).click();
+        const form = register(page).locator('form');
+        const value = form.getByLabel('Valore', { exact: true });
+        await form.getByRole('combobox', { name: 'Parametro', exact: true }).selectOption('2339-0');
+        await form.getByLabel('Data e ora').fill('2026-10-12T09:30');
+        await value.fill('11,5');
+        const high = form.getByLabel('Rif. max (opzionale)');
+        await high.fill('10,125');
+        const ids: string[] = [], statuses: number[] = [];
+        await page.route(url => url.pathname === '/api/observations', async route => {
+            if (route.request().method() !== 'POST') return route.continue();
+            const row = route.request().postDataJSON();
+            expect(row).toMatchObject({ patientId, code: '2339-0', unitCode: 'mg/dL', value: 11.5, refHigh: '10,125', source: 'manual' });
+            ids.push(row.id);
+            if (ids.length === 1 && outcome === 'interrotto prima') return route.abort('failed');
+            const response = await fetchInterceptedRequest(route);
+            statuses.push(response.status());
+            if (response.status() === 201) expect(await response.json()).toEqual({ id: row.id, version: 1 });
+            if (ids.length === 1) {
+                if (outcome === 'risposta persa') return route.abort('failed');
+                return route.fulfill({ status: 201, json: { id: row.id, version: 2 } });
+            }
+            return route.fulfill({ response });
+        });
+        const submit = form.getByRole('button', { name: 'Registra parametro', exact: true });
+        const warning = register(page).getByRole('status').filter({ hasText: 'Salvataggio da verificare.' });
+        await submit.click();
+        await expect(warning).toBeVisible();
+        await expect(value).toHaveValue('11,5');
+        await expect(high).toHaveValue('10,125');
+        await expect(value).toBeDisabled();
+        await expect(high).toBeDisabled();
+        expect(ids).toHaveLength(1);
+        const first = ids[0];
+        expect(first).toMatch(/^[a-f0-9-]{36}$/u);
+        await submit.click();
+        await expect.poll(() => ids.slice()).toEqual([first, first]);
+        if (outcome === 'interrotto prima') {
+            await expect.poll(() => statuses.slice()).toEqual([201]);
+            await expect(submit).toBeDisabled();
+            await expect(warning).toBeHidden();
+            await expect(value).toHaveValue('');
+        } else {
+            await expect.poll(() => statuses.slice()).toEqual([201, 409]);
+            await expect(submit).toBeEnabled();
+            await expect(warning).toBeVisible();
+            await expect(value).toHaveValue('11,5');
+            await expect(high).toHaveValue('10,125');
+            await expect(register(page).getByRole('cell', { name: '11,5 mg/dL ▲ Alto', exact: true })).toHaveCount(1);
+            await warning.getByRole('button', { name: 'Svuota il modulo', exact: true }).click();
+            await expect(value).toHaveValue('');
+            await expect(value).toBeEnabled();
+            await expect(warning).toBeHidden();
+        }
+        await expect(register(page).getByRole('cell', { name: '11,5 mg/dL ▲ Alto', exact: true })).toHaveCount(1);
+        await expect(register(page)).toContainText('▲ Alto');
+        const rows = await page.evaluate(async id => (await fetch(`/api/observations?patientId=${id}`)).json(), patientId);
+        expect(rows).toHaveLength(1);
+        expect(rows[0]).toMatchObject({ id: first, patientId, value: '11.5', refHigh: '10,125', code: '2339-0', unitCode: 'mg/dL', version: 1 });
+        expect(ids).toHaveLength(2);
+    });
+}
+
+test('Misure: se la risposta si perde dopo il cambio di scheda, il registro rilegge la scheda riaperta', async ({ page }) => {
+    const patientId = await fixture(page, 0);
+    const otherId = await page.evaluate(async () => {
+        const response = await fetch('/api/patients', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ firstName: 'Qax sintetica', lastName: 'Esempio', birthDate: '1973-02-11', taxCode: 'SYN' + crypto.randomUUID() }),
+        });
+        if (response.status !== 201) throw new Error('Seconda scheda sintetica non preparata');
+        return (await response.json()).id;
+    });
+    const origin = await page.evaluate(() => performance.timeOrigin);
+    const open = async (id: string, lastName: string) => {
+        await page.getByRole('link', { name: 'Pazienti', exact: true }).first().click();
+        if (id === otherId) {
+            const confirm = page.getByRole('dialog', { name: 'Lasciare la compilazione?' });
+            await confirm.getByRole('button', { name: 'Esci senza salvare', exact: true }).click();
+            await expect(confirm).toBeHidden();
+        }
+        await page.getByRole('option').filter({ hasText: lastName }).filter({ hasText: 'Qax sintetica' }).click();
+        await page.getByRole('link', { name: 'Apri scheda paziente', exact: true }).click();
+        await expect(page).toHaveURL(new RegExp('/patients/' + id + '/modules$'));
+        await openPatientSection(page, 'parametri');
+        expect(await page.evaluate(() => performance.timeOrigin)).toBe(origin);
+        await expect(register(page)).toContainText('Nessuna misura registrata.');
+    };
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const requests: string[] = [];
+    const replies: number[] = [];
+    await page.route(url => url.pathname === '/api/observations', async route => {
+        if (route.request().method() !== 'POST') return route.continue();
+        const body = route.request().postDataJSON();
+        expect(body).toMatchObject({ patientId, value: 11.5, unitCode: 'mg/dL', code: '2339-0' });
+        requests.push(body.id);
+        await held;
+        const response = await fetchInterceptedRequest(route);
+        expect(await response.json()).toEqual({ id: body.id, version: 1 });
+        replies.push(response.status());
+        return route.abort('failed');
+    });
+    try {
+        await creation(page).click();
+        const form = register(page).locator('form');
+        await form.getByRole('combobox', { name: 'Parametro', exact: true }).selectOption('2339-0');
+        await form.getByLabel('Valore', { exact: true }).fill('11,5');
+        await form.getByLabel('Rif. max (opzionale)').fill('10,125');
+        await form.getByLabel('Data e ora').fill('2026-10-12T09:30');
+        await form.getByRole('button', { name: 'Registra parametro', exact: true }).click();
+        await expect.poll(() => requests.length).toBe(1);
+        await open(otherId, 'Esempio');
+        await open(patientId, 'Misure W11');
+        await creation(page).click();
+        const fresh = register(page).locator('form').getByLabel('Valore', { exact: true });
+        await fresh.fill('128');
+        const refresh = page.waitForResponse(response => {
+            const url = new URL(response.url());
+            return replies.length === 1 && response.request().method() === 'GET'
+                && url.pathname === '/api/observations' && url.searchParams.get('patientId') === patientId;
+        });
+        release();
+        expect((await refresh).status()).toBe(200);
+        expect(replies).toEqual([201]);
+        await expect(register(page).getByRole('cell', { name: '11,5 mg/dL ▲ Alto', exact: true })).toHaveCount(1);
+        await expect(fresh).toHaveValue('128');
+        await expect(fresh).toBeEnabled();
+        await expect(register(page)).not.toContainText('Salvataggio da verificare.');
+        const rows = await page.evaluate(async id => (await fetch('/api/observations?patientId=' + id)).json(), otherId);
+        expect(rows).toEqual([]);
+        expect(requests).toHaveLength(1);
+    } finally { release(); }
+});

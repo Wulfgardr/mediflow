@@ -42,7 +42,7 @@ const flagsOf = (eventType: string, subjectRef: string) => (database.prepare('SE
     .all(eventType, subjectRef) as Array<{ redacted_metadata: string }>).map(row => JSON.parse(row.redacted_metadata).flags as string[]);
 test.after(() => { database.close(); rmSync(directory, { recursive: true, force: true }); });
 
-async function visit(proposed: AgentApplicationInput['items'] = [], operations: AgentOperation[] = [...AGENT_OPERATIONS]) {
+async function visit(proposed: AgentApplicationInput['items'] = [], operations: AgentOperation[] = [...AGENT_OPERATIONS], only?: string[]) {
     const keys = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
     const publicKey = agentBase64(new Uint8Array(await crypto.subtle.exportKey('raw', keys.publicKey)));
     const mandates = createAgentMandateStore(database), pairings = createAgentPairingStore(database), store = createAgentCassetteStore(database);
@@ -61,13 +61,14 @@ async function visit(proposed: AgentApplicationInput['items'] = [], operations: 
     file.fileKey.fill(0);
     const note = { title: await field('Nota sintetica'), content: await field('SYNTHETIC_DECISION'), metadata: await field({ synthetic: true }), date: '2026-11-17' };
     const source = await field({ visitId: id, source: { fileName: 'referto-sintetico.pdf' }, quote: 'colecalciferolo 25.000 UI una fiala ogni 15 giorni' });
-    const items: AgentApplicationInput['items'] = [
+    const drafts: AgentApplicationInput['items'] = [
         { id: randomUUID(), kind: 'note', values: note },
         { id: randomUUID(), kind: 'pdf', values: { name: await field('referto-sintetico.pdf'), data: file.data, size: 45 } },
         { id: randomUUID(), kind: 'therapy', values: { drugName: 'Farmaco sintetico ' + id, dosage: '25.000 UI ogni 15 giorni', startDate: '2026-11-17', status: 'active', motivation: source } },
         { id: randomUUID(), kind: 'observation', values: { codeSystem: 'LOINC', code: '2160-0', display: 'Creatinina', unitSystem: 'UCUM', unitCode: 'mg/dL', value: '1.1', observedAt: '2026-11-17', notes: source } },
         ...proposed,
     ];
+    const items = drafts.filter(item => !only || only.includes(item.kind));
     for (const item of items) receipt = database.transaction(() => store.add(principal, id, receipt.revision, {
         id: item.id, kind: item.kind, envelope: seal(item.id, item.kind), byteLength: new TextEncoder().encode(JSON.stringify({ text: 'SYNTHETIC_DECISION' })).length,
         documentHash: item.kind === 'pdf' ? 'a'.repeat(64) : null,
@@ -193,7 +194,7 @@ test('the proposals of one visit never reach a second chart', async () => {
     decideAgentVisitItem(request, fixture.session, f.keep('therapy'));
     const before = fullSnapshot();
     assert.throws(() => decideAgentVisitItem(request, fixture.session, f.keep('observation', otherPatientId)), /AGENT_APPLICATION_DENIED/, 'a kept proposal must never reach a second chart');
-    assert.throws(() => applyAgentVisit(request, fixture.session, { ...f.rest('therapy'), patientId: otherPatientId, expectedVersion: version(otherPatientId) }), /AGENT_APPLICATION_DENIED/);
+    assert.throws(() => applyAgentVisit(request, fixture.session, { ...f.rest('therapy', 'observation'), applicationId: randomUUID(), deferredItemIds: [f.byKind('observation').id], patientId: otherPatientId, expectedVersion: version(otherPatientId) }), /AGENT_APPLICATION_DENIED/);
     assert.deepEqual(fullSnapshot(), before);
     assert.deepEqual(database.prepare('SELECT count(*) AS n FROM observations WHERE patient_id=?').get(otherPatientId), { n: 0 });
 });
@@ -213,11 +214,12 @@ test('a visit decided in part is never reported as applied in full', async () =>
 test('after a discard «Applica la visita» writes only the rest, refuses the discarded proposal and closes the visit as decided', async () => {
     const f = await visit();
     decideAgentVisitItem(request, fixture.session, f.discard('therapy'));
+    decideAgentVisitItem(request, fixture.session, f.keep('observation'));
     const before = fullSnapshot();
-    assert.throws(() => applyAgentVisit(request, fixture.session, f.rest()), /AGENT_APPLICATION_DENIED/);
+    assert.throws(() => applyAgentVisit(request, fixture.session, f.rest('observation')), /AGENT_APPLICATION_DENIED/);
     assert.deepEqual(fullSnapshot(), before);
-    const receipt = applyAgentVisit(request, fixture.session, f.rest('therapy'));
-    assert.equal(receipt.itemCount, 3);
+    const receipt = applyAgentVisit(request, fixture.session, f.rest('therapy', 'observation'));
+    assert.equal(receipt.itemCount, 2);
     assert.deepEqual(database.prepare('SELECT count(*) AS n FROM therapies WHERE id=?').get(f.byKind('therapy').id), { n: 0 });
     assert.deepEqual(flagsOf('agent.visit.applied', f.id), [['review']]);
     assert.deepEqual(flagsOf('agent.visit.decided', f.id), [['item', 'discarded']]);
@@ -269,18 +271,19 @@ test('tenere una terapia già in scheda la decide senza contarla fra le registra
 for (const [kind, column] of [['diagnosis', 'diagnoses'], ['allergy', 'allergies'], ['exemption', 'exemptions']] as const) {
     test('una voce senza contenuto vale come già in scheda solo se la scheda ha già quell’elenco: ' + column, async () => {
         const f = await visit([{ id: randomUUID(), kind, values: {} }], [...AGENT_OPERATIONS, 'visita.proponi.allergia']);
+        decideAgentVisitItem(request, fixture.session, f.keep('observation'));
         const store = database.prepare(`UPDATE patients SET ${column}=? WHERE id=?`);
         const denied = (error: unknown) => error instanceof AgentApplicationDenied && error.status === 409;
         for (const empty of [null, '']) {
             store.run(empty, fixture.patientId);
             const before = fullSnapshot();
-            assert.throws(() => applyAgentVisit(request, fixture.session, f.rest()), denied);
+            assert.throws(() => applyAgentVisit(request, fixture.session, f.rest('observation')), denied);
             assert.throws(() => decideAgentVisitItem(request, fixture.session, f.keep(kind)), denied);
             assert.deepEqual(fullSnapshot(), before);
         }
         const sealed = await field(['SYNTHETIC']);
         store.run(sealed, fixture.patientId);
-        assert.equal(applyAgentVisit(request, fixture.session, f.rest()).status, 'applied');
+        assert.equal(applyAgentVisit(request, fixture.session, f.rest('observation')).status, 'applied');
         assert.equal(database.prepare(`SELECT ${column} FROM patients WHERE id=?`).pluck().get(fixture.patientId), sealed);
         assert.deepEqual(agentVisitOutcome(f.principal, f.id), { stato: 'registrata', registrate: 4, giaInScheda: 1, corrette: 0, scartate: 0, restano: 0 });
         store.run(null, fixture.patientId);
@@ -289,11 +292,11 @@ for (const [kind, column] of [['diagnosis', 'diagnoses'], ['allergy', 'allergies
 
 test('after a proposal is kept, the whole visit applies only the remaining proposals', async () => {
     const f = await visit();
-    decideAgentVisitItem(request, fixture.session, f.keep('therapy'));
+    for (const kind of ['therapy', 'observation']) decideAgentVisitItem(request, fixture.session, f.keep(kind));
     const before = fullSnapshot();
-    assert.throws(() => applyAgentVisit(request, fixture.session, f.rest()), /AGENT_APPLICATION_DENIED/);
+    assert.throws(() => applyAgentVisit(request, fixture.session, f.rest('observation')), /AGENT_APPLICATION_DENIED/);
     assert.deepEqual(fullSnapshot(), before);
-    applyAgentVisit(request, fixture.session, f.rest('therapy'));
+    applyAgentVisit(request, fixture.session, f.rest('therapy', 'observation'));
     assert.deepEqual(database.prepare('SELECT count(*) AS n FROM therapies WHERE id=?').get(f.byKind('therapy').id), { n: 1 });
     assert.deepEqual(flagsOf('agent.visit.applied', f.id), [['review', 'cassette_complete']]);
     assert.ok(!queued(f.id));
@@ -371,4 +374,85 @@ test('una sola scrittura cifrata per il replay della stessa allergia', async () 
     assert.deepEqual(decideAgentVisitItem(request, fixture.session, input), receipt);
     assert.equal(database.prepare('SELECT allergies FROM patients WHERE id=?').pluck().get(fixture.patientId), allergies);
     assert.equal(version(), input.expectedVersion + 1);
+});
+
+for (const waiting of [[], ['note']]) test('ItemDecision: da ogni stato ogni consegna è un passo del modello o non cambia nulla, e solo il gesto singolo scrive un esame; altre voci in attesa: ' + waiting.length, async () => {
+    type Gesture = 'keep' | 'correct' | 'discard' | 'defer' | 'absent';
+    type Delivery = { group: boolean; chart: string; gestures: Gesture[] };
+    type State = { items: Array<{ audited: string[]; writtenTo: string[] }>; mark: string };
+    const decided = ['therapy', 'observation'], kinds = [...decided, ...waiting], tables = ['therapies', 'observations', 'entries'], exam = 1;
+    const f = await visit([], [...AGENT_OPERATIONS], kinds), ids = kinds.map(kind => f.byKind(kind).id);
+    const outcome = { keep: 'kept', correct: 'corrected', discard: 'discarded' } as const;
+    const writes = (gesture: Gesture) => gesture === 'keep' || gesture === 'correct';
+    const observe = (): State => ({
+        items: ids.map((id, index) => ({
+            audited: [...flagsOf('agent.item.applied', id).map(flags => flags.includes('corrected') ? 'corrected' : 'kept'), ...flagsOf('agent.item.discarded', id).map(() => 'discarded')],
+            writtenTo: database.prepare(`SELECT patient_id FROM ${tables[index]} WHERE id=?`).pluck().all(id).map(patientId => {
+                assert.ok(typeof patientId === 'string');
+                return patientId;
+            }),
+        })),
+        mark: flagsOf('agent.visit.decided', f.id).length ? 'decided' : flagsOf('agent.visit.applied', f.id).flat().includes('cassette_complete') ? 'applied' : 'none',
+    });
+    const modelStep = (from: State, { group, chart, gestures }: Delivery): State => {
+        const recipients = from.items.flatMap(item => item.writtenTo), written = gestures.some(writes);
+        const admitted = from.items.every(({ audited }, index) => gestures[index] === 'absent' ? !group || audited.length > 0 : !audited.length)
+            && (!group && !written || recipients.every(id => id === chart))
+            && (!group || written || recipients.length > 0);
+        if (!admitted) return from;
+        const items = from.items.map((item, index) => {
+            const gesture = gestures[index]!;
+            return gesture === 'absent' || gesture === 'defer' ? item : { audited: [outcome[gesture]], writtenTo: writes(gesture) ? [chart] : [] };
+        });
+        const closed = items.every(item => item.audited.length), whole = items.every(item => item.writtenTo.length);
+        return { items, mark: !closed ? 'none' : whole ? 'applied' : 'decided' };
+    };
+    const prepare = ({ group, chart, gestures }: Delivery) => {
+        const chosen = (gesture: Gesture) => ids.filter((_, index) => gestures[index] === gesture);
+        if (group) {
+            const decisions = chosen('discard').map(itemId => ({ itemId, decision: 'discard' }));
+            const input = { ...f.rest(), patientId: chart, expectedVersion: version(chart), applicationId: randomUUID(), items: f.items.filter(item => chosen('keep').includes(item.id)),
+                deferredItemIds: chosen('defer'), ...(decisions.length && { decisions }) };
+            return () => applyAgentVisit(request, fixture.session, input);
+        }
+        const index = gestures.findIndex(gesture => gesture !== 'absent'), gesture = gestures[index], kind = kinds[index]!;
+        const input = gesture === 'keep' || gesture === 'correct' ? f.keep(kind, chart, gesture) : f.discard(kind);
+        return () => decideAgentVisitItem(request, fixture.session, input);
+    };
+    const grouped = ['keep', 'discard', 'defer', 'absent'] as const;
+    const deliveries = [fixture.patientId, otherPatientId].flatMap((chart): Delivery[] => [
+        ...(['keep', 'correct', 'discard'] as const).flatMap(gesture => decided.map((_, index) => ({ group: false, chart, gestures: kinds.map((_, other): Gesture => other === index ? gesture : 'absent') }))),
+        ...grouped.flatMap(first => grouped.map(second => ({ group: true, chart, gestures: [first, second, ...waiting.map((): Gesture => 'defer')] }))),
+    ]);
+    const reached = new Map<string, State>();
+    let stopped = 0;
+    const explore = (from: State) => {
+        if (reached.has(JSON.stringify(from))) return;
+        reached.set(JSON.stringify(from), from);
+        for (const delivery of deliveries) {
+            const step = modelStep(from, delivery), stop = delivery.group && delivery.gestures[exam] === 'keep', label = JSON.stringify({ from, delivery });
+            if (stop && step !== from) stopped += 1;
+            database.exec('SAVEPOINT delivery');
+            const before = fullSnapshot(), send = prepare(delivery);
+            let denied = false;
+            try { send(); } catch (error) {
+                if (!(error instanceof AgentApplicationDenied)) throw error;
+                denied = true;
+            }
+            const after = observe(), settled = fullSnapshot();
+            if (stop) assert.ok(denied, 'un gruppo non scrive un esame: ' + label);
+            assert.deepEqual(after, stop ? from : step, 'consegna fuori dal modello: ' + label);
+            if (denied) assert.deepEqual(settled, before, label);
+            else {
+                send();
+                assert.deepEqual(fullSnapshot(), settled, 'la ripetizione non cambia nulla: ' + label);
+                explore(after);
+            }
+            database.exec('ROLLBACK TO delivery; RELEASE delivery');
+        }
+    };
+    explore(observe());
+    assert.ok(stopped > 0);
+    assert.deepEqual([...new Set([...reached.values()].map(state => state.mark))].sort(), waiting.length ? ['none'] : ['applied', 'decided', 'none']);
+    assert.ok(waiting.length || [...reached.values()].some(({ items, mark }) => mark === 'decided' && items[exam]!.writtenTo.length));
 });

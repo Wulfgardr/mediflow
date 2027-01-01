@@ -102,8 +102,24 @@ La nota confermata da «Da decidere» continua a passare da `writeAgentItem` in 
 
 Solo la creazione da un dispositivo abbinato può richiedere il confronto con il diario letto. Nella stessa transazione, dopo aver verificato i permessi e riconosciuto un eventuale invio identico, una nuova richiesta con il diario superato si ferma con `412 DIARY_CHANGED` prima di scrivere nota, richiamo o evento. Lo verificano `lib/network-entry-commit-currentness.test.ts` e `lib/network-visit-follow-up.test.ts`.
 
+## Raccordo WUL-973: decisioni fra presentazione e conferma
+
+Dopo `Show` il medico può decidere dal Web una voce o un gruppo. Se scrive nella scheda presentata, ne avanza la versione e la conferma nativa si ferma come dopo `Edit`. Uno scarto o una scrittura in un’altra scheda non cambiano quella versione. In questi casi `commitAgentVisit` rifiuta il piano perché non corrisponde più alle voci in attesa. È un rifiuto in più rispetto a `Commit`, senza scritture. Il modello non rappresenta le singole voci, quindi TLC non verifica questo controllo.
+
+Le voci rimaste possono entrare solo nella prima scheda scritta. Uno scarto non fissa il destinatario. Le prove «FirstVisitRecipient: decisione arrivata…» in `lib/agent-visit-application.test.ts` coprono le decisioni nella scheda presentata, in un’altra scheda e lo scarto, con la ripetizione dopo una risposta persa.
+
 ## WUL-973 · Visite in coda a fine sessione
 
 La coda può chiudersi mentre il medico applica una visita. Se la risposta arriva prima che termini la sessione, la rilettura può riportare in memoria le visite rimaste. La fine della sessione deve svuotare anche questa coda. Il client registra la pulizia prima di riusare una richiesta in corso.
 
 I controlli sulla scheda mostrata e su quella che riceve la scrittura restano in `Show` e `Commit`. Il modello non copre il cambio di sessione nell’interfaccia. La prova in `lib/agent-incoming-session-end.test.ts` verifica il contenuto della coda in attesa della prima lettura della sessione successiva.
+
+## WUL-973 · Rilettura dopo il cambio di scheda
+
+La rilettura di una visita resta legata alla scelta che l’ha avviata. Se la interrompe una decisione su un’altra visita, il client rilegge l’ultima scelta al termine della scrittura. Quando «Applica» ha già riletto la coda, quella lettura basta. Uscendo dalla schermata, si annulla la rilettura avviata per la scelta.
+
+Il controllo della scheda presentata in `Show` precede ancora il primo invio. `Commit` mantiene i controlli sulla sessione, sull’archivio e sulla versione. Il modello non rappresenta l’ordine delle risposte HTTP. Lo verifica `lib/visit-recipient-refresh-order.test.ts` anche con due cambi di scheda e una lettura periodica in corso.
+
+## WUL-973 · Prova del gruppo e scheda scritta
+
+Quando il client rilegge una visita dopo una risposta persa, la prova vale solo per l’unica scheda a cui il gruppo era destinato. Una scheda diversa, assente o doppia lascia l’esito incerto. La conferma nativa non accetta la ripetizione di un gruppo già registrato. `Show` e `Commit` mantengono gli stessi controlli. TLC non descrive la rilettura, verificata in `lib/agent-visit-application-receipt-loopback.test.ts`.

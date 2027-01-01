@@ -336,7 +336,7 @@ test('WUL-852: da una visita senza codice il medico crea la scheda e ci registra
         await expect(visit).toHaveCount(0);
         await expect(page.getByText('Visita applicata e tolta dalla coda.', { exact: true })).toBeVisible();
         await expect(page.locator('main').getByRole('alert')).toHaveCount(0);
-        expect(answers).toEqual([[200, 3, 2], [200, 3, 2]]);
+        expect(answers).toEqual([[200, 3, 2]]);
         const created = { first_name: 'Qatx', last_name: 'Casotx', tax_code: '', identifier_type: 'none', birth_date: Date.UTC(1948, 2, 3) / 1000, birth_date_precision: 'exact', birth_year: null };
         const done = () => { expect([charts(), chart(first), entries(first), entries(known)]).toEqual([3, created, [Date.parse('2026-12-07') / 1000, Date.parse('2026-12-07') / 1000], []]); };
         done();
@@ -365,15 +365,14 @@ test('WUL-852: da una visita senza codice il medico crea la scheda e ci registra
         await tourist.code.fill('');
         await expect(tourist.create).toHaveAccessibleDescription('Zdemo Qax anno stimato 1960 · senza codice fiscale');
         await layoutsOf('nuova-3-anno-stimato', tourist.visit);
-        losing = 2;
+        losing = 1;
         answers.length = 0;
         await page.route(inbox, route => answers.length && route.request().method() === 'GET' ? route.abort() : route.fallback());
         await tourist.create.click();
-        await expect(tourist.visit.getByText('MediFlow non ha risposto. Se la visita non è più in coda, è già registrata.', { exact: true })).toBeVisible();
+        await expect(tourist.visit.getByText('Ricevuta non verificabile. Controlla la visita prima di decidere di nuovo.', { exact: true })).toBeVisible();
         await expect(page.getByText(denied)).toHaveCount(0);
-        await expect(tourist.create).toHaveCount(0);
-        await expect(tourist.visit.getByRole('button', { name: 'Riprova', exact: true })).toBeEnabled();
-        expect(answers).toEqual([[200, 4, 1], [200, 4, 1]]);
+        await expect(tourist.create).toBeEnabled();
+        expect(answers).toEqual([[200, 4, 1]]);
         await layoutsOf('nuova-6-esito-incerto', tourist.visit);
         await page.unroute(inbox);
         await expect(tourist.visit).toHaveCount(0, { timeout: 30000 });
@@ -381,7 +380,7 @@ test('WUL-852: da una visita senza codice il medico crea la scheda e ci registra
         await expect(settled).toBeVisible();
         await expect(page.getByRole('status').filter({ has: settled })).toHaveCount(1);
         await expect(page.getByRole('alert').filter({ hasText: 'già registrata' })).toHaveCount(0);
-        await expect(page.getByText(/non è stata applicata|MediFlow non ha risposto/u)).toHaveCount(0);
+        await expect(page.getByText(/non è stata applicata|Ricevuta non verificabile/u)).toHaveCount(0);
         await layoutsOf('nuova-7-gia-registrata', page.locator('main').first());
         expect(chart(second)).toEqual({ first_name: 'Qax', last_name: 'Zdemo', tax_code: '', identifier_type: 'none', birth_date: null, birth_date_precision: 'estimated', birth_year: 1960 });
 

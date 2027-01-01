@@ -8,7 +8,7 @@ import { withdrawConsent } from './test-fixtures/agent-consent';
 import { sealAgentItemNode } from '../packages/agent-client/src/cassette-crypto';
 import { db, type Patient } from './db';
 import { clearVisitItems, agentItemDiscardAdmitted, agentItemListUnreadable, agentVisitAwaitsReview, inspectAgentVisit, prepareAgentApplication, prepareAgentItemDecision,
-    AGENT_ITEM_IN_RECORD, ALLERGY_DETAILS_DIFFER, CHECKUP_SOURCE_UNVERIFIED, DESKTOP_PROPOSAL_UNREADABLE, MODEL_HYPOTHESIS_NEEDS_DECISION, desktopProposalOrigin } from './agent-visit-review';
+    AGENT_ITEM_IN_RECORD, ALLERGY_DETAILS_DIFFER, CHECKUP_SOURCE_UNVERIFIED, DESKTOP_PROPOSAL_UNREADABLE, MODEL_HYPOTHESIS_NEEDS_DECISION, OBSERVATION_NEEDS_DECISION, desktopProposalOrigin } from './agent-visit-review';
 import { AGENT_OPERATIONS, type AgentMandateInput } from './agent-mandate-contract';
 import type { AgentItemKind } from './agent-cassette-crypto';
 import { AGENT_ITEM_OPERATION } from './agent-cassette-contract';
@@ -171,7 +171,7 @@ for (const [provider, allowsClinicalEgress] of [['openai', false], ['anthropic',
     });
 }
 
-test('a proposal waits with the PDF it cites, and alone once the PDF entered under the previous rule', async () => {
+test('un esame resta fuori dal gruppo, anche se segnato prima di creare la scheda, e si decide da solo', async () => {
     const quote = 'LOINC 2345-7. Glucosio 100 mg/dL intervallo 70 110';
     const f = await fixture(cfA, false, { kind: 'observation', values: { code: '2345-7', display: 'Glucosio', value: '100', unitCode: 'mg/dL', unit: 'mg/dL', observedAt: '2026-11-17', refLow: '70', refHigh: '110', refText: '70 110' }, quote });
     const query = mock.method(db.observations, 'query', () => ({ toArray: async () => [] }));
@@ -179,11 +179,24 @@ test('a proposal waits with the PDF it cites, and alone once the PDF entered und
     try {
         const signal = new AbortController().signal;
         const review = await inspectAgentVisit(f.row, [patient(cfA)], null, signal, pdfText('Paziente CF ' + cfA + '\n' + quote));
-        assert.deepEqual([...review.blockers, ...review.proposalBlockers], []);
-        const pdf = review.visit.items.find(item => item.kind === 'pdf')!.id;
-        assert.equal(agentVisitAwaitsReview(review), true);
-        assert.deepEqual((await prepareAgentApplication(review, signal))?.items.map(item => item.kind), ['pdf', 'observation']);
-        assert.deepEqual((await prepareAgentApplication({ ...review, appliedItemIds: [pdf] }, signal))?.items.map(item => item.kind), ['observation']);
+        assert.deepEqual([...review.blockers, ...review.proposalBlockers], [OBSERVATION_NEEDS_DECISION]);
+        const [pdf, exam] = review.visit.items.map(item => item.id);
+        assert.ok(pdf && exam);
+        assert.equal(agentVisitAwaitsReview(review), false);
+        assert.equal(await prepareAgentApplication(review, signal), null);
+        const alone = { ...review, appliedItemIds: [pdf] };
+        assert.equal(clearVisitItems(alone).block, OBSERVATION_NEEDS_DECISION);
+        assert.equal(await prepareAgentApplication(alone, signal, undefined, {}, {}, true), null);
+        const first = await inspectAgentVisit(f.row, [], null, signal, pdfText('Paziente CF ' + cfA + '\n' + quote), 'ambulatorio-sintetico');
+        const identity = { taxCode: cfA, firstName: 'Persona', lastName: 'Sintetica' };
+        for (const [shown, person] of [[review, undefined], [first, identity]] as const)
+            for (const drafts of [{}, { [exam]: { decision: 'keep' } }, { [exam]: { decision: 'correct', correction: { value: '110' } } }] as const) {
+                const input = await prepareAgentApplication(shown, signal, person, drafts, {}, true);
+                assert.deepEqual([input?.items.map(item => item.id), input?.deferredItemIds, input?.decisions], [[pdf], [exam], undefined]);
+            }
+        const discarded = await prepareAgentApplication(first, signal, identity, { [exam]: { decision: 'discard' } });
+        assert.deepEqual([discarded?.items.map(item => item.id), discarded?.decisions], [[pdf], [{ itemId: exam, decision: 'discard' }]]);
+        for (const decision of ['keep', 'correct'] as const) assert.equal((await prepareAgentItemDecision(alone, exam, decision, signal, { value: '110' }))?.decision, decision);
     } finally { get.mock.restore(); query.mock.restore(); f.close(); }
 });
 
@@ -424,9 +437,10 @@ test('a reviewed observation preserves the reference range present in its source
     try {
         const signal = new AbortController().signal;
         const review = await inspectAgentVisit(f.row, [patient(cfA)], null, signal, pdfText('Paziente CF ' + cfA + '\n' + quote));
-        assert.deepEqual([...review.blockers, ...review.proposalBlockers], []);
-        const application = await prepareAgentApplication(review, signal);
-        const values = application?.items.find(item => item.kind === 'observation')?.values as Record<string, unknown>;
+        const exam = review.visit.items.find(item => item.kind === 'observation') ?? assert.fail('missing exam');
+        const decided = await prepareAgentItemDecision(review, exam.id, 'keep', signal);
+        assert.ok(decided?.decision === 'keep' && decided.item.kind === 'observation');
+        const { values } = decided.item;
         assert.equal(values.refLow, '70');
         assert.equal(values.refHigh, '110');
         assert.equal(values.refText, '70 110');

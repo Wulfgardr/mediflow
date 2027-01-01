@@ -94,24 +94,10 @@ type ObservationCreateValues = {
     deletionReason: string | null;
 };
 
-type ObservationUpdateValues = {
-    codeSystem?: 'LOINC';
-    code?: string;
-    display?: string;
-    unitSystem?: 'UCUM';
-    unitCode?: string;
-    value?: string;
-    notes?: string | null;
-    refLow?: string | null;
-    refHigh?: string | null;
-    refText?: string | null;
-    servicePrescriptionItemId?: string | null;
-    observedAt?: Date;
-    source?: CheckupSource | null;
-    updatedAt?: Date;
-    deletedAt?: Date | null;
-    deletionReason?: string | null;
-};
+type ObservationUpdateValues = Partial<Pick<ObservationCreateValues,
+    'codeSystem' | 'code' | 'display' | 'unitSystem' | 'unitCode' | 'value' |
+    'notes' | 'refLow' | 'refHigh' | 'refText' | 'servicePrescriptionItemId' |
+    'observedAt' | 'updatedAt' | 'deletedAt' | 'deletionReason'> & { source: CheckupSource | null }>;
 
 function parseFields<T extends Record<string, unknown>>(fields: { [K in keyof T]: () => WriteNormalizationResult<T[K]> }): WriteNormalizationResult<T>;
 function parseFields(fields: Record<string, () => WriteNormalizationResult<unknown>>): WriteNormalizationResult<Record<string, unknown>> {
@@ -232,17 +218,13 @@ export function normalizeOptionalCheckupSource(value: unknown): WriteNormalizati
     return normalizeCheckupSource(value);
 }
 
-function normalizeObservationValue(value: unknown, allowClear = false): WriteNormalizationResult<string> {
+function normalizeObservationValue(value: unknown): WriteNormalizationResult<string> {
     if (typeof value === 'number' && Number.isFinite(value)) {
         return { ok: true, values: String(value) };
     }
     if (typeof value === 'string' && value.trim().length > 0) {
         return { ok: true, values: value.trim() };
     }
-    if (allowClear && (value === null || value === '')) {
-        return { ok: true, values: '' };
-    }
-
     return { ok: false, error: 'Invalid value field' };
 }
 
@@ -555,90 +537,35 @@ export function normalizeObservationUpdateInput(
     input: Record<string, unknown>,
     options: { allowServicePrescriptionItemLink?: boolean } = {},
 ): WriteNormalizationResult<ObservationUpdateValues> {
-    const update: ObservationUpdateValues = {};
-
-    if (Object.prototype.hasOwnProperty.call(input, 'codeSystem')) {
-        const codeSystem = normalizeObservationCodeSystem(input.codeSystem);
-        if (!codeSystem.ok) return codeSystem;
-        update.codeSystem = codeSystem.values;
-    }
-
-    const code = parseOptionalRequiredString(input.code, 'code');
-    if (!code.ok) return code;
-    if (code.values !== undefined) update.code = code.values.trim();
-
-    const display = parseOptionalRequiredString(input.display, 'display');
-    if (!display.ok) return display;
-    if (display.values !== undefined) update.display = display.values.trim();
-
-    if (Object.prototype.hasOwnProperty.call(input, 'unitSystem')) {
-        const unitSystem = normalizeObservationUnitSystem(input.unitSystem);
-        if (!unitSystem.ok) return unitSystem;
-        update.unitSystem = unitSystem.values;
-    }
-
-    const unitCode = parseOptionalRequiredString(input.unitCode, 'unitCode');
-    if (!unitCode.ok) return unitCode;
-    if (unitCode.values !== undefined) update.unitCode = unitCode.values.trim();
-
-    if (Object.prototype.hasOwnProperty.call(input, 'value')) {
-        const value = normalizeObservationValue(input.value);
-        if (!value.ok) return value;
-        update.value = value.values;
-    }
-
-    const notes = parseOptionalNullableString(input.notes, 'notes');
-    if (!notes.ok) return notes;
-    if (notes.values !== undefined) update.notes = notes.values;
-
-    const refLow = parseOptionalNullableString(input.refLow, 'refLow');
-    if (!refLow.ok) return refLow;
-    if (refLow.values !== undefined) update.refLow = refLow.values;
-
-    const refHigh = parseOptionalNullableString(input.refHigh, 'refHigh');
-    if (!refHigh.ok) return refHigh;
-    if (refHigh.values !== undefined) update.refHigh = refHigh.values;
-
-    const refText = parseOptionalNullableString(input.refText, 'refText');
-    if (!refText.ok) return refText;
-    if (refText.values !== undefined) update.refText = refText.values;
-
-    if (options.allowServicePrescriptionItemLink) {
-        const servicePrescriptionItemId = parseOptionalNullableTrimmedString(input.servicePrescriptionItemId, 'servicePrescriptionItemId');
-        if (!servicePrescriptionItemId.ok) return servicePrescriptionItemId;
-        if (servicePrescriptionItemId.values !== undefined) update.servicePrescriptionItemId = servicePrescriptionItemId.values;
-    }
-
-    const observedAt = parseOptionalDate(input.observedAt, 'observedAt');
-    if (!observedAt.ok) return observedAt;
-    if (observedAt.values !== undefined) update.observedAt = observedAt.values;
-
-    const source = normalizeOptionalCheckupSource(input.source);
-    if (!source.ok) return source;
-    if (source.values !== undefined) update.source = source.values;
-
-    const parsed = parseFields({
+    const omitted = { ok: true, values: undefined } as const;
+    const label = (field: 'code' | 'display' | 'unitCode') => {
+        const parsed = parseOptionalRequiredString(input[field], field);
+        return parsed.ok ? { ok: true as const, values: parsed.values?.trim() } : parsed;
+    };
+    const fields: { [K in keyof ObservationUpdateValues]-?: () => WriteNormalizationResult<ObservationUpdateValues[K]> } = {
+        codeSystem: () => Object.hasOwn(input, 'codeSystem') ? normalizeObservationCodeSystem(input.codeSystem) : omitted,
+        code: () => label('code'),
+        display: () => label('display'),
+        unitSystem: () => Object.hasOwn(input, 'unitSystem') ? normalizeObservationUnitSystem(input.unitSystem) : omitted,
+        unitCode: () => label('unitCode'),
+        value: () => Object.hasOwn(input, 'value') ? normalizeObservationValue(input.value) : omitted,
+        notes: () => parseOptionalNullableString(input.notes, 'notes'),
+        refLow: () => parseOptionalNullableString(input.refLow, 'refLow'),
+        refHigh: () => parseOptionalNullableString(input.refHigh, 'refHigh'),
+        refText: () => parseOptionalNullableString(input.refText, 'refText'),
+        servicePrescriptionItemId: () => options.allowServicePrescriptionItemLink
+            ? parseOptionalNullableTrimmedString(input.servicePrescriptionItemId, 'servicePrescriptionItemId') : omitted,
+        observedAt: () => parseOptionalDate(input.observedAt, 'observedAt'),
+        source: () => normalizeOptionalCheckupSource(input.source),
         updatedAt: () => parseOptionalDate(input.updatedAt, 'updatedAt'),
         deletedAt: () => parseOptionalNullableDate(input.deletedAt, 'deletedAt'),
         deletionReason: () => parseOptionalNullableString(input.deletionReason, 'deletionReason'),
-    });
+    };
+    const parsed = parseFields(fields);
     if (!parsed.ok) return parsed;
 
-    const hasDeletionReason = Object.prototype.hasOwnProperty.call(input, 'deletionReason');
-
-    if (parsed.values.updatedAt !== undefined) update.updatedAt = parsed.values.updatedAt;
-    if (parsed.values.deletedAt !== undefined) update.deletedAt = parsed.values.deletedAt;
-    if (hasDeletionReason) update.deletionReason = parsed.values.deletionReason;
-
-    if (Object.keys(update).length === 0) {
-        return { ok: false, error: 'No valid fields to update' };
-    }
-
-    return {
-        ok: true,
-        values: {
-            ...update,
-            updatedAt: update.updatedAt ?? new Date(),
-        },
-    };
+    const changes = Object.entries(parsed.values).filter(([name, value]) =>
+        name === 'deletionReason' ? Object.hasOwn(input, name) : value !== undefined);
+    if (!changes.length) return { ok: false, error: 'No valid fields to update' };
+    return { ok: true, values: { ...Object.fromEntries(changes), updatedAt: parsed.values.updatedAt ?? new Date() } };
 }

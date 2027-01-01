@@ -1,12 +1,12 @@
 /* diary-only input boundary; existing clinical normalizers remain shared and unchanged. */
 import { v4 as uuidv4 } from 'uuid';
+import { clinicalDateValue as dateValue, clinicalJsonObject as entryJsonObject, incrementableVersion as entryExpectedVersion } from './clinical-write-input';
 import { readBoundedJsonBody } from './bounded-request-body';
 import { normalizeEntryCreateInput, normalizeEntryUpdateInput } from './api-v1-clinical-write-normalization';
 
 export type EntrySurface = 'web' | 'network';
 type Invalid = { ok: false; error: string; status: 400 | 413 };
 const invalid = (error = 'Richiesta non valida.', status: 400 | 413 = 400): Invalid => ({ ok: false, error, status });
-const hasOwn = (value: Record<string, unknown>, key: string) => Object.prototype.hasOwnProperty.call(value, key);
 
 const CONTENT_FIELDS = ['type', 'title', 'date', 'content', 'setting', 'metadata', 'attachments'];
 const NETWORK_UPDATE_FIELDS = [...CONTENT_FIELDS, 'version', 'deletedAt', 'deletionReason', 'legacyRevisionProtection'];
@@ -16,10 +16,7 @@ const DELETE_FIELDS = new Set(['version', 'deletedAt', 'deletionReason']);
 const LOCAL_ENTRY_JSON_MAX_BYTES = 4_194_304;
 
 /* request-json compatibility, including duplicate-key behavior, without treating arrays as objects. */
-export function entryJsonObject(value: unknown): Record<string, unknown> | null {
-    return value !== null && typeof value === 'object' && !Array.isArray(value)
-        ? value as Record<string, unknown> : null;
-}
+export { entryJsonObject, entryExpectedVersion };
 
 export async function readEntryJsonObject(request: Request): Promise<{ ok: true; body: Record<string, unknown> } | Invalid> {
     const parsed = await readBoundedJsonBody(request, LOCAL_ENTRY_JSON_MAX_BYTES, 'request-json');
@@ -32,27 +29,16 @@ function allowed(body: Record<string, unknown>, fields: Set<string>): boolean {
     return Object.keys(body).every((key) => fields.has(key));
 }
 
-function dateValue(value: unknown, nullable = false): boolean {
-    if (nullable && (value === null || value === '')) return true;
-    if (typeof value === 'string') return value.trim().length > 0 && Number.isFinite(new Date(value).getTime());
-    return typeof value === 'number' && Number.isFinite(value) && Number.isFinite(new Date(value).getTime());
-}
-
 function validProvidedDates(body: Record<string, unknown>, names: readonly string[], nullable: readonly string[] = []): boolean {
-    return names.every((name) => !hasOwn(body, name) || dateValue(body[name], nullable.includes(name)));
-}
-
-export function entryExpectedVersion(value: unknown): number | null {
-    return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 && value < Number.MAX_SAFE_INTEGER
-        ? value : null;
+    return names.every((name) => !Object.hasOwn(body, name) || dateValue(body[name], nullable.includes(name)));
 }
 
 export function prepareEntryCreate(body: Record<string, unknown>, surface: EntrySurface, patientId: string) {
     if (!allowed(body, CREATE_FIELDS[surface])) return invalid();
-    if (hasOwn(body, 'id') && (typeof body.id !== 'string' || body.id.trim().length === 0)) return invalid('Invalid id');
+    if (Object.hasOwn(body, 'id') && (typeof body.id !== 'string' || body.id.trim().length === 0)) return invalid('Invalid id');
     if (!patientId) return invalid('Invalid patientId');
     if (!validProvidedDates(body, ['date', 'createdAt', 'updatedAt'])) return invalid('Invalid date');
-    const id = hasOwn(body, 'id') ? body.id as string : uuidv4();
+    const id = Object.hasOwn(body, 'id') ? body.id as string : uuidv4();
     const normalized = normalizeEntryCreateInput(body, { id, patientId });
     if (!normalized.ok) return invalid(normalized.error);
     return { ok: true as const, id, values: normalized.values,
@@ -65,7 +51,7 @@ export function prepareEntryUpdate(body: Record<string, unknown>, surface: Entry
     if (expectedVersion === null) return invalid('Version is required');
     if (!validProvidedDates(body, ['date', 'updatedAt', 'deletedAt'], ['deletedAt'])) return invalid('Invalid date');
     for (const name of ['type', 'content']) {
-        if (hasOwn(body, name) && typeof body[name] !== 'string') return invalid(`Invalid ${name}`);
+        if (Object.hasOwn(body, name) && typeof body[name] !== 'string') return invalid(`Invalid ${name}`);
     }
     const normalized = normalizeEntryUpdateInput(body);
     if (!normalized.ok) return invalid(normalized.error);
@@ -74,7 +60,7 @@ export function prepareEntryUpdate(body: Record<string, unknown>, surface: Entry
     if (normalized.values.deletedAt instanceof Date && !(typeof reason === 'string' && reason.trim())) return invalid('Invalid deletionReason');
     const values = normalized.values.deletedAt === null ? { ...normalized.values, deletionReason: null } : normalized.values;
     const changedFields = Object.entries(values)
-        .filter(([name, value]) => value !== undefined && (name !== 'updatedAt' || hasOwn(body, 'updatedAt')))
+        .filter(([name, value]) => value !== undefined && (name !== 'updatedAt' || Object.hasOwn(body, 'updatedAt')))
         .map(([name]) => name);
     return { ok: true as const, expectedVersion, values, changedFields };
 }

@@ -21,7 +21,7 @@ import { CDA_CF, CDA_SIGNED_FIRST_VERSION, CDA_XML, syntheticCdaPdf } from './do
 import { decideByPhysician, dossierFactFingerprint, readDossierRecord, type DossierFact, type DossierHostExtraction, type DossierRecord } from './domain/documents/dossier-import';
 import { dossierPagedMap, dossierStepId } from './domain/documents/dossier-step-map';
 import { parseDocumentParseEvidenceArtifactSnapshot } from './domain/documents/document-parse-evidence-artifact';
-import { DOSSIER_PREPARED_SCHEMA, parsePreparedExtraction, preparedFactEligible, type PreparedExtraction } from './domain/documents/dossier-prepared';
+import { DOSSIER_PREPARED_SCHEMA, dossierFieldRecheck, parsePreparedExtraction, preparedFactEligible, type PreparedExtraction } from './domain/documents/dossier-prepared';
 
 // Archivio sintetico: stessa semantica dei writer (CAS currentness, collezione osservata,
 // id duplicato 409, versione paziente). Nessun dato reale.
@@ -436,34 +436,33 @@ test('failure after the first write: partial result is declared, resume complete
     knobs.failArtifactUpdatesAfter = undefined;
     const createsBefore = counts().clinicalCreates;
     const second = await applyDossierDocument(ports, { patientId: 'pa', attachmentId, expected: document.attachment.currentness!, ...live });
-    assert.equal(second.partial, false, JSON.stringify(second));
+    assert.equal(second.partial, true, JSON.stringify(second));
+    assert.equal(second.stopped, null);
     document = (await loadPatientDossier(ports, 'pa', live.signal))!.documents[0];
-    assert.deepEqual(document.coverage, { complete: true, gaps: [] });
+    assert.deepEqual(document.coverage, { complete: false, gaps: ['apply_pending'] });
     const patient = (await ports.getPatient('pa', live.signal))!;
     assert.deepEqual(patient.exemptions, ['031']);
-    // Una sola osservazione e una sola voce di diario: la ripresa ha riletto, non riscritto.
-    assert.equal([...records.keys()].filter((key) => key.startsWith('observations:')).length, 1);
-    assert.equal([...records.keys()].filter((key) => key.startsWith('entries:')).length, 1);
+    assert.equal([...records.keys()].filter(key => key.startsWith('observations:')).length, 0);
+    assert.equal([...records.keys()].filter(key => key.startsWith('entries:')).length, 1);
     assert.ok(counts().clinicalCreates - createsBefore <= 1);
     const third = await applyDossierDocument(ports, { patientId: 'pa', attachmentId, expected: document.attachment.currentness!, ...live });
     assert.deepEqual(third.outcomes, []);
-    assert.equal(records.size, 2);
+    assert.equal(third.partial, true);
+    assert.equal(records.size, 1);
+    await saveDossierReview(ports, { patientId: 'pa', attachmentId, expected: document.attachment.currentness!, ...live,
+        change: record => ({ ...record, facts: record.facts.map(fact => fact.kind === 'observation' ? { ...fact, decision: 'rejected' } : fact) }) });
+    assert.deepEqual(defined((await loadPatientDossier(ports, 'pa', live.signal))?.documents[0]).coverage, { complete: true, gaps: [] });
 });
 
 test('uncertain outcome is reread; a 409 on an id with different content is a conflict, never success', async () => {
-    const { files, ports, records, knobs } = setup([['D/R/a.pdf', labText(CF_A)]]);
-    const [group] = await buildDossierInventory(ports, files, live);
-    const [stored] = await acquireDossierGroup(ports, { group, patientId: 'pa', confirmed: true, ...live });
-    const attachmentId = (stored as { attachmentId: string }).attachmentId;
-    const document = await acceptAll(ports, 'pa', attachmentId, (record) => ({ ...record,
-        facts: record.facts.filter((fact) => fact.kind !== 'exemption').map((fact) => fact.kind === 'observation' ? { ...fact, values: { ...fact.values, code: '2345-7', unitCode: 'mg/dL' } } : fact) }));
-    knobs.commitThenThrowOnce = 'observations';
-    const view = await loadPatientDossier(ports, 'pa', live.signal);
-    const result = await applyDossierDocument(ports, { patientId: 'pa', attachmentId, expected: view!.documents[0].attachment.currentness!, ...live });
-    const observation = result.outcomes.find((item) => item.target === 'observations')!;
-    assert.equal(observation.outcome, 'applied', 'commit-then-throw resolved by reread');
-    assert.equal([...records.keys()].filter((key) => key.startsWith('observations:')).length, 1);
-    void document;
+    const { ports, records, knobs, attachmentId } = await storedDocument(labText(CF_A));
+    const document = await acceptAll(ports, 'pa', attachmentId, record => ({ ...record,
+        facts: record.facts.filter(fact => fact.kind === 'document_entry') }));
+    knobs.commitThenThrowOnce = 'entries';
+    const result = await applyDossierDocument(ports, { patientId: 'pa', attachmentId, expected: document.attachment.currentness!, ...live });
+    assert.deepEqual(result.outcomes.map(row => [row.target, row.outcome]), [['entries', 'applied']]);
+    assert.equal(records.size, 1);
+    assert.equal(knobs.commitThenThrowOnce, undefined);
 
     // Conflitto: stesso id, contenuto diverso.
     const { files: f2, ports: p2, records: r2 } = setup([['D/R/b.pdf', labText(CF_A)]]);
@@ -602,22 +601,65 @@ test('review rejected in another client during lookup does not get applied or lo
     assert.equal(final.record.applied.some((entry) => entry.outcome === 'applied'), false);
 });
 
-test('readback with a changed measurement unit is a conflict, not a verified write', async () => {
-    const { files, ports, records } = setup([['D/R/a.pdf', labText(CF_A)]]);
+for (const state of ['same', 'absent', 'different', 'other-person', 'same-newer']) {
+    test('lo stato corrente non prova un invio senza ricevuta · ' + state, async () => {
+        const { ports, attachments, attachmentId, records, counts } = await storedDocument(labText(CF_A));
+        await acceptAll(ports, 'pa', attachmentId, record => ({ ...record,
+            facts: record.facts.filter(fact => fact.kind === 'observation').map(fact => ({ ...fact,
+                values: { ...fact.values, code: '2345-7', unitCode: 'mg/dL' } })) }));
+        const meta = defined(attachments.get(attachmentId)).meta;
+        const saved: { dossier: DossierRecord } = JSON.parse(meta.parseEvidenceArtifactSnapshot!);
+        const fact = defined(saved.dossier.facts.find(row => row.kind === 'observation'));
+        const recordId = ports.newId();
+        fact.recordId = recordId;
+        const claim = { factId: fact.factId, recordId, at: ports.now().toISOString(), factFingerprint: dossierFactFingerprint(fact) };
+        saved.dossier.pendingWrites = [claim];
+        meta.parseEvidenceArtifactSnapshot = JSON.stringify(saved);
+        if (state !== 'absent') records.set(`observations:${recordId}`, { id: recordId, patientId: 'pa', codeSystem: 'LOINC',
+            unitSystem: 'UCUM', ...fact.values, unitCode: state === 'same' ? 'mg/dL' : 'mmol/L', source: 'manual' });
+        const run = () => applyDossierDocument(ports, { patientId: 'pa', attachmentId, expected: meta.currentness!, ...live });
+        const row = records.get('observations:' + recordId);
+        if (row && state === 'other-person') { row.patientId = 'pb'; row.unitCode = 'mg/dL'; }
+        if (row && state === 'same-newer') { row.version = 97; row.unitCode = 'mg/dL'; }
+        const original = structuredClone(records);
+        const consulted: string[][] = [];
+        const read = ports.getRecord;
+        ports.getRecord = async (...args) => { consulted.push(args.slice(0, 3).map(String)); return read(...args); };
+        const first = await run();
+        const second = await run();
+        const fresh = defined((await loadPatientDossier(ports, 'pa', live.signal))?.documents[0]);
+        const ledger = fresh.record;
+        assert.equal(counts().clinicalCreates, 0);
+        assert.deepEqual(records, original);
+        for (const result of [first, second]) {
+            assert.deepEqual(result.outcomes.map(item => item.outcome), ['uncertain'], state);
+            assert.equal(result.partial, true);
+        }
+        assert.deepEqual(consulted, Array(2).fill(['observations', recordId, 'pa']));
+        assert.deepEqual(ledger.pendingWrites, [claim]);
+        assert.deepEqual(ledger.applied.map(item => item.outcome), ['uncertain']);
+    });
+}
+
+test('gli esami del documento già accettati restano in coda senza una nuova richiesta di scrittura', async () => {
+    const { files, ports, records, counts } = setup([['Q/R/lab.pdf', labText(CF_A)]]);
     const [group] = await buildDossierInventory(ports, files, live);
     const [stored] = await acquireDossierGroup(ports, { group, patientId: 'pa', confirmed: true, ...live });
     const attachmentId = (stored as { attachmentId: string }).attachmentId;
-    const document = await acceptAll(ports, 'pa', attachmentId, (record) => ({ ...record,
-        facts: record.facts.filter((fact) => fact.kind === 'observation').map((fact) => ({ ...fact,
+    const document = await acceptAll(ports, 'pa', attachmentId, record => ({ ...record,
+        facts: record.facts.filter(fact => fact.kind === 'observation').map(fact => ({ ...fact,
             values: { ...fact.values, code: '2345-7', unitCode: 'mg/dL' } })) }));
-    const create = ports.createRecord;
-    ports.createRecord = async (table, record) => {
-        await create(table, record);
-        if (table === 'observations') records.get(`${table}:${record.id}`)!.unitCode = 'mmol/L';
-    };
-    const result = await applyDossierDocument(ports, { patientId: 'pa', attachmentId, expected: document.attachment.currentness!, ...live });
-    assert.equal(result.outcomes[0].outcome, 'conflict');
-    assert.equal(result.partial, true);
+    assert.ok(document.record.facts.some(fact => fact.kind === 'observation' && fact.decision === 'accepted'));
+    for (const verifiedOnly of [true, false]) {
+        const outcome = await applyDossierDocument(ports, { patientId: 'pa', attachmentId, expected: document.attachment.currentness!, verifiedOnly, ...live });
+        assert.deepEqual(outcome.outcomes, []);
+        assert.equal(outcome.partial, true);
+        assert.equal(records.size, 0);
+        assert.equal(counts().clinicalCreates, 0);
+        const fresh = defined((await loadPatientDossier(ports, 'pa', live.signal))?.documents[0]);
+        assert.deepEqual(fresh.record, document.record);
+        assert.deepEqual(fresh.attachment.currentness, document.attachment.currentness);
+    }
 });
 
 // ---------------------------------------------------------------------------
@@ -2434,7 +2476,12 @@ test('WUL-1039: una misura già accettata dal parser richiede ancora valore, uni
         if (field === 'unitCode') fact.values.unitCode = 'g/dL';
         meta.parseEvidenceArtifactSnapshot = JSON.stringify(snapshot);
         await applyDossierDocument(ports, { patientId: 'pa', attachmentId, expected: meta.currentness!, ...live });
-        assert.equal(records.size, field === 'intact' ? 1 : 0, field);
+        const { extraction, documentDate } = snapshot.dossier;
+        assert.ok(extraction.state === 'extracted');
+        const source = labText(CF_A).replace('%PDF-1.4 sintetico\n', '');
+        const checked = dossierFieldRecheck(new Set(['031']))(fact, source, extraction.units, documentDate?.value);
+        assert.equal(checked === fact, field === 'intact', field);
+        assert.equal(records.size, 0, field);
     }
 });
 

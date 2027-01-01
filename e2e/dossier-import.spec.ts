@@ -558,26 +558,30 @@ test('Dossier: cartella sintetica, aggiornamento di una scheda, nuova scheda da 
         const aid = letter.locator('[data-testid="dossier-fact"][data-kind="prosthetic"]');
         await expect(aid.getByLabel('Codice ISO (solo se scritto)')).toHaveValue('12.06.06');
 
-        // Referto di laboratorio: codice LOINC e unità UCUM dal catalogo locale, nessun valore ricopiato a mano.
         const exams = documents.filter({ hasText: 'esami.pdf' });
         const creatinine = exams.locator('[data-testid="dossier-fact"][data-kind="observation"]').filter({ has: page.locator('input[value="Creatinina"]') });
         await expect(creatinine.getByLabel('Codice LOINC')).toHaveValue('2160-0');
         await expect(creatinine.getByLabel('Unità UCUM')).toHaveValue('mg/dL');
         await expect(creatinine.getByLabel('Data del prelievo')).toHaveValue('2025-01-10');
-        await creatinine.getByLabel('Decisione').selectOption('accepted');
+        await expect(creatinine.getByLabel('Decisione').locator('option[value="accepted"]')).toBeDisabled();
+        await expect(creatinine).toContainText('Controlla il referto e inserisci il risultato a mano in Parametri.');
+        await expect(creatinine).toHaveAttribute('data-decision', 'pending');
+        const priorMeasures = await auditSubjects(page, 'observation.created');
         await exams.locator('[data-testid="dossier-fact"][data-kind="document_entry"]').getByLabel('Decisione').selectOption('accepted');
         for (const select of await exams.getByLabel('Decisione').all()) {
             if (await select.inputValue() === 'pending') await select.selectOption('rejected');
         }
         await exams.getByLabel(/^Ho letto il testo/u).check();
         await exams.getByRole('button', { name: 'Salva revisione' }).click();
-        const apply = exams.getByRole('button', { name: 'Applica 2 fatti accettati' });
+        const apply = exams.getByRole('button', { name: 'Applica 1 fatto accettato' });
         await expect(apply).toBeEnabled();
         await apply.click();
         await expect(page.getByTestId('dossier-apply-result')).toContainText('Applicazione completata', { timeout: 30_000 });
         await expect(panel.getByTestId('dossier-document').filter({ hasText: 'esami.pdf' })).toHaveAttribute('data-complete', 'true');
         const written = (await observations(page, patientB)).filter((item) => item.patientId === patientB);
-        expect(written.map((item) => [item.code, String(item.value), item.unitCode])).toEqual([['2160-0', '0.9', 'mg/dL']]);
+        expect(written).toHaveLength(0);
+        expect(await auditSubjects(page, 'observation.created')).toEqual(priorMeasures);
+        await expect(creatinine).toHaveAttribute('data-decision', 'rejected');
 
         // Nuova scheda da documento: proposta d'identità, revisione, PIN, poi lo stesso lotto riprende sulla scheda creata.
         await expect(nuovo).toHaveAttribute('data-identity', 'unmatched_cf');
@@ -619,7 +623,8 @@ test('Dossier: cartella sintetica, aggiornamento di una scheda, nuova scheda da 
         await expect(zcase.getByTestId('dossier-known')).toHaveText('ATTENZIONE: stai importando documenti già noti. Tutti i 6 documenti sono già presenti in cartella: nulla da importare.');
         await expect(zcase.getByRole('button', { name: 'Nulla da importare', exact: true })).toBeDisabled();
         expect(await attachmentCount(page, patientB)).toBe(5);
-        expect((await observations(page, patientB)).filter((item) => item.patientId === patientB)).toHaveLength(1);
+        expect((await observations(page, patientB)).filter((item) => item.patientId === patientB)).toHaveLength(0);
+        expect(await auditSubjects(page, 'observation.created')).toEqual(priorMeasures);
 
         await expect(panel.getByTestId('dossier-document')).toHaveCount(0);
         await panel.getByLabel('Scheda', { exact: true }).selectOption(patientB);
@@ -1138,13 +1143,13 @@ const preparedWriteCases: {
         readSql: 'SELECT value, ref_low AS refLow, ref_high AS refHigh FROM observations WHERE patient_id = ? AND deleted_at IS NULL',
         cases: [
             { name: 'intervallo documentato', source: withRange, values: { ...potassium, refLow: '3,5', refHigh: '5,0' },
-                expected: [{ value: '6,5', refLow: '3,5', refHigh: '5,0' }] },
+                expected: [] },
             { name: 'intervallo diverso', source: withRange, values: { ...potassium, refLow: '6', refHigh: '8' }, expected: [] },
             { name: 'intervallo inventato', source: 'Il testo riporta Potassio 6,5 mmol/L al controllo.',
                 values: { ...potassium, refLow: '6', refHigh: '8' }, expected: [] },
             { name: 'limiti omessi', source: withRange, values: potassium, expected: [] },
             { name: 'soglia documentata', source: threshold, values: { ...creatinine, value: '<0,9' },
-                expected: [{ value: '<0,9', refLow: null, refHigh: null }] },
+                expected: [] },
             { name: 'segno omesso', source: threshold, values: { ...creatinine, value: '0,9' }, expected: [] },
         ],
     },
@@ -1203,6 +1208,10 @@ for (const { title, kind, readSql, cases } of preparedWriteCases) {
                     await expect(group.getByTestId('dossier-acquire-outcome')).toHaveText('Originale salvato e riletto identico', { timeout: 60_000 });
                     const fact = panel.locator(`[data-testid="dossier-fact"][data-kind="${kind}"][data-origin="prepared"]`);
                     await expect(fact, scenario.name).toHaveCount(1);
+                    if (kind === 'observation') {
+                        await expect(fact.getByLabel('Decisione').locator('option[value="accepted"]')).toBeDisabled();
+                        await expect(fact).toContainText('inserisci il risultato a mano');
+                    }
                     await panel.getByRole('button', { name: 'Accetta il verificato e applica', exact: true }).click();
                     await expect(panel.getByTestId('dossier-bulk-result')).toBeVisible({ timeout: 60_000 });
                     await expect(panel).toHaveAttribute('aria-busy', 'false', { timeout: 60_000 });

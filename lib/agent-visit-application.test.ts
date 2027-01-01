@@ -16,7 +16,7 @@ import { agentBase64 } from './agent-cassette-crypto';
 import { sealAgentItemNode } from '../packages/agent-client/src/cassette-crypto';
 import { encryptData, generateMasterKey } from './security/security';
 import { sealPatientDocumentFile } from './security/attachment-file-envelope';
-import { AGENT_PLAN_VERSION, agentApplicationSchema, newAgentPatientSchema, type AgentApplicationInput } from './agent-visit-application-contract';
+import { AGENT_PLAN_VERSION, agentApplicationSchema, newAgentPatientSchema, reviewedAgentApplicationSchema, type AgentApplicationInput } from './agent-visit-application-contract';
 
 const directory = mkdtempSync(join(tmpdir(), 'mediflow-agent-application-'));
 process.env.MEDIFLOW_DATA_DIR = directory;
@@ -34,9 +34,10 @@ const { withAuthenticatedAgentTransaction, AgentChannelDenied } = await import('
 const { createAgentMandateStore } = await import('./agent-mandate-store.ts');
 const { createAgentPairingStore } = await import('./agent-pairing-store.ts');
 const { createAgentCassetteStore, readAgentCassette, readAgentCassetteIndex } = await import('./agent-cassette-store.ts');
-const { AgentApplicationDenied, applyAgentVisit, agentAppliedItemIds, agentDiscardedItemIds, agentCorrectedItemIds, decideAgentVisitItem, discardAgentVisit, applyConfirmedAgentVisit, agentConfirmationPatientState, recordDeniedAgentVisitConfirmation } = await import('./agent-visit-application.ts');
+const { AgentApplicationDenied, applyAgentVisit, agentAppliedItemIds, agentDiscardedItemIds, agentCorrectedItemIds, decideAgentVisitItem, discardAgentVisit, applyConfirmedAgentVisit, agentConfirmationPatientState, incomingVisitDecisions, recordDeniedAgentVisitConfirmation } = await import('./agent-visit-application.ts');
 const { GET: readOutcome, POST: openConfirmation } = await import('../app/api/agent/v1/confirmation/route.ts');
 const { archiveGenerationForSession } = await import('./security/archive-session-generation.ts');
+const { writeAuditEventInTransaction } = await import('./security/audit.ts');
 const { readBackupAuditRows, canonicalizeBackupAuditRows } = await import('./backup-audit.ts');
 const database = dbServer.$client;
 const key = await generateMasterKey();
@@ -51,7 +52,7 @@ const snapshot = () => tables.map(table => database.prepare(`SELECT * FROM ${tab
 const version = () => (database.prepare('SELECT version FROM patients WHERE id=?').get(fixture.patientId) as { version: number }).version;
 test.after(() => { database.close(); rmSync(directory, { recursive: true, force: true }); });
 
-async function visit(provider: AgentMandateInput['provider'] = 'local', allowsClinicalEgress = false, content: 'all' | 'note' | 'transcription' | 'open' | 'empty' = 'all', depositTime = Date.now(), kitCredential?: 'initial' | 'renewed', drugName = 'Farmaco sintetico ' + randomUUID(), again?: AgentApplicationInput, sameItems = true) {
+async function visit(provider: AgentMandateInput['provider'] = 'local', allowsClinicalEgress = false, content: 'all' | 'exam' | 'note' | 'transcription' | 'open' | 'empty' = 'all', depositTime = Date.now(), kitCredential?: 'initial' | 'renewed', drugName = 'Farmaco sintetico ' + randomUUID(), again?: AgentApplicationInput, sameItems = true) {
     const keys = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
     const publicKey = agentBase64(new Uint8Array(await crypto.subtle.exportKey('raw', keys.publicKey)));
     const now = () => depositTime;
@@ -94,9 +95,10 @@ async function visit(provider: AgentMandateInput['provider'] = 'local', allowsCl
             lineItems: [{ serviceName: await field('Prima prestazione sintetica') }, { serviceName: await field('Seconda prestazione sintetica') }] } },
         { id: randomUUID(), kind: 'diagnosis', values: { diagnoses: await field([{ code: 'SYNTHETIC', description: 'Diagnosi sintetica', system: 'synthetic', date: '2026-11-17' }]) } },
         { id: randomUUID(), kind: 'exemption', values: { exemptions: await field(['SYNTHETIC']) } },
-        { id: randomUUID(), kind: 'observation', values: { codeSystem: 'LOINC', code: 'SYNTHETIC', display: 'Osservazione sintetica', unitSystem: 'UCUM', unitCode: '1', value: '1', observedAt: '2026-11-17', notes: await field('Fonte sintetica') } },
+        { id: randomUUID(), kind: 'exemption', values: { exemptions: await field(['SYNTHETIC', 'SYNTHETIC-2']) } },
     ];
-    const items = again && sameItems ? again.items : content === 'all' ? allItems : allItems.filter(item => item.kind === (content === 'open' ? 'note' : content));
+    if (content === 'exam') allItems.push({ id: randomUUID(), kind: 'observation', values: { codeSystem: 'LOINC', code: 'SYNTHETIC', display: 'Osservazione sintetica', unitSystem: 'UCUM', unitCode: '1', value: '1', observedAt: '2026-11-17', notes: await field('Fonte sintetica') } });
+    const items = again && sameItems ? again.items : content === 'all' || content === 'exam' ? allItems : allItems.filter(item => item.kind === (content === 'open' ? 'note' : content));
     const operations = { note: 'visita.nota', pdf: 'visita.allega', therapy: 'visita.proponi.terapia', service: 'visita.proponi.prestazione', diagnosis: 'visita.proponi.diagnosi', exemption: 'visita.proponi.esenzione', observation: 'visita.proponi.osservazione', transcription: 'visita.trascrizione' } as const;
     for (const item of items) receipt = database.transaction(() => store.add(principal, id, receipt.revision, {
         id: item.id, kind: item.kind, envelope: seal(item.id, item.kind), byteLength: new TextEncoder().encode(JSON.stringify({ text: 'SYNTHETIC_APPLICATION' })).length,
@@ -154,7 +156,7 @@ for (const [provider, allowsClinicalEgress] of [['local', false], ['openai', fal
         const receipt = applyAgentVisit(request, fixture.session, whole), after = snapshot();
         assert.equal(receipt.phase, 'review');
         assert.equal(receipt.allowsClinicalEgress, allowsClinicalEgress);
-        assert.deepEqual(added(after, before), [2, 2, 1, 1, 2, 1]);
+        assert.deepEqual(added(after, before), [2, 2, 1, 1, 2, 0]);
         assert.deepEqual(agentAppliedItemIds(f.id).sort(), whole.items.map(item => item.id).sort());
         const audit = database.prepare('SELECT * FROM audit_events WHERE event_id=?').get(receipt.eventId) as Record<string, string>;
         assert.equal(audit.model_provider, provider);
@@ -166,7 +168,7 @@ for (const [provider, allowsClinicalEgress] of [['local', false], ['openai', fal
 }
 
 test('compound agent review rejects literal locked fields before its first archive write', async t => {
-    const f = await visit();
+    const f = await visit('local', false, 'exam');
     const whole = f.whole();
     const read = () => {
         const independent = new Database(join(directory, 'medical.db'), { readonly: true });
@@ -251,7 +253,7 @@ test('one explicit review commits all structured proposals, service lines and pr
     const before = snapshot(), input = f.whole();
     const receipt = applyAgentVisit(request, fixture.session, input);
     const after = snapshot();
-    assert.deepEqual(added(after, before), [2, 2, 1, 1, 2, 1]);
+    assert.deepEqual(added(after, before), [2, 2, 1, 1, 2, 0]);
     assert.equal((after[0].at(-1) as { recorded_by: string }).recorded_by, 'Medico Sintetico');
     assert.equal(agentAppliedItemIds(f.id).length, 9);
     assert.ok(!readAgentCassetteIndex(database, fixture.session.userId, null).visits.some(row => row.id === f.id));
@@ -265,6 +267,99 @@ test('one explicit review commits all structured proposals, service lines and pr
     assert.deepEqual(canonicalizeBackupAuditRows(JSON.parse(JSON.stringify(readBackupAuditRows(database)))), readBackupAuditRows(database));
     assert.equal(applyAgentVisit(request, fixture.session, input).eventId, receipt.eventId);
     assert.deepEqual(snapshot(), after);
+});
+
+const observations = (patientId: string) => database.prepare('SELECT id, value FROM observations WHERE patient_id=?').all(patientId).map(row => {
+    assert.ok(row && typeof row === 'object' && 'id' in row && typeof row.id === 'string' && 'value' in row && typeof row.value === 'string');
+    return { id: row.id, value: row.value };
+});
+async function examVisit() {
+    const f = await visit('local', false, 'exam'), whole = f.whole();
+    const exam = whole.items.find(item => item.kind === 'observation') ?? assert.fail('missing exam');
+    const rest = whole.items.filter(item => item !== exam);
+    const single = (decision: 'keep' | 'correct', patientId: string, expectedVersion: number, item = exam) => decideAgentVisitItem(request, fixture.session,
+        { visitId: f.id, cassetteRevision: whole.cassetteRevision, patientId, expectedVersion, decision, item });
+    return { f, whole, exam, rest, single };
+}
+const keepAll = (items: readonly { id: string }[], decision: 'keep' | 'correct' = 'keep') => items.map(({ id }) => ({ itemId: id, decision }));
+
+test('R2, esami: nessuna forma di gruppo scrive un esame, e il rifiuto non lascia scheda, righe o audit', async () => {
+    const ambulatoryId = 'synthetic-exam-clinic';
+    database.prepare('INSERT INTO ambulatories (id, name) VALUES (?, ?)').run(ambulatoryId, 'Ambulatorio sintetico');
+    const { f, whole, exam, rest } = await examVisit();
+    const newPatient = { ambulatoryId, taxCode: demoIdentifier(12), firstName: 'Qax', lastName: 'Sintetica', birthDate: null };
+    const created = { ...whole, patientId: f.id, expectedVersion: 1, newPatient };
+    const group = () => ({ applicationId: randomUUID(), deferredItemIds: [] });
+    const forms = {
+        'client precedente senza decisioni': whole,
+        'decisioni keep generate per ogni voce': { ...whole, ...group(), decisions: keepAll(whole.items) },
+        'keep dichiarato sul solo esame': { ...whole, ...group(), decisions: keepAll([exam]) },
+        'correct dichiarato sul solo esame': { ...whole, ...group(), decisions: keepAll([exam], 'correct') },
+        'solo esame con le altre voci rimandate': { ...whole, ...group(), items: [exam], deferredItemIds: rest.map(item => item.id) },
+        'scheda nuova senza decisioni': created,
+        'scheda nuova con keep per ogni voce': { ...created, decisions: keepAll(whole.items) },
+        'scheda nuova con correct sull’esame': { ...created, ...group(), decisions: keepAll([exam], 'correct') },
+    };
+    const before = snapshot(), written = database.prepare('SELECT total_changes()').pluck().get();
+    for (const [form, input] of Object.entries(forms)) {
+        assert.throws(() => applyAgentVisit(request, fixture.session, input, ambulatoryId),
+            (error: unknown) => error instanceof AgentApplicationDenied && error.status === 409, form);
+        assert.deepEqual(snapshot(), before, form);
+        assert.equal(database.prepare('SELECT total_changes()').pluck().get(), written, form);
+    }
+    const { plan, grant } = await nativeApproval(f);
+    assert.throws(() => applyConfirmedAgentVisit(request, fixture.session, plan, grant), /AGENT_APPLICATION_DENIED/);
+    assert.deepEqual(snapshot(), before);
+    assert.deepEqual(await ask(f.token, f.id), { status: 'waiting', outcome: counts('in_attesa', 0, 0, 0, whole.items.length) });
+    assert.equal(applyAgentVisit(request, fixture.session, { ...created, applicationId: randomUUID(), items: rest, deferredItemIds: [exam.id] }, ambulatoryId).status, 'applied');
+});
+
+for (const decision of ['keep', 'correct', 'discard'] as const) test('R2, esami: il gruppo entra senza l’esame, che resta in attesa e si decide da solo: ' + decision, async () => {
+    const { f, whole, exam, rest, single } = await examVisit();
+    const input = { ...whole, applicationId: randomUUID(), items: rest, deferredItemIds: [exam.id] }, before = snapshot();
+    const receipt = applyAgentVisit(request, fixture.session, input);
+    assert.deepEqual(added(snapshot(), before), [2, 2, 1, 1, 2, 0]);
+    assert.deepEqual((await ask(f.token, f.id)).outcome, counts('parziale', rest.length, 0, 0, 1));
+    const grouped = snapshot();
+    assert.deepEqual(applyAgentVisit(request, fixture.session, input), receipt);
+    assert.throws(() => applyAgentVisit(request, fixture.session, { ...whole, expectedVersion: receipt.patientVersion, items: [exam] }), /AGENT_APPLICATION_DENIED/);
+    assert.deepEqual(snapshot(), grouped);
+    if (decision === 'discard') decideAgentVisitItem(request, fixture.session, { visitId: f.id, cassetteRevision: whole.cassetteRevision, decision, itemId: exam.id, kind: exam.kind });
+    else single(decision, fixture.patientId, receipt.patientVersion, decision === 'correct' ? { ...exam, values: { ...exam.values, value: '2' } } : exam);
+    assert.deepEqual(observations(fixture.patientId).filter(row => row.id === exam.id),
+        decision === 'discard' ? [] : [{ id: exam.id, value: decision === 'correct' ? '2' : '1' }]);
+    assert.deepEqual((await ask(f.token, f.id)).outcome, counts('registrata', rest.length + Number(decision !== 'discard'), Number(decision === 'correct'), Number(decision === 'discard'), 0));
+});
+
+test('R2, esami: un gruppo con esame già registrato in passato si riconosce senza riscrivere, uno diverso no', async () => {
+    const { f, whole, exam, rest, single } = await examVisit();
+    const group = applyAgentVisit(request, fixture.session, { ...whole, applicationId: randomUUID(), items: rest, deferredItemIds: [exam.id] });
+    const { patientVersion } = single('keep', fixture.patientId, group.patientVersion);
+    assert.ok(patientVersion);
+    const eventId = dbServer.transaction(tx => writeAuditEventInTransaction(tx, { eventType: 'agent.visit.applied', outcome: 'success', actorType: 'user', actorRef: fixture.session.userId,
+        sourceSurface: 'agent', archiveGeneration: f.generation, requestId: 'review:' + whole.patientId, subjectType: 'agent_operation', subjectRef: f.id,
+        agentProvenance: { proposerRef: f.principal.agentRef, mandateRef: f.mandate.id, modelProvider: 'local' },
+        redactedMetadata: { reasonCode: digest(JSON.stringify(reviewedAgentApplicationSchema.parse(whole))), resourceVersion: patientVersion, counts: whole.items.length, flags: ['review', 'cassette_complete'] } }));
+    const past = snapshot(), receipt = applyAgentVisit(request, fixture.session, whole);
+    assert.deepEqual([receipt.eventId, receipt.itemCount, receipt.patientVersion], [eventId, whole.items.length, patientVersion]);
+    assert.throws(() => applyAgentVisit(request, fixture.session, { ...whole, items: [...rest, { ...exam, values: { ...exam.values, value: '9' } }] }), /AGENT_APPLICATION_DENIED/);
+    assert.deepEqual(snapshot(), past);
+});
+
+test('R2, esami: scheda nuova con l’esame rimandato o scartato, poi il gesto sulla singola voce', async () => {
+    const ambulatoryId = 'synthetic-exam-new-chart';
+    database.prepare('INSERT INTO ambulatories (id, name) VALUES (?, ?)').run(ambulatoryId, 'Ambulatorio sintetico');
+    for (const [discard, taxCode] of [[false, demoIdentifier(13)], [true, demoIdentifier(14)]] as const) {
+        const { f, whole, exam, rest, single } = await examVisit();
+        const newPatient = { ambulatoryId, taxCode, firstName: discard ? 'Qax' : 'Zud', lastName: 'Sintetica', birthDate: null };
+        const receipt = applyAgentVisit(request, fixture.session, { ...whole, patientId: f.id, expectedVersion: 1, newPatient, items: rest,
+            ...(discard ? { decisions: [{ itemId: exam.id, decision: 'discard' }] } : { applicationId: randomUUID(), deferredItemIds: [exam.id] }) }, ambulatoryId);
+        assert.deepEqual(observations(f.id), []);
+        assert.equal(readAgentCassetteIndex(database, fixture.session.userId, null).visits.some(row => row.id === f.id), !discard);
+        if (discard) continue;
+        assert.equal(single('keep', f.id, receipt.patientVersion).visitState, 'applied');
+        assert.deepEqual(observations(f.id), [{ id: exam.id, value: '1' }]);
+    }
 });
 
 test('review before the corrected deposit closes prevents the replacement; review after it closes writes nothing', async () => {
@@ -336,10 +431,8 @@ test('failure of every audit position rolls back the whole review and its consum
     assert.equal(withFault(expectedAuditCount, 'BEFORE', () => applyAgentVisit(request, fixture.session, input).status), 'applied');
 });
 
-test('native approval commits and audits exactly one plan, and a valid proof cannot be reused or moved', async () => {
-    assert.equal(typeof applyConfirmedAgentVisit, 'function');
+async function nativeApproval(f: Awaited<ReturnType<typeof visit>>) {
     const { createVisitConfirmationChallenge } = await import('./agent-visit-confirmation-proof');
-    const f = await visit(), stranger = await visit();
     const plan = agentApplicationSchema.parse(f.whole());
     const reference = randomUUID();
     const keys = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
@@ -353,8 +446,14 @@ test('native approval commits and audits exactly one plan, and a valid proof can
     const policy = 'biometrics-or-companion' as const;
     const proof = { policy, signature: sign('sha256', Buffer.from(challenge.bytes + '\n' + policy),
         { key: keys.privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64') };
+    return { createVisitConfirmationChallenge, plan, reference, publicKey, binding, presentation, policy, proof, grant: { challenge, proof, assertLive() {} } };
+}
+
+test('native approval commits and audits exactly one plan, and a valid proof cannot be reused or moved', async () => {
+    assert.equal(typeof applyConfirmedAgentVisit, 'function');
+    const f = await visit(), stranger = await visit();
+    const { createVisitConfirmationChallenge, plan, reference, publicKey, binding, presentation, policy, proof, grant } = await nativeApproval(f);
     const before = snapshot();
-    const grant = { challenge, proof, assertLive() {} };
     assert.throws(() => applyConfirmedAgentVisit(request, fixture.session, { ...plan, applicationId: randomUUID(),
         deferredItemIds: [plan.items[0]!.id], items: plan.items.slice(1) }, grant), /AGENT_APPLICATION_DENIED/);
     assert.throws(() => applyConfirmedAgentVisit(request, fixture.session, plan, { ...grant, proof: { policy, signature: '' } }));
@@ -374,7 +473,7 @@ test('native approval commits and audits exactly one plan, and a valid proof can
 
     const result = applyConfirmedAgentVisit(request, fixture.session, plan, grant);
     const after = snapshot();
-    assert.deepEqual(added(after, before), [2, 2, 1, 1, 2, 1]);
+    assert.deepEqual(added(after, before), [2, 2, 1, 1, 2, 0]);
     for (const id of [reference, f.id]) assert.deepEqual(await ask(f.token, id),
         { status: 'applied', outcome: counts('registrata', 9, 0, 0, 0) });
     assert.deepEqual(await ask(stranger.token, reference), unverified);
@@ -661,6 +760,132 @@ test('disconnect preserves physician review of completed initial and renewed dep
     }
 });
 
+const attempt = <T>(send: () => T): { value: T } | { denied: number } => {
+    try { return { value: send() }; } catch (error) {
+        if (error instanceof AgentApplicationDenied) return { denied: error.status };
+        throw error;
+    }
+};
+
+test('CassetteReviewExpiry: scadenza, scollegamento e fine sessione in ogni ordine con gruppo, voce singola e risposta persa', async t => {
+    database.exec('SAVEPOINT review_authority');
+    t.after(() => { database.exec('ROLLBACK TO review_authority; RELEASE review_authority'); });
+    database.prepare("UPDATE users SET role='admin' WHERE id=?").run(fixture.session.userId);
+    const f = await visit('openai', true, 'exam', Date.now(), 'initial'), whole = f.whole(), actor = fixture.session.userId;
+    const exam = whole.items.find(item => item.kind === 'observation')!, dropped = whole.items.find(item => item.kind === 'service')!;
+    const kept = whole.items.filter(item => item !== exam && item !== dropped), sealed = readAgentCassette(database, f.id, actor);
+    const start = Date.now();
+    let elapsed = 0;
+    t.mock.method(Date, 'now', () => start + elapsed);
+    type Sent = { input: object; receipt: ReturnType<typeof applyAgentVisit> };
+    type State = { expired: boolean; revoked: boolean; ended: boolean; decided: string[]; sent?: Sent };
+    const observed: Array<{ expired: boolean; revoked: boolean; ended: boolean; action: 'whole' | 'item' | 'deposit'; admitted: boolean }> = [];
+    const reached = new Set<string>();
+    const explore = (state: State) => {
+        const { expired, revoked, ended, decided, sent } = state, label = JSON.stringify({ expired, revoked, ended, decided });
+        if (reached.has(label)) return;
+        reached.add(label);
+        const session = { ...fixture.session, expiresAt: ended ? Date.now() : Number.MAX_SAFE_INTEGER };
+        const authority = { expired, revoked, ended }, stable = snapshot();
+        const group = (extra: object) => ({ ...whole, expectedVersion: version(), applicationId: randomUUID(), deferredItemIds: [], ...extra });
+        const inside = (run: () => void) => {
+            const before = elapsed;
+            database.exec('SAVEPOINT step');
+            try { run(); } finally { elapsed = before; database.exec('ROLLBACK TO step; RELEASE step'); }
+        };
+        assert.deepEqual(attempt(() => applyAgentVisit(request, session, group({ items: whole.items }))), { denied: ended ? 403 : 409 }, 'un gruppo non scrive un esame: ' + label);
+        if (sent) {
+            assert.deepEqual(attempt(() => applyAgentVisit(request, session, sent.input)), ended ? { denied: 403 } : { value: sent.receipt }, 'la ripetizione restituisce la stessa ricevuta: ' + label);
+            const { eventId, patientVersion, applicationDigest, itemCount } = sent.receipt;
+            assert.deepEqual(incomingVisitDecisions(f.id).applications.filter(proof => proof.applicationDigest === applicationDigest), [{ eventId, patientVersion, applicationDigest, itemCount }], 'la prova della risposta persa resta leggibile: ' + label);
+        }
+        assert.deepEqual(snapshot(), stable, label);
+        assert.deepEqual(readAgentCassette(database, f.id, actor), sealed, label);
+
+        inside(() => {
+            const visitId = randomUUID(), anchor = sealAgentItemNode(f.mandate.publicKey, { mandateRef: f.mandate.id, visitId, itemId: visitId, kind: 'anchor' }, Buffer.from('synthetic anchor'));
+            const call = syntheticLoopbackRequest('http://127.0.0.1/api/agent/v1/visits', { method: 'POST', headers: { authorization: 'Bearer ' + f.token } });
+            const open = () => withAuthenticatedAgentTransaction(database, call, 'visita.apri', principal => createAgentCassetteStore(database).open(principal, visitId, anchor));
+            if (expired || revoked) assert.throws(open, (error: unknown) => error instanceof AgentChannelDenied && error.status === 401, 'nessun deposito dopo scadenza o scollegamento: ' + label);
+            else open();
+            const admitted = Boolean(readAgentCassette(database, visitId, actor));
+            assert.equal(admitted, !expired && !revoked, label);
+            observed.push({ ...authority, action: 'deposit', admitted });
+        });
+
+        const review = (action: 'whole' | 'item', event: string, send: () => Sent | undefined) => inside(() => {
+            const answer = attempt(send), admitted = 'value' in answer;
+            observed.push({ ...authority, action, admitted });
+            assert.deepEqual(admitted ? null : answer, ended ? { denied: 403 } : null, 'la revisione esplicita dipende solo dalla sessione del medico: ' + event + label);
+            if (!admitted) return assert.deepEqual(snapshot(), stable, event + label);
+            explore({ ...state, decided: [...decided, event], ...(answer.value && { sent: answer.value }) });
+        });
+        const examDecided = decided.some(event => event !== 'group');
+        if (!decided.includes('group')) review('whole', 'group', () => {
+            const input = group({ items: kept, deferredItemIds: examDecided ? [] : [exam.id], decisions: [{ itemId: dropped.id, decision: 'discard' }] });
+            return { input, receipt: applyAgentVisit(request, session, input) };
+        });
+        if (!examDecided) for (const decision of ['keep', 'discard'] as const) review('item', decision, () => {
+            const target = { visitId: f.id, cassetteRevision: whole.cassetteRevision, decision };
+            decideAgentVisitItem(request, session, decision === 'discard' ? { ...target, itemId: exam.id, kind: exam.kind }
+                : { ...target, patientId: fixture.patientId, expectedVersion: version(), item: exam });
+            return undefined;
+        });
+        if (!expired) inside(() => { elapsed = f.mandate.expiresAt - start; explore({ ...state, expired: true }); });
+        if (!revoked) inside(() => { f.kit.disconnect(actor, f.generation, f.principal.agentRef); explore({ ...state, revoked: true }); });
+        if (!ended) explore({ ...state, ended: true });
+    };
+    explore({ expired: false, revoked: false, ended: false, decided: [] });
+    assert.equal(reached.size, 64);
+    for (const action of ['whole', 'item'] as const) assert.ok(observed.some(row => row.action === action && row.expired && row.revoked && row.admitted));
+});
+
+for (const [name, target] of Object.entries({ nessuna: null, 'gruppo sulla scheda presentata': 'shown', 'gruppo su un’altra scheda': 'other',
+    'Tieni sulla scheda presentata': 'shown', 'Tieni su un’altra scheda': 'other', Scarta: null }))
+    test('FirstVisitRecipient: decisione arrivata fra presentazione e conferma nativa: ' + name, async t => {
+        database.exec('SAVEPOINT first_recipient');
+        t.after(() => { database.exec('ROLLBACK TO first_recipient; RELEASE first_recipient'); });
+        const shown = fixture.patientId, other = randomUUID();
+        dbServer.insert(patients).values({ id: other, firstName: 'Seconda', lastName: 'Sintetica', taxCode: 'SYNTHETIC-' + other }).run();
+        const chart = (id: string) => database.prepare<[string], { version: number }>('SELECT * FROM patients WHERE id=?').get(id)!;
+        const f = await visit(), whole = f.whole(), [note, ...rest] = whole.items, { plan, grant } = await nativeApproval(f);
+        assert.ok(note);
+        const group = (patientId: string, items: AgentApplicationInput['items'], deferred: AgentApplicationInput['items'] = []) => {
+            const input = { ...whole, patientId, expectedVersion: chart(patientId).version, applicationId: randomUUID(), items, deferredItemIds: deferred.map(item => item.id) };
+            return () => applyAgentVisit(request, fixture.session, input);
+        };
+        const single = (input: object) => () => decideAgentVisitItem(request, fixture.session, { visitId: f.id, cassetteRevision: whole.cassetteRevision, ...input });
+        const native = () => applyConfirmedAgentVisit(request, fixture.session, plan, grant);
+        const refused = (send: () => unknown, message: string) => {
+            const before = snapshot();
+            assert.ok('denied' in attempt(send), message);
+            assert.deepEqual(snapshot(), before, message);
+        };
+        const recipients = () => [...new Set(['entries', 'attachments', 'therapies', 'service_prescriptions'].flatMap(table => whole.items.flatMap(({ id }) =>
+            database.prepare<[string], string>(`SELECT patient_id FROM ${table} WHERE id=?`).pluck().all(id))))];
+
+        if (name === 'nessuna') {
+            const untouched = chart(other);
+            assert.equal(native().status, 'applied');
+            assert.deepEqual([recipients(), chart(other)], [[shown], untouched]);
+            refused(group(other, whole.items), 'dopo la conferma nessuna voce raggiunge un’altra scheda');
+            return refused(native, 'la conferma nativa vale una volta');
+        }
+        const chosen = target === 'other' ? other : shown;
+        const decide = name === 'Scarta' ? single({ decision: 'discard', itemId: note.id, kind: note.kind })
+            : name.startsWith('Tieni') ? single({ decision: 'keep', patientId: chosen, expectedVersion: chart(chosen).version, item: note }) : group(chosen, [note], rest);
+        const receipt = decide();
+        refused(native, 'il piano presentato prima della decisione non scrive');
+        const settled = snapshot();
+        assert.deepEqual(decide(), receipt);
+        assert.deepEqual(snapshot(), settled, 'la ripetizione dopo una risposta persa non scrive');
+        const recipient = target ? chosen : other, stranger = recipient === shown ? other : shown, untouched = chart(stranger);
+        if (target) refused(group(stranger, rest), 'le voci rimaste seguono la prima scheda');
+        group(recipient, rest)();
+        assert.deepEqual([recipients(), chart(stranger)], [[recipient], untouched]);
+        refused(native, 'il piano resta inutilizzabile a visita conclusa');
+    });
+
 test('Web: partizione esatta, retry e secondo gruppo della stessa visita', async () => {
     const plan = (await visit()).whole();
     const deferredItemIds = plan.items.slice(3).map(item => item.id);
@@ -685,6 +910,28 @@ test('Web: partizione esatta, retry e secondo gruppo della stessa visita', async
     applyAgentVisit(request, fixture.session, { ...next, applicationId: randomUUID() });
     assert.equal(agentAppliedItemIds(plan.visitId).length, plan.items.length);
     assert.deepEqual(applyAgentVisit(request, fixture.session, first), receipt);
+});
+
+test('la prova di un gruppo resta legata alla sua richiesta e alla versione scritta, anche dopo altre modifiche', async () => {
+    const plan = (await visit('local', false, 'exam')).whole(), proofs = () => incomingVisitDecisions(plan.visitId).applications;
+    const requestDigest = (input: object) => digest(JSON.stringify(reviewedAgentApplicationSchema.parse(JSON.parse(JSON.stringify(input)))));
+    const groups = [{ ...plan, applicationId: randomUUID(), items: plan.items.slice(0, 2), deferredItemIds: plan.items.slice(2).map(item => item.id) }];
+    assert.throws(() => applyAgentVisit(request, fixture.session, { ...groups[0], expectedVersion: plan.expectedVersion + 1 }), /AGENT_APPLICATION_DENIED/);
+    assert.deepEqual(proofs(), []);
+    const first = applyAgentVisit(request, fixture.session, groups[0]);
+    const kept = plan.items.find(item => item.kind === 'observation')!;
+    const single = decideAgentVisitItem(request, fixture.session, { visitId: plan.visitId, cassetteRevision: plan.cassetteRevision, patientId: plan.patientId,
+        expectedVersion: first.patientVersion, decision: 'keep', item: kept });
+    groups.push({ ...plan, expectedVersion: single.patientVersion!, applicationId: randomUUID(), items: plan.items.slice(2).filter(item => item !== kept), deferredItemIds: [] });
+    const second = applyAgentVisit(request, fixture.session, groups[1]);
+    assert.deepEqual([first.applicationDigest, second.applicationDigest], groups.map(requestDigest));
+    const expected = [first, second].map(({ eventId, patientVersion, applicationDigest, itemCount }) => ({ eventId, patientVersion, applicationDigest, itemCount }));
+    assert.deepEqual(proofs(), expected);
+    assert.ok(first.patientVersion < second.patientVersion);
+    database.prepare('UPDATE patients SET version=version+1 WHERE id=?').run(plan.patientId);
+    assert.deepEqual(proofs(), expected);
+    for (const other of [{ patientId: randomUUID() }, { items: plan.items.slice(0, 1) }, { expectedVersion: plan.expectedVersion + 1 }, { applicationId: randomUUID() }])
+        assert.ok(!proofs().some(proof => proof.applicationDigest === requestDigest({ ...groups[0], ...other })));
 });
 
 test('scheda nuova in due gruppi e sospensione sulla riga con la versione letta', async () => {

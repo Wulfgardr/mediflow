@@ -5,7 +5,7 @@ import { MeasureTrend, measureSeries } from '@/components/measure-trend';
 import PrivacyBlur from '@/components/privacy-blur';
 import { usePrivacyOptional } from '@/components/privacy-provider';
 import styles from './clinical-register.module.css';
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Observation } from '@/lib/db';
 import { Button } from '@/components/ui/button';
 import { ChoiceField } from '@/components/choice-field';
@@ -15,7 +15,7 @@ import { CollapsibleSection } from '@/components/kree8/collapsible-section';
 import { formatCountLabel } from '@/lib/format-count';
 import { v4 as uuidv4 } from 'uuid';
 import { Activity, Minus, MoreHorizontal, Plus, TrendingDown, TrendingUp } from 'lucide-react';
-import { ApiConflictError, db } from '@/lib/db';
+import { ApiConflictError, db, ObservationRefusedError } from '@/lib/db';
 import { notifyDbChange } from '@/lib/live-query';
 import { formatMeasureValue, formatUnitForDisplay, searchStaticTerminology } from '@/lib/terminology';
 import { classifyObservationRange, formatReferenceRange, measuredChange, SIGNAL_LABELS, storedNumber, typedNumberProblem } from '@/lib/observation-range';
@@ -23,7 +23,6 @@ import { observationSeriesKey, projectQuadroMeasures } from '@/lib/patient-quadr
 import {
     applyObservationPrefill,
     type ObservationPrefill,
-    type ServicePrescriptionItemLink,
 } from '@/lib/observation-prefill';
 import { useToast } from '@/components/ui/toast-provider';
 import { useConfirm } from '@/components/ui/confirm-dialog';
@@ -35,6 +34,9 @@ function toLocalDateTimeInput(date: Date): string {
     return new Date(date.getTime() - offsetMs).toISOString().slice(0, 16);
 }
 
+const dayLabel = (date: Date, before = '', options?: Intl.DateTimeFormatOptions) =>
+    Number.isNaN(date.getTime()) ? 'senza data valida' : before + date.toLocaleDateString('it-IT', options);
+
 const DEFAULT_OBSERVATION_CODE = '8480-6';
 const DEFAULT_OBSERVATION_UNIT = 'mm[Hg]';
 
@@ -44,12 +46,7 @@ const signalStyle: Record<string, string | undefined> = { alto: styles.critical,
 
 export type { ObservationPrefill } from '@/lib/observation-prefill';
 
-export default function ObservationManager({
-    records, observationsLoading, observationsError, refresh,
-    patientId,
-    prefill,
-    surfaceClassName = '',
-}: {
+type ObservationManagerProps = {
     records: Observation[] | undefined;
     observationsLoading: boolean;
     observationsError: unknown;
@@ -57,7 +54,18 @@ export default function ObservationManager({
     patientId: string;
     prefill?: ObservationPrefill;
     surfaceClassName?: string;
-}) {
+};
+
+export default function ObservationManager(props: ObservationManagerProps) {
+    return <PatientObservations key={props.patientId} {...props} />;
+}
+
+function PatientObservations({
+    records, observationsLoading, observationsError, refresh,
+    patientId,
+    prefill,
+    surfaceClassName = '',
+}: ObservationManagerProps) {
     const { showToast } = useToast();
     const isPrivacyMode = usePrivacyOptional()?.isPrivacyMode;
     const confirm = useConfirm();
@@ -69,11 +77,14 @@ export default function ObservationManager({
     // S6: range di riferimento del referto (opzionali). Se assenti, nessun flag.
     const [refLow, setRefLow] = useState('');
     const [refHigh, setRefHigh] = useState('');
-    const [servicePrescriptionItemId, setServicePrescriptionItemId] = useState<string | undefined>();
-    const [servicePrescriptionItem, setServicePrescriptionItem] = useState<ServicePrescriptionItemLink | undefined>();
+    const [{ servicePrescriptionItemId, servicePrescriptionItem }, setService] = useState<Partial<ObservationPrefill>>({});
     const [isSaving, setIsSaving] = useState(false);
     const [numberError, setNumberError] = useState<{ field: string; message: ReactNode } | null>(null);
     const initialObservedAt = useRef(observedAt);
+    const [uncertainId, setUncertainId] = useState<string | undefined>();
+    const locked = isSaving || uncertainId !== undefined;
+    const receivedPrefill = useRef<ObservationPrefill>(undefined);
+    const waitingPrefill = useRef<ObservationPrefill>(undefined);
     const formRef = useRef<HTMLFormElement>(null);
     const creationRef = useRef<HTMLButtonElement>(null);
     const formId = useId();
@@ -98,38 +109,42 @@ export default function ObservationManager({
     const ucumOptions = useMemo(() => searchStaticTerminology('UCUM', '', 500), []);
 
     const hasPendingObservation = Boolean(
-        value.trim()
-        || notes.trim()
-        || refLow.trim()
-        || refHigh.trim()
+        [value, notes, refLow, refHigh].some(typed => typed.trim())
         || code !== DEFAULT_OBSERVATION_CODE
         || unitCode !== DEFAULT_OBSERVATION_UNIT
         || observedAt !== initialObservedAt.current
         || servicePrescriptionItemId
-        || servicePrescriptionItem,
+        || servicePrescriptionItem
+        || uncertainId,
     );
     useRuntimeTwinPendingForm(formOpen || hasPendingObservation);
 
-    useEffect(() => {
-        if (!prefill) return;
-        const applied = applyObservationPrefill(prefill, loincOptions);
+    const applyPrefill = useCallback((next: ObservationPrefill) => {
+        const applied = applyObservationPrefill(next, loincOptions);
+        waitingPrefill.current = undefined;
         setCode(applied.code);
         setUnitCode(applied.unitCode);
-        setServicePrescriptionItemId(applied.servicePrescriptionItemId);
-        setServicePrescriptionItem(applied.servicePrescriptionItem);
+        setService(next);
+    }, [loincOptions]);
+
+    useEffect(() => {
+        if (!prefill || receivedPrefill.current === prefill) return;
+        receivedPrefill.current = prefill;
+        if (locked) waitingPrefill.current = prefill;
+        else applyPrefill(prefill);
         setFormOpen(true);
         setFormFocusRequest(request => request + 1);
-    }, [loincOptions, prefill]);
+    }, [applyPrefill, locked, prefill]);
 
     const toggleGroup = (update: typeof setOpenGroups, seriesKey: string) =>
         update((prev) => {
             const next = new Set(prev);
-            if (next.has(seriesKey)) next.delete(seriesKey);
-            else next.add(seriesKey);
+            if (!next.delete(seriesKey)) next.add(seriesKey);
             return next;
         });
     /* Precompila il form con questo analita e porta il focus al primo campo. */
     const prefillGroup = (analyteCode: string, unit: string) => {
+        waitingPrefill.current = undefined;
         setCode(analyteCode);
         if (unit) setUnitCode(unit);
         setFormOpen(true);
@@ -141,23 +156,18 @@ export default function ObservationManager({
     const italianLoincLabel = (analyteCode: string, fallback: string) =>
         loincOptions.find((item) => item.code === analyteCode)?.displayIt ?? fallback;
 
-    const observations = useMemo(() => records?.slice()
-        .sort((a, b) => new Date(b.observedAt).getTime() - new Date(a.observedAt).getTime()), [records]);
+    const observations = useMemo(() => records
+        ?.map(item => ({ ...item, observedAt: new Date(item.observedAt ?? NaN) }))
+        .sort((a, b) => Number(Number.isNaN(a.observedAt.getTime())) - Number(Number.isNaN(b.observedAt.getTime()))
+            || b.observedAt.getTime() - a.observedAt.getTime()), [records]);
 
     const groups = useMemo(() => {
         if (!observations) return undefined;
-        const bySeries = new Map<string, Pick<Observation, 'code' | 'display' | 'unitCode' | 'codeSystem'> & { key: string; regionId: string; latest: Observation; items: Observation[] }>();
-        for (const observation of observations) {
-            const key = observationSeriesKey(observation);
-            const group = bySeries.get(key);
-            if (group) {
-                group.items.push(observation);
-            } else {
-                const { code, display, unitCode, codeSystem } = observation;
-                bySeries.set(key, { key, regionId: `param-region-${encodeURIComponent(key)}`, code, display, unitCode, codeSystem, latest: observation, items: [observation] });
-            }
-        }
-        return Array.from(bySeries.values());
+        return Array.from(Map.groupBy(observations, observationSeriesKey), ([key, items]) => {
+            const latest = items[0]!;
+            const { code, display, unitCode, codeSystem } = latest;
+            return { key, regionId: `param-region-${encodeURIComponent(key)}`, code, display, unitCode, codeSystem, latest, items };
+        });
     }, [observations]);
 
     useEffect(() => {
@@ -171,24 +181,10 @@ export default function ObservationManager({
        per leggere insieme le misure dello stesso prelievo. Giorni piu recenti in
        cima; dentro il giorno, misure per ora decrescente. Chiave = data locale
        (non UTC) cosi non slitta a cavallo di mezzanotte. */
-    const byDay = useMemo(() => {
-        if (!observations) return undefined;
-        const dayKey = (date: Date) =>
-            `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-        const byKey = new Map<string, { key: string; date: Date; items: Observation[] }>();
-        for (const observation of observations) {
-            const date = new Date(observation.observedAt);
-            if (Number.isNaN(date.getTime())) continue;
-            const key = dayKey(date);
-            const bucket = byKey.get(key);
-            if (bucket) {
-                bucket.items.push(observation);
-            } else {
-                byKey.set(key, { key, date, items: [observation] });
-            }
-        }
-        return Array.from(byKey.values());
-    }, [observations]);
+    const byDay = useMemo(() => Array.from(
+        Map.groupBy(observations ?? [], item => item.observedAt.toDateString()),
+        ([key, items]) => ({ key, date: items[0]!.observedAt, items }),
+    ), [observations]);
 
     const outOfRangeRows = useMemo(() => onlyOutOfRange && observations
         ? projectQuadroMeasures(observations, { onlyOutOfRange })
@@ -201,6 +197,19 @@ export default function ObservationManager({
 
     const selectedLoinc = loincOptions.find((item) => item.code === code);
 
+    const unlinkService = () => setService({});
+
+    const completeDraft = () => {
+        setUncertainId(undefined);
+        setValue('');
+        setNotes('');
+        setRefLow('');
+        setRefHigh('');
+        unlinkService();
+        if (waitingPrefill.current) applyPrefill(waitingPrefill.current);
+        setFormFocusRequest(request => request + 1);
+    };
+
     const saveObservation = async (event: React.FormEvent) => {
         event.preventDefault();
         if (isSaving) return;
@@ -212,15 +221,15 @@ export default function ObservationManager({
         const storedValue = storedNumber(value);
         const observedDate = new Date(observedAt);
         if (storedValue === null) return setNumberError({ field: 'value', message: 'Inserisci un valore numerico, ad esempio 36,5' });
-        if (Number.isNaN(observedDate.getTime()) || !selectedLoinc) {
-            return;
-        }
+        if (Number.isNaN(observedDate.getTime()) || !selectedLoinc) return;
         setNumberError(null);
+        const id = uncertainId ?? uuidv4();
+        const form = formRef.current;
 
         try {
             setIsSaving(true);
             await db.observations.add({
-                id: uuidv4(),
+                id,
                 patientId,
                 codeSystem: 'LOINC',
                 code: selectedLoinc.code,
@@ -236,20 +245,15 @@ export default function ObservationManager({
                 createdAt: new Date(),
                 servicePrescriptionItemId,
             });
-
-            /* WUL-UIUX Trascrizione referto multi-analita: conservare la
-               data del prelievo e riportare il focus sul parametro, cosi la misura
-               successiva dello stesso referto mantiene lo stesso timestamp. */
-            setValue('');
-            setNotes('');
-            setRefLow('');
-            setRefHigh('');
-            setServicePrescriptionItemId(undefined);
-            setServicePrescriptionItem(undefined);
-            formRef.current?.querySelector<HTMLSelectElement>('select')?.focus();
+            completeDraft();
         } catch (error) {
             console.error('Failed to save observation', error);
-            showToast({ tone: 'error', title: 'Salvataggio osservazione fallito' });
+            const refused = error instanceof ObservationRefusedError;
+            if (!refused) notifyDbChange('observations');
+            if (formRef.current !== form) return;
+            if (refused) return showToast({ tone: 'error', title: 'Salvataggio osservazione fallito' });
+            setUncertainId(id);
+            showToast({ tone: 'warning', title: 'Esito del salvataggio non confermato' });
         } finally {
             setIsSaving(false);
         }
@@ -257,7 +261,7 @@ export default function ObservationManager({
 
     const deleteObservation = async (id: string) => {
         const observation = observations?.find((item) => item.id === id);
-        if (!observation || typeof observation.version !== 'number') {
+        if (typeof observation?.version !== 'number') {
             showToast({ tone: 'error', title: 'Versione osservazione non disponibile', description: 'Ricarica la pagina e riprova.' });
             return;
         }
@@ -310,7 +314,8 @@ export default function ObservationManager({
     const content = (
         <div className={styles.register} data-clinical-register="observations">
             <div id={formId} hidden={!formOpen}>
-            <form ref={formRef} onSubmit={saveObservation} className={styles.form + " grid grid-cols-1 gap-3 md:grid-cols-2"}>
+            <form ref={formRef} onSubmit={saveObservation} className={styles.form}>
+            <fieldset disabled={locked} className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 {servicePrescriptionItemId && servicePrescriptionItem ? (
                     <div className="md:col-span-2 flex flex-wrap items-center justify-between gap-2">
                         <span className="text-sm text-[color:var(--lume-ink)]">
@@ -318,10 +323,7 @@ export default function ObservationManager({
                         </span>
                         <button {...tooltipProps('Scollega la misura dalla prestazione')}
                             type="button"
-                            onClick={() => {
-                                setServicePrescriptionItemId(undefined);
-                                setServicePrescriptionItem(undefined);
-                            }}
+                            onClick={unlinkService}
                             className="mf-button-text"
                         >
                             Rimuovi collegamento
@@ -370,19 +372,29 @@ export default function ObservationManager({
                     />
                 </label>
 
-                <div className="md:col-span-2 flex flex-wrap justify-end gap-3">
-                    <Button {...tooltipProps('Chiude il modulo senza registrare')} variant="secondary" onClick={closeForm} disabled={isSaving}>Annulla</Button>
-                    <Button {...tooltipProps('Registra la misura nella scheda')}
-                        type="submit"
-                        disabled={isSaving || value.trim().length === 0 || !code || !unitCode}
-                        className="inline-flex items-center gap-1.5"
-                    >
-                        <Plus className="w-4 h-4" />
-                        {isSaving ? 'Salvataggio...' : 'Registra parametro'}
-                    </Button>
-                </div>
+            </fieldset>
+            <fieldset disabled={isSaving} className="mt-3 flex flex-wrap justify-end gap-3">
+                <Button {...tooltipProps('Chiude il modulo senza registrare')} variant="secondary" onClick={closeForm}>Annulla</Button>
+                <Button {...tooltipProps('Registra la misura nella scheda')}
+                    type="submit"
+                    disabled={value.trim().length === 0 || !code || !unitCode}
+                    className="inline-flex items-center gap-1.5"
+                >
+                    <Plus className="w-4 h-4" />
+                    {isSaving ? 'Salvataggio...' : 'Registra parametro'}
+                </Button>
+            </fieldset>
             </form>
             </div>
+            {uncertainId && <div role="status" className="space-y-2">
+                <p><strong>Salvataggio da verificare.</strong> {readable
+                    ? 'Cerca la misura nell’elenco. Se manca, puoi registrarla di nuovo senza creare doppioni.'
+                    : 'Attendi che l’elenco delle misure sia leggibile.'}</p>
+                <fieldset disabled={!readable || observationsLoading || isSaving} className={`${styles.controls} min-w-0`}>
+                    <button {...tooltipProps('La misura è già nell’elenco')} type="button" onClick={completeDraft}>Svuota il modulo</button>
+                    <button {...tooltipProps('Conserva i dati del modulo per una misura distinta')} type="button" onClick={() => setUncertainId(undefined)}>Usa i dati per una nuova misura</button>
+                </fieldset>
+            </div>}
             {readable && groups && groups.length > 0 && <div className={styles.toolbar}>
                 <div role="group" aria-label="Vista parametri" className={styles.controls}>
                     <button {...tooltipProps('Raggruppa le misure per parametro')} type="button" aria-pressed={!onlyOutOfRange && viewMode === 'parametro'} onClick={() => selectView('parametro')}>Per parametro</button>
@@ -405,13 +417,13 @@ export default function ObservationManager({
                         <tbody>{outOfRangeRows.map(row => <tr key={row.id}>
                             <td><PrivacyBlur>{row.display}</PrivacyBlur></td>
                             <td className={signalStyle[String(row.outOfRange)]}><PrivacyBlur>{row.valueLabel}{row.outOfRange && <small>{SIGNAL_LABELS[row.outOfRange]}</small>}</PrivacyBlur></td>
-                            <td className={styles.muted}><time>{new Date(row.date).toLocaleDateString('it-IT')}</time></td>
+                            <td className={styles.muted}><time>{dayLabel(row.date)}</time></td>
                             <td>{row.delta ? <PrivacyBlur>{row.delta}</PrivacyBlur> : '–'}</td>
                         </tr>)}</tbody>
                     </table>
             )
-            : viewMode === 'data' ? (byDay ?? []).map(day => <section key={day.key}>
-                <header className={styles.sectionHead}><h3>Misure del {day.date.toLocaleDateString('it-IT', { day: '2-digit', month: 'long', year: 'numeric' })}</h3><span>{day.items.length} misure</span></header>
+            : viewMode === 'data' ? byDay.map(day => <section key={day.key}>
+                <header className={styles.sectionHead}><h3>Misure {dayLabel(day.date, 'del ', { day: '2-digit', month: 'long', year: 'numeric' })}</h3><span>{day.items.length} misure</span></header>
                 <table className={`${styles.table} ${styles.observationDayTable}`}><thead><tr><th>Misura</th><th className={styles.value}>Valore</th><th>Riferimento</th></tr></thead><tbody>
                     {day.items.map(item => { const flag = classifyObservationRange(item); return <tr key={item.id}>
                         <td><PrivacyBlur>{italianLoincLabel(item.code, item.display)}</PrivacyBlur></td>
@@ -423,7 +435,7 @@ export default function ObservationManager({
                 <div><table className={`${styles.table} ${styles.observationTable}`}><thead><tr><th>Misura</th><th className={styles.value}>Valore</th><th>Data</th><th className={styles.secondaryColumn}>Variazione</th></tr></thead><tbody>
                     {groups.map(group => {
                         const { latest } = group;
-                        const previous = group.items.find(item => new Date(item.observedAt).getTime() < new Date(latest.observedAt).getTime());
+                        const previous = group.items.find(item => item.observedAt < latest.observedAt);
                         const delta = measuredChange(latest, previous);
                         const flag = classifyObservationRange(latest);
                         return <tr key={group.key} className={openGroups.has(group.key) ? styles.selected : undefined}>
@@ -431,7 +443,7 @@ export default function ObservationManager({
                                 <PrivacyBlur>{italianLoincLabel(group.code, group.display)}</PrivacyBlur>
                             </DisclosureControl></td>
                             <td className={`${styles.value} ${signalStyle[String(flag)] ?? ''}`}><PrivacyBlur>{formatMeasureValue(latest.value, null)} <span className={styles.muted}>{formatUnitForDisplay(group.unitCode)}</span>{flag && <small>{SIGNAL_LABELS[flag]}</small>}</PrivacyBlur></td>
-                            <td className={styles.muted}><time>{new Date(latest.observedAt).toLocaleDateString('it-IT')}</time></td>
+                            <td className={styles.muted}><time>{dayLabel(latest.observedAt)}</time></td>
                             <td className={styles.secondaryColumn}>{delta === null ? '–' : <PrivacyBlur className="inline-flex items-center gap-1">{delta > 0 ? trendIcon(TrendingUp, 'in aumento') : delta < 0 ? trendIcon(TrendingDown, 'in calo') : trendIcon(Minus, 'stabile')}{delta.toLocaleString('it-IT', { signDisplay: 'exceptZero' })}</PrivacyBlur>}</td>
                         </tr>;
                     })}
@@ -451,8 +463,8 @@ export default function ObservationManager({
                                 {series.length > 1 && <div className={styles.trend}><PrivacyBlur className="block"><MeasureTrend series={series} critical={signal === styles.critical} width={320} height={96} /></PrivacyBlur></div>}
                                 <table className={`${styles.table} ${styles.observationHistory}`}><thead><tr><th>Data</th><th>Valore</th><th aria-label="Azioni" /></tr></thead><tbody>{visibleItems.map(item => {
                                     const flag = classifyObservationRange(item); const range = formatReferenceRange(item.refLow, item.refHigh, item.refText);
-                                    const menuLabel = `Azioni misura${isPrivacyMode ? '' : ` ${label}`} del ${new Date(item.observedAt).toLocaleDateString('it-IT')}`;
-                                    return <tr key={item.id}><td className={styles.muted}><time dateTime={new Date(item.observedAt).toISOString()}>{new Date(item.observedAt).toLocaleDateString('it-IT')}</time></td>
+                                    const menuLabel = `Azioni misura${isPrivacyMode ? '' : ` ${label}`} ${dayLabel(item.observedAt, 'del ')}`;
+                                    return <tr key={item.id}><td className={styles.muted}><time dateTime={item.observedAt.toJSON()}>{dayLabel(item.observedAt)}</time></td>
                                         <td><PrivacyBlur><strong className={signalStyle[String(flag)]}>{formatMeasureValue(item.value, null)}</strong> <span className={styles.muted}>{formatUnitForDisplay(item.unitCode)}</span>{flag && <span className={signalStyle[String(flag)]}> {SIGNAL_LABELS[flag]}</span>}{range && <small>rif {range}</small>}{item.notes && <small>{item.notes}</small>}</PrivacyBlur></td>
                                         <td><PatientSheetMenu label={menuLabel}
                                             trigger={props => <Button {...tooltipProps('Azioni sulla misura')} {...props} variant="icon" aria-label={menuLabel}><MoreHorizontal size={16} aria-hidden /></Button>}>
@@ -460,7 +472,7 @@ export default function ObservationManager({
                                         </PatientSheetMenu></td>
                                     </tr>;
                                 })}</tbody></table>
-                                <div className={`${styles.controls} mt-3`}><button {...tooltipProps('Apre il modulo con questo parametro già scelto')} type="button" onClick={() => prefillGroup(group.code, group.unitCode)}>Registra nuova misura</button>{group.items.length > 5 && <button {...tooltipProps('Alterna tra le ultime cinque misure e tutte quelle del parametro')} type="button" onClick={() => toggleGroup(setFullGroups, group.key)}>{isFull ? 'Ultime 5' : `Tutte (${group.items.length})`}</button>}</div>
+                                <div className={`${styles.controls} mt-3`}><button {...tooltipProps('Apre il modulo con questo parametro già scelto')} type="button" disabled={locked} onClick={() => prefillGroup(group.code, group.unitCode)}>Registra nuova misura</button>{group.items.length > 5 && <button {...tooltipProps('Alterna tra le ultime cinque misure e tutte quelle del parametro')} type="button" onClick={() => toggleGroup(setFullGroups, group.key)}>{isFull ? 'Ultime 5' : `Tutte (${group.items.length})`}</button>}</div>
                             </>}
                         </section>;
                     })}

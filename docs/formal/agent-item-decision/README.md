@@ -4,8 +4,9 @@ Il modello descrive le voci di una cassetta chiusa, due schede possibili e fino
 a tre richieste in volo, che il server può ricevere più volte, in ritardo e in
 qualunque ordine: Tieni, Correggi e Scarta su una voce
 (`decideAgentVisitItem`) e l’applicazione di tutte o parte delle voci
-(`applyAgentVisit`), che porta le voci scelte e quelle rinviate. Il modello astrae lo scarto come gesto singolo. I test SQLite verificano anche lo scarto contestuale e l’impronta per gruppo. La
-revoca dell’agente o la scadenza della sessione chiudono l’ammissione. Il
+(`applyAgentVisit`), che porta le voci scelte e quelle rinviate. Il modello astrae lo scarto come gesto singolo. I test SQLite verificano anche lo scarto contestuale e l’impronta per gruppo. `Revoke` chiude
+l’ammissione e rappresenta la sessione scaduta o non più legata all’archivio. Scollegare l’agente dopo il deposito non
+la chiude, il medico può ancora decidere. Il
 modello parte da una cassetta già autorizzata alla chiusura. Ogni
 consegna è una transazione `immediate` di SQLite, per questo nel modello è un
 passo solo.
@@ -66,6 +67,22 @@ Gli eventi letti sono quelli legati al mandato della cassetta. Dopo il ripristin
 
 Una voce già in scheda si decide solo se il medico l'ha vista così. Se la scheda è cambiata, `admitAgentPatient` rifiuta con 412 prima di ogni scrittura: voci, scheda e audit restano invariati. È un diniego in più, come quello per la versione della scheda.
 
+## Raccordo WUL-973: gli esami si decidono uno alla volta
+
+`commitAgentVisit` rifiuta con 409 un gruppo nuovo che scrive un’osservazione, prima della scheda nuova e di ogni voce. Il gruppo può rinviarla o scartarla. Dopo, `decideAgentVisitItem` la tiene, la corregge o la scarta. La ripetizione di un gruppo già registrato restituisce la sua ricevuta senza scrivere.
+
+Per il modello è un raffinamento. `DeliverVisit` tratta le voci allo stesso modo e ammette anche il gruppo con l’esame, che il codice respinge senza effetti. Il codice compie quindi meno passi e le regole sugli stati restano valide. Uno scarto contestuale equivale a `DeliverItem` con `discard` seguito, se ci sono voci da scrivere, da `DeliverVisit`.
+
+La prova «ItemDecision: da ogni stato…» in `lib/agent-visit-item-decision.test.ts` parte da una visita con una terapia e un esame, visita gli stati raggiungibili su SQLite e consegna da ciascuno tutti i gesti singoli e tutti i gruppi, verso due schede. Un secondo giro aggiunge una voce che resta in attesa: con due voci la seconda scrittura chiude la visita, e `closeDecidedVisit` respinge comunque due schede, nascondendo la mancanza di `requireRegisteredRecipient`. Ogni esito deve coincidere con il passo del modello, trascritto nella prova, salvo il gruppo che scrive l’esame, che non deve cambiare nulla. Ogni consegna accolta viene ripetuta. Le richieste usano la versione corrente della scheda. Le versioni superate e l’ammissione negata hanno prove proprie.
+
+TLC non controlla che l’esame richieda il gesto singolo, perché il modello non distingue i tipi di voce. Non descrive nemmeno la versione della scheda conservata nella ricevuta, la sua impronta, la creazione della scheda o l’esito incerto mostrato dal client. Queste regole sono verificate solo dalle prove eseguibili in `lib/agent-visit-application.test.ts`, `lib/agent-visit-without-code.test.ts` e `lib/agent-incoming.test.ts`.
+
+## Raccordo WUL-973: una prova sola per ogni gruppo
+
+La visita offre la prova di un gruppo solo se operazione e impronta appartengono a un unico evento riuscito, con conteggio e versione validi. Se l’evento è doppio o incoerente, la ripetizione riceve un 409 `unverified` e non scrive. Nel modello la ripetizione di un gruppo registrato lascia invariato lo stato, quindi il diniego non aggiunge passi.
+
+Dopo una risposta persa il client conferma il gruppo solo se la rilettura riporta la stessa scheda, le voci applicate, gli scarti, il conteggio e la versione attesa. Altrimenti l’esito resta incerto e non parte un altro invio. TLC non rappresenta eventi doppi, conteggi o riletture. Li verificano `lib/agent-visit-application-certain-receipt.test.ts` e `lib/agent-visit-application-receipt-loopback.test.ts`.
+
 ## Provenienza clinica
 
 Le due voci rappresentano una diagnosi e un’allergia. PendingUntouched controlla che una voce rinviata rimanga senza scrittura e senza decisione. La scelta esplicita del sospetto è verificata nel client, prima di SendVisit. Il server riceve solo liste cifrate.
@@ -101,3 +118,9 @@ Senza codice il medico può scegliere di nuovo la stessa scheda. Con un codice v
 Quando «Applica» riceve una risposta a coda chiusa, la visita rimasta può tornare in memoria. A fine sessione il client svuota la coda anche se due richieste di aggiornamento hanno condiviso la lettura iniziale.
 
 L’ordine delle sottoscrizioni nel client non cambia le decisioni sulle voci, il numero di invii o le scritture registrate. Il modello non rappresenta il ciclo di vita del pannello. In `lib/agent-incoming-session-end.test.ts` tre ordini di risposta, chiusura e riapertura producono ciascuno un solo invio e una sola nota sulla scheda scelta.
+
+## WUL-973 · Rilettura dopo il cambio di scheda
+
+Una decisione su una voce può interrompere la rilettura di un’altra visita. Al termine della decisione il client riprende la lettura della scheda selezionata. Il rifiuto della decisione e l’assenza di una risposta restano distinti. La ripresa non ripete la decisione.
+
+Il modello conta le consegne, le scritture e gli eventi di audit. La ripresa di una lettura non aggiunge una consegna. L’ordine delle risposte nel client è verificato separatamente in `lib/visit-recipient-refresh-order.test.ts`.
