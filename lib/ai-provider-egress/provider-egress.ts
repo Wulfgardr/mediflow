@@ -4,8 +4,10 @@ import { appendProviderEgressAudit } from '../ai-egress-audit';
 import { ANTHROPIC_MESSAGES_OFFICIAL_URL } from '../ai-providers/v2/anthropic-messages-official-transport';
 import { OPENAI_RESPONSES_OFFICIAL_URL } from '../ai-providers/v2/openai-responses-official-transport';
 import { egressIdentifierSpans, type EvaluateEgressInput } from '../ai-egress-gate';
-import { buildDossierStepEntriesRequest, DOSSIER_STEP_ENTRIES_JSON_SCHEMA } from '../domain/documents/dossier-step-entries-contract';
-import { dossierStepEntriesPrompt } from '../domain/documents/dossier-step-entries-prompt';
+import { createContentPreparation, readPreparedContent, type PreparationRunnerConfiguration, type PreparedContent, type PreparedContentRead } from '../ai-preparation/preparation-core';
+import type { GenerativeCapabilityId } from '../ai-providers/fabric/contract';
+import { buildDossierStepEntriesRequest, DOSSIER_STEP_ENTRIES_JSON_SCHEMA, type DossierStepEntriesRequest } from '../domain/documents/dossier-step-entries-contract';
+import { dossierStepEntriesPlan, dossierStepEntriesPrompt } from '../domain/documents/dossier-step-entries-prompt';
 import type { DossierStepMap } from '../domain/documents/dossier-step-map';
 import { fixtureStepMap } from '../domain/documents/fixtures/dossier-step-entries-fixture';
 
@@ -13,10 +15,16 @@ export type ProviderEgressProvider = 'openai' | 'anthropic';
 export const PROVIDER_EGRESS_PROVIDERS: readonly ProviderEgressProvider[] = ['openai', 'anthropic'];
 export type SyntheticTrialDocument = 'referto-endocrinologia' | 'dimissione-cardiologia' | 'consulenza-pneumologia';
 export const SYNTHETIC_TRIAL_DOCUMENTS: readonly SyntheticTrialDocument[] = ['referto-endocrinologia', 'dimissione-cardiologia', 'consulenza-pneumologia'];
-export const PROVIDER_MODELS: Readonly<Record<ProviderEgressProvider, Readonly<{ model: string; clinicalMeasure: string | null }>>> = {
-    openai: { model: 'gpt-6.2-astra', clinicalMeasure: null },
-    anthropic: { model: 'claude-opus-5-5', clinicalMeasure: null },
+export type ProviderEgressCapability = Extract<GenerativeCapabilityId, 'dossier_step_entries'>;
+export type ProviderEgressRoute = Readonly<{ model: string; clinicalMeasure: string | null }>;
+export const PROVIDER_EGRESS_ROUTES: Readonly<Record<ProviderEgressCapability, Readonly<Record<ProviderEgressProvider, ProviderEgressRoute>>>> = {
+    dossier_step_entries: {
+        openai: { model: 'gpt-6.2-astra', clinicalMeasure: null },
+        anthropic: { model: 'claude-opus-5-5', clinicalMeasure: null },
+    },
 };
+const SYNTHETIC_TRIAL_CAPABILITY: ProviderEgressCapability = 'dossier_step_entries';
+const PROVIDER_TIMEOUT_MS = 120_000;
 
 export type OwnerDeclaration = Readonly<{ legalBasis: string; processorAgreement: string; retention: string }>;
 export type ProviderEgressSettings = Readonly<{ enabled: Readonly<Record<ProviderEgressProvider, boolean>>; declaration: OwnerDeclaration | null }>;
@@ -26,11 +34,11 @@ export type ProviderEgressSettingsChange =
     | Readonly<{ kind: 'withdraw' }>;
 
 type KnownIdentifiers = NonNullable<EvaluateEgressInput['knownIdentifiers']>;
-type Outgoing = Readonly<{ provider: ProviderEgressProvider; model: string; body: string; known: KnownIdentifiers }>;
-export type ProviderEgressDenial = 'input_invalid' | 'provider_disabled' | 'identifiers_in_clear' | 'declaration_missing' | 'model_unmeasured';
+type Outgoing = Readonly<{ capability: ProviderEgressCapability; provider: ProviderEgressProvider; model: string; body: string }>;
+export type ProviderEgressDenial = 'input_invalid' | 'provider_disabled' | 'identifiers_in_clear' | 'redaction_unproven' | 'declaration_missing' | 'model_unmeasured';
 export type ProviderEgress =
     | (Outgoing & Readonly<{ kind: 'synthetic' }>)
-    | (Outgoing & Readonly<{ kind: 'pseudonymized'; measure: string }>)
+    | (Outgoing & Readonly<{ kind: 'pseudonymized'; measure: string; prepared: PreparedContent }>)
     | Readonly<{ kind: 'denied'; reason: ProviderEgressDenial }>;
 export type ProviderEgressFailure = 'egress_changed' | 'credential_missing' | 'provider_failed' | 'response_invalid';
 export class ProviderEgressError extends Error {
@@ -60,7 +68,7 @@ export function readProviderEgressSettings(): ProviderEgressSettings {
 export function providerEgressStatus() {
     const settings = readProviderEgressSettings();
     return { declaration: settings.declaration,
-        providers: PROVIDER_EGRESS_PROVIDERS.map((provider) => ({ provider, model: PROVIDER_MODELS[provider].model, enabled: settings.enabled[provider] })) };
+        providers: PROVIDER_EGRESS_PROVIDERS.map((provider) => ({ provider, model: PROVIDER_EGRESS_ROUTES[SYNTHETIC_TRIAL_CAPABILITY][provider].model, enabled: settings.enabled[provider] })) };
 }
 export type ProviderEgressStatus = ReturnType<typeof providerEgressStatus>;
 
@@ -83,16 +91,37 @@ function providerSchema(value: unknown): unknown {
     return Object.fromEntries(Object.entries(value).filter(([key]) => key !== 'minItems' && key !== 'maxItems')
         .map(([key, child]) => [key, providerSchema(child)]));
 }
-const OUTPUT_SCHEMA = providerSchema(DOSSIER_STEP_ENTRIES_JSON_SCHEMA);
+const OUTPUT_SCHEMAS: Readonly<Record<ProviderEgressCapability, unknown>> = { dossier_step_entries: providerSchema(DOSSIER_STEP_ENTRIES_JSON_SCHEMA) };
 
-function requestBody(provider: ProviderEgressProvider, input: string): string {
-    const { model } = PROVIDER_MODELS[provider];
+function requestBody(capability: ProviderEgressCapability, provider: ProviderEgressProvider, input: string): string {
+    const { model } = PROVIDER_EGRESS_ROUTES[capability][provider];
+    const schema = OUTPUT_SCHEMAS[capability];
     switch (provider) {
         case 'openai': return JSON.stringify({ model, input, store: false,
-            text: { format: { type: 'json_schema', name: 'dossier_step_entries', schema: OUTPUT_SCHEMA, strict: true } } });
+            text: { format: { type: 'json_schema', name: capability, schema, strict: true } } });
         case 'anthropic': return JSON.stringify({ model, max_tokens: 16_000, messages: [{ role: 'user', content: input }],
-            output_config: { format: { type: 'json_schema', schema: OUTPUT_SCHEMA } } });
+            output_config: { format: { type: 'json_schema', schema } } });
     }
+}
+
+type ProviderPreparation = Readonly<{ capability: ProviderEgressCapability; input: string; read: PreparedContentRead }>;
+const preparations = new WeakMap<PreparedContent, ProviderEgressCapability>();
+
+export function createProviderEgressPreparation(task: Readonly<{ capability: ProviderEgressCapability; request: DossierStepEntriesRequest }>,
+    configuration: PreparationRunnerConfiguration, signal?: AbortSignal, known?: KnownIdentifiers): Readonly<{ ready: Promise<PreparedContent>; close(): Promise<void> }> {
+    const job = createContentPreparation(dossierStepEntriesPlan(task.request), configuration, (input) => ({ input }), signal, known);
+    const ready = job.ready.then((prepared) => { preparations.set(prepared, task.capability); return prepared; });
+    void ready.catch(() => {});
+    return { ready, close: job.close };
+}
+
+function provenPreparation(prepared: PreparedContent): ProviderPreparation | null {
+    try {
+        const read = readPreparedContent(prepared);
+        const capability = preparations.get(prepared);
+        const { input } = read.content;
+        return capability && read.redactionIdentity && typeof input === 'string' ? { capability, input, read } : null;
+    } catch { return null; }
 }
 
 export function syntheticTrialInput(document: SyntheticTrialDocument): Readonly<{ input: string; map: DossierStepMap; restore: ReadonlyMap<string, string> }> {
@@ -115,7 +144,7 @@ export function syntheticTrialInput(document: SyntheticTrialDocument): Readonly<
 let syntheticBodies: ReadonlySet<string> | undefined;
 function isSyntheticBody(body: string): boolean {
     syntheticBodies ??= new Set(PROVIDER_EGRESS_PROVIDERS.flatMap((provider) => SYNTHETIC_TRIAL_DOCUMENTS
-        .map((document) => sha256(requestBody(provider, syntheticTrialInput(document).input)))));
+        .map((document) => sha256(requestBody(SYNTHETIC_TRIAL_CAPABILITY, provider, syntheticTrialInput(document).input)))));
     return syntheticBodies.has(sha256(body));
 }
 
@@ -126,22 +155,38 @@ function bodyTexts(value: unknown): string[] {
     return Object.entries(value).flatMap(([key, child]) => [...bodyTexts(key), ...bodyTexts(child)]);
 }
 
-function classify(provider: ProviderEgressProvider, body: string, known: KnownIdentifiers): ProviderEgress {
+type Candidate = Omit<Outgoing, 'model'> & Readonly<{ known?: KnownIdentifiers; prepared?: PreparedContent }>;
+
+function classify({ capability, provider, body, known, prepared }: Candidate): ProviderEgress {
     const settings = readProviderEgressSettings();
     if (!settings.enabled[provider]) return denied('provider_disabled');
     let texts: string[];
     try { texts = bodyTexts(JSON.parse(body)); } catch { return denied('input_invalid'); }
     if (texts.some((text) => egressIdentifierSpans({ text, knownIdentifiers: known }).length > 0)) return denied('identifiers_in_clear');
-    const { model, clinicalMeasure } = PROVIDER_MODELS[provider];
-    if (isSyntheticBody(body)) return { kind: 'synthetic', provider, model, body, known };
+    const { model, clinicalMeasure } = PROVIDER_EGRESS_ROUTES[capability][provider];
+    if (isSyntheticBody(body)) return { kind: 'synthetic', capability, provider, model, body };
+    const proof = prepared ? provenPreparation(prepared) : null;
+    if (!prepared || !proof || proof.capability !== capability || requestBody(capability, provider, proof.input) !== body) return denied('redaction_unproven');
+    try { texts.forEach((text) => proof.read.assertNoClearIdentifiers(text)); } catch { return denied('identifiers_in_clear'); }
     if (!settings.declaration) return denied('declaration_missing');
     if (!clinicalMeasure) return denied('model_unmeasured');
-    return { kind: 'pseudonymized', provider, model, body, known, measure: clinicalMeasure };
+    return { kind: 'pseudonymized', capability, provider, model, body, prepared, measure: clinicalMeasure };
 }
 
-export function prepareProviderEgress(request: Readonly<{ provider: ProviderEgressProvider; input: string; known?: KnownIdentifiers }>): ProviderEgress {
-    if (typeof request.input !== 'string' || !PROVIDER_EGRESS_PROVIDERS.includes(request.provider)) return denied('input_invalid');
-    return classify(request.provider, requestBody(request.provider, request.input), request.known ?? {});
+export type ProviderEgressRequest = Readonly<{ provider: ProviderEgressProvider }> & (
+    | Readonly<{ input: string; known?: KnownIdentifiers }>
+    | Readonly<{ prepared: PreparedContent }>);
+
+export function prepareProviderEgress(request: ProviderEgressRequest): ProviderEgress {
+    const { provider } = request;
+    if (!PROVIDER_EGRESS_PROVIDERS.includes(provider)) return denied('input_invalid');
+    if ('prepared' in request) {
+        const proof = provenPreparation(request.prepared);
+        if (!proof) return denied('redaction_unproven');
+        return classify({ capability: proof.capability, provider, body: requestBody(proof.capability, provider, proof.input), prepared: request.prepared });
+    }
+    if (typeof request.input !== 'string') return denied('input_invalid');
+    return classify({ capability: SYNTHETIC_TRIAL_CAPABILITY, provider, body: requestBody(SYNTHETIC_TRIAL_CAPABILITY, provider, request.input), known: request.known });
 }
 
 function field(value: unknown, key: string): unknown {
@@ -157,7 +202,7 @@ function textOf(value: unknown, type: string): string[] {
 }
 
 export async function sendToProvider(egress: Exclude<ProviderEgress, { kind: 'denied' }>, confirmedSha256: string, signal?: AbortSignal): Promise<string> {
-    const current = classify(egress.provider, egress.body, egress.known);
+    const current = classify(egress);
     if (current.kind === 'denied' || current.kind !== egress.kind || sha256(current.body) !== confirmedSha256) throw new ProviderEgressError('egress_changed');
     const target = ((): Readonly<{ url: string; key: string | undefined }> => {
         switch (current.provider) {
@@ -169,10 +214,12 @@ export async function sendToProvider(egress: Exclude<ProviderEgress, { kind: 'de
     const headers: Record<string, string> = current.provider === 'openai'
         ? { 'content-type': 'application/json', authorization: `Bearer ${target.key}` }
         : { 'content-type': 'application/json', 'x-api-key': target.key, 'anthropic-version': '2023-06-01' };
-    appendProviderEgressAudit({ payload: current.body, provider: current.provider, model: current.model, dataClass: current.kind });
+    appendProviderEgressAudit({ payload: current.body, provider: current.provider, capability: current.capability, model: current.model, dataClass: current.kind });
+    const timeout = AbortSignal.timeout(PROVIDER_TIMEOUT_MS);
     let reply: unknown;
     try {
-        const response = await fetch(target.url, { method: 'POST', headers, body: current.body, signal: signal ?? AbortSignal.timeout(120_000) });
+        const response = await fetch(target.url, { method: 'POST', headers, body: current.body, redirect: 'error',
+            signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
         if (!response.ok) throw new ProviderEgressError('provider_failed');
         reply = await response.json();
     } catch { throw new ProviderEgressError('provider_failed'); }

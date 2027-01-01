@@ -87,13 +87,14 @@ export function appendChatGptEgressAudit(input: {
 export function appendProviderEgressAudit(input: {
     payload: string;
     provider: 'openai' | 'anthropic';
+    capability: string;
     model: string;
     dataClass: 'synthetic' | 'pseudonymized';
 }): void {
     const auditPath = getEgressGateAuditPath();
     mkdirSync(path.dirname(auditPath), { recursive: true });
     appendFileSync(auditPath, `${JSON.stringify({ timestamp: new Date().toISOString(), payloadSha256: createHash('sha256').update(input.payload, 'utf8').digest('hex'),
-        lane: 'dossier_step_entries', provider: input.provider, model: input.model, dataClass: input.dataClass, status: 'sent' })}\n`, { encoding: 'utf8', mode: 0o600 });
+        lane: input.capability, provider: input.provider, model: input.model, dataClass: input.dataClass, status: 'sent' })}\n`, { encoding: 'utf8', mode: 0o600 });
 }
 
 // This server-side composition point is the future egress chokepoint. Keeping

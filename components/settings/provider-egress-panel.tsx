@@ -17,6 +17,7 @@ const DECLARATION_FIELDS: readonly (readonly ['legalBasis' | 'processorAgreement
 const MESSAGES: Readonly<Record<string, string>> = {
     provider_disabled: 'Il provider è spento: accendilo qui sopra.',
     identifiers_in_clear: 'Nel testo è rimasto un dato identificativo in chiaro: l’invio è fermo.',
+    redaction_unproven: 'L’oscuramento dei dati non è confermato: l’invio è fermo.',
     declaration_missing: 'Per i documenti dei pazienti serve la dichiarazione del titolare.',
     model_unmeasured: 'Il modello non è ancora misurato sui documenti dei pazienti.',
     egress_changed: 'Il testo è cambiato dopo l’anteprima: mostralo di nuovo.',

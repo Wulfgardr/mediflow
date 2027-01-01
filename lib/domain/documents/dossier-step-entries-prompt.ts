@@ -1,3 +1,4 @@
+import { emissionPlan, emissionUnit, renderEmissionPlan, type EmissionPart, type EmissionPlan } from '../../ai-preparation/emission-plan';
 import type { DossierStepEntriesRequest } from './dossier-step-entries-contract';
 
 const INSTRUCTIONS = [
@@ -18,11 +19,15 @@ const INSTRUCTIONS = [
     'Rispondi solo in JSON secondo lo schema.',
 ].join(' ');
 
+export function dossierStepEntriesPlan(request: DossierStepEntriesRequest): EmissionPlan {
+    const parts: EmissionPart[] = [INSTRUCTIONS];
+    if (request.documentType) parts.push('\nTipo di documento: ', emissionUnit(request.documentType), '.');
+    if (request.documentDate) parts.push(request.documentType ? ' ' : '\n', 'Data del documento verificata: ', emissionUnit(request.documentDate), '.');
+    parts.push('\nPassi del documento:');
+    for (const step of request.steps) parts.push(`\n[${step.ref}] `, emissionUnit(step.text));
+    return emissionPlan(parts);
+}
+
 export function dossierStepEntriesPrompt(request: DossierStepEntriesRequest): string {
-    const context = [
-        request.documentType ? `Tipo di documento: ${request.documentType}.` : null,
-        request.documentDate ? `Data del documento verificata: ${request.documentDate}.` : null,
-    ].filter(Boolean).join(' ');
-    const steps = request.steps.map((step) => `[${step.ref}] ${step.text}`).join('\n');
-    return `${INSTRUCTIONS}${context ? `\n${context}` : ''}\nPassi del documento:\n${steps}`;
+    return renderEmissionPlan(dossierStepEntriesPlan(request));
 }
