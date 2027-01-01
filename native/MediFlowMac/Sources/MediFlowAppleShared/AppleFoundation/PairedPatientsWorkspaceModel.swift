@@ -130,9 +130,10 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     // never auto-saved. See computeVisitDraftForNewEntry.
     @Published var newEntryVisitTranscript = "" {
         didSet {
-            guard oldValue != newEntryVisitTranscript else { return }
+            guard !oldValue.utf8.elementsEqual(newEntryVisitTranscript.utf8) else { return }
+            if showingVisitDraftRefusal { errorMessage = nil }
             newEntryVisitTranscriptMutationReference = UUID()
-            invalidateVisitDraftForTranscriptMutation()
+            discardVisitDraft()
         }
     }
     @Published private(set) var newEntryVisitDraftResponse: HomeBaseVisitDraftResponse?
@@ -391,7 +392,10 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     @Published private(set) var newCheckupSource = "manual"
     @Published private(set) var discoveryMessage: String?
     @Published private(set) var statusMessage: String?
-    @Published private(set) var errorMessage: String?
+    private var showingVisitDraftRefusal = false
+    @Published private(set) var errorMessage: String? {
+        didSet { showingVisitDraftRefusal = false }
+    }
     @Published private(set) var connectionState: PairedPatientsConnectionState = .notLoaded
     @Published private(set) var reconciliationLine = "Scritture online dopo accesso operatore. Nessuna coda offline."
 
@@ -2093,6 +2097,11 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     static let maxVisitDraftTranscriptChars = 12_000
     static let maxVisitDraftTranscriptUTF8Bytes = 256 * 1_024
 
+    private enum VisitDraftRefusal: String, Error {
+        case manual = "Controlla la trascrizione e compila la voce a mano."
+        case divided = "Il testo è già diviso in sezioni. Riportalo nella voce a mano."
+    }
+
     var canComputeVisitDraft: Bool {
         selectedPatient != nil
             && sessionCookie != nil
@@ -2115,24 +2124,31 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             return
         }
         let transcriptSnapshot = newEntryVisitTranscript
-        let transcript = transcriptSnapshot.trimmingCharacters(in: .whitespacesAndNewlines)
         let transcriptMutationReference = newEntryVisitTranscriptMutationReference
         let transcriptDigest = Self.visitDraftTranscriptDigest(transcriptSnapshot)
         let draftId = newEntryDraftId
         discardVisitDraft()
         await runTask {
-            let response = try await self.makeClient().computeVisitDraft(
-                input: HomeBaseVisitDraftInput(transcript: transcript),
-                credentials: credentials,
-                sessionCookie: sessionCookie,
-                ambulatoryId: self.ambulatoryId.trimmedOrNil
-            )
-            guard self.selectedPatient?.id == patientId,
-                  self.newEntryDraftId == draftId,
-                  self.newEntryVisitTranscriptMutationReference == transcriptMutationReference,
-                  self.newEntryVisitTranscript == transcriptSnapshot,
-                  Self.visitDraftTranscriptDigest(self.newEntryVisitTranscript) == transcriptDigest else { return }
-            self.newEntryVisitDraftResponse = response
+            let isCurrent = {
+                self.selectedPatient?.id == patientId && self.newEntryDraftId == draftId
+                    && self.newEntryVisitTranscriptMutationReference == transcriptMutationReference
+                    && self.newEntryVisitTranscript == transcriptSnapshot
+                    && Self.visitDraftTranscriptDigest(self.newEntryVisitTranscript) == transcriptDigest
+            }
+            do {
+                let response = try await self.makeClient().computeVisitDraft(
+                    input: HomeBaseVisitDraftInput(transcript: transcriptSnapshot.trimmingCharacters(in: .whitespacesAndNewlines)),
+                    credentials: credentials, sessionCookie: sessionCookie, ambulatoryId: self.ambulatoryId.trimmedOrNil)
+                guard isCurrent() else { return }
+                self.newEntryVisitDraftResponse = response
+            } catch where !isCurrent() {
+                if case HomeBaseClientError.httpStatus(let code, _) = error, code == 401 || code == 403 { throw error }
+                return
+            } catch HomeBaseClientError.httpStatus(400, "Manual review required") {
+                throw VisitDraftRefusal.manual
+            } catch HomeBaseClientError.httpStatus(400, "Draft already divided") {
+                throw VisitDraftRefusal.divided
+            }
             self.newEntryVisitDraftPatientId = patientId
             self.newEntryVisitDraftMutationReference = transcriptMutationReference
             self.newEntryVisitDraftTranscriptDigest = transcriptDigest
@@ -2175,10 +2191,6 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         newEntryVisitTranscript = ""
         discardVisitDraft()
         statusMessage = "Bozza inserita nella voce: rivedi il contenuto prima di salvare."
-    }
-
-    private func invalidateVisitDraftForTranscriptMutation() {
-        discardVisitDraft()
     }
 
     private static func visitDraftTranscriptDigest(_ transcript: String) -> Data {
@@ -6022,7 +6034,9 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                 errorMessage = nil
                 return
             }
-            errorMessage = error.localizedDescription
+            let refusal = error as? VisitDraftRefusal
+            errorMessage = refusal?.rawValue ?? error.localizedDescription
+            showingVisitDraftRefusal = refusal != nil
         }
     }
 

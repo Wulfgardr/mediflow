@@ -51,20 +51,18 @@ const sessionEvent = z.object({
     atMs: z.number().finite().nonnegative(),
 });
 
-export function normalizeVisitDraftRouteBody(body: VisitDraftRouteBody): NormalizedVisitDraftBody {
-    const transcript = typeof body.transcript === 'string' ? body.transcript.trim() : '';
-    const segments = Array.isArray(body.segments)
-        ? body.segments.flatMap(value => segment.safeParse(value).data ?? [])
-        : [];
-    const events = Array.isArray(body.events)
-        ? body.events.flatMap(value => sessionEvent.safeParse(value).data ?? [])
-        : [];
+const trimmedText = z.string().trim();
 
+function validEntries<T>(input: unknown, schema: z.ZodType<T>): T[] {
+    return Array.isArray(input) ? input.flatMap(value => schema.safeParse(value).data ?? []) : [];
+}
+
+export function normalizeVisitDraftRouteBody(body: VisitDraftRouteBody): NormalizedVisitDraftBody {
     return {
-        patientId: typeof body.patientId === 'string' ? body.patientId.trim() : undefined,
-        transcript,
-        segments,
-        events,
+        patientId: trimmedText.safeParse(body.patientId).data,
+        transcript: trimmedText.safeParse(body.transcript).data ?? '',
+        segments: validEntries(body.segments, segment),
+        events: validEntries(body.events, sessionEvent),
     };
 }
 
@@ -118,6 +116,6 @@ export async function createVisitDraft(
     if (transcriptLength > MAX_VISIT_DRAFT_TRANSCRIPT_CHARS) return { ok: false, status: 413, error: 'Transcript too long' };
     const source = visitDraftSource(body);
     if (source.divided) return { ok: false, status: 400, error: 'Draft already divided' };
-    const drugCatalog = source.multiline ? [] : await deps.fetchDrugCatalogCandidates(collectVisitTranscriptDrugSearchTerms(body));
+    const drugCatalog = source.medicationText ? await deps.fetchDrugCatalogCandidates(collectVisitTranscriptDrugSearchTerms(body)) : [];
     return { ok: true, value: buildVisitTranscriptDraft({ ...body, drugCatalog }) };
 }

@@ -79,6 +79,13 @@ export interface VisitTranscriptDraftResult {
 const DRUG_CONTEXT_REGEX = /\b(?:(?:non\s+(?:[èe]['’]?\s+)?)?(?:assume|riprende|prende|continua|prosegue|inizia|introdurre|sospende|interrompe|in\s+terapia\s+con)|(?:non|sospes[ao]|interrott[ao]|conclus[ao]|terminat[ao]|stop|nega)\s+(?:la\s+|il\s+)?(?:terapia\s+con|farmac[oi]|assunzione)|(assunzione|terapia\s+con|farmac[oi]))\s+(?:pi[ùu]\s+)?/giu;
 const DOSAGE_REGEX = /(?<![.,/])\b\d+(?:[,.]\d+)?\s*(?:mg|mcg|g|ml|ui|u|cp|cpr|cps|gtt|fiale?|spruzzi?)\b/gi;
 const SECTION_PREFIX_REGEX = /^\s*([SOAP])\s*:\s*(.*)$/iu;
+const placeholders = {
+    subjective: 'da completare dopo revisione del colloquio',
+    objective: 'da completare con esame obiettivo e parametri',
+    assessment: 'valutazione clinica da formulare e confermare manualmente',
+    plan: 'piano da definire e confermare manualmente',
+};
+const placeholderRegex = new RegExp(String.raw`(?:^|[.!?\n]\s*|[SOAP]\s*:\s*)(?:${Object.values(placeholders).join('|')})(?=\s*(?:$|[.!?\n]|[SOAP]\s*:))`, 'iu');
 
 function normalizeText(value: string): string {
     return value
@@ -95,11 +102,17 @@ function compactLine(value: string): string {
 
 export function visitDraftSource(input: VisitTranscriptDraftInput) {
     const text = [input.transcript, ...(input.segments ?? []).map(segment => segment.text)].filter(Boolean)
-        .join('\n').replace(/\r\n?|[\u0085\u2028\u2029]/gu, '\n').trim();
+        .join('\n').replace(/\r\n?|[\v\f\u0085\u2028\u2029]/gu, '\n').trim();
     const lines = text.split('\n').map(compactLine).filter(Boolean);
+    const normalized = lines.join('\n');
     const labelled = lines.filter(line => SECTION_PREFIX_REGEX.test(line)).length;
-    const divided = labelled >= 4 || labelled > 0 && labelled < lines.length;
-    return { text, divided, multiline: text.includes('\n'), labelled };
+    const headings = Array.from(normalized.matchAll(/(?<![\p{L}\p{N}])([SOAP])\s*:/giu), m => m[1]).join('').toUpperCase();
+    const divided = placeholderRegex.test(normalized) || /^[^S]*S[^O]*O[^A]*A[^P]*P/u.test(headings) || labelled >= 4 || labelled > 0 && labelled < lines.length;
+    const inline = headings.length > labelled;
+    const multiline = text.includes('\n');
+    const manual = divided || multiline && !labelled;
+    const medicationText = divided || inline || multiline ? '' : text;
+    return { text, divided, manual, inline, multiline, medicationText };
 }
 
 const splitClinicalSentences = (value: string, separator = /(?<=[.!?])\s+|\n+/) =>
@@ -124,8 +137,7 @@ export function buildVisitDraftSections(transcript: string): VisitDraftSections 
         const match = line.match(SECTION_PREFIX_REGEX);
         if (match) {
             const [, prefix = '', text = ''] = match;
-            const key = sectionKeys[prefix.toUpperCase()];
-            if (key && text) sections[key].push(compactLine(text));
+            if (text) sections[sectionKeys[prefix.toUpperCase()]]?.push(compactLine(text));
         } else {
             for (const sentence of splitClinicalSentences(line)) {
                 sections[classify<keyof VisitDraftSections>(sentence, sectionRules, 'subjective')].push(sentence);
@@ -135,17 +147,9 @@ export function buildVisitDraftSections(transcript: string): VisitDraftSections 
     return sections;
 }
 
-function sectionOrPlaceholder(lines: string[], placeholder: string): string {
-    return lines.length > 0 ? lines.join(' ') : placeholder;
-}
-
-export function formatVisitDraftText(sections: VisitDraftSections): string {
-    return [
-        `S: ${sectionOrPlaceholder(sections.subjective, 'da completare dopo revisione del colloquio')}`,
-        `O: ${sectionOrPlaceholder(sections.objective, 'da completare con esame obiettivo e parametri')}`,
-        `A: ${sectionOrPlaceholder(sections.assessment, 'valutazione clinica da formulare e confermare manualmente')}`,
-        `P: ${sectionOrPlaceholder(sections.plan, 'piano da definire e confermare manualmente')}`,
-    ].join('\n\n');
+export function formatVisitDraftText(sections: VisitDraftSections, separator = ' '): string {
+    return Object.entries(sectionKeys).map(([label, key]) =>
+        `${label}: ${sections[key].join(separator) || placeholders[key]}`).join('\n\n');
 }
 
 function cleanDrugMention(value: string): string {
@@ -320,19 +324,18 @@ export function buildVisitSessionSummary(events: VisitSessionEvent[] = []): Visi
 
 export function collectVisitTranscriptDrugSearchTerms(input: VisitTranscriptDraftInput): string[] {
     const source = visitDraftSource(input);
-    const candidates = source.multiline ? [] : extractVisitMedicationCandidates(source.text);
+    const candidates = extractVisitMedicationCandidates(source.medicationText);
     return [...new Set(candidates.filter(item => extractClinicalDosageNeedles(item.dosage).length).flatMap(buildDrugSearchTerms))].slice(0, 12);
 }
 
 export function buildVisitTranscriptDraft(input: VisitTranscriptDraftInput): VisitTranscriptDraftResult {
-    const { text, divided, multiline, labelled } = visitDraftSource(input);
-    const manual = divided || multiline && !labelled;
+    const { text, manual, inline, multiline, medicationText } = visitDraftSource(input);
     const sections = buildVisitDraftSections(manual ? '' : text);
-    const medications = multiline ? [] : extractVisitMedicationCandidates(text, input.drugCatalog);
+    const medications = extractVisitMedicationCandidates(medicationText, input.drugCatalog);
 
     return {
         schemaVersion: VISIT_TRANSCRIPT_DRAFT_SCHEMA_VERSION,
-        draftText: manual ? text : formatVisitDraftText(sections),
+        draftText: manual || inline ? text : formatVisitDraftText(sections, multiline ? '\n' : ' '),
         sections,
         medications,
         session: buildVisitSessionSummary(input.events),

@@ -117,6 +117,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
         try { await work(); } finally { busy.current = false; setUploadProgress(''); }
     };
     /* WUL-420 */
+    const draftRevision = useRef(0);
     const [dictatedDraft, setDictatedDraft] = useState('');
     const [isDictatedDraftReviewed, setIsDictatedDraftReviewed] = useState(false);
     /* WUL-421 */
@@ -171,7 +172,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
         setType(draft.type); setContent(draft.content); setSetting(draft.setting);
         setEditState('dirty'); setDateSource(draft.dateSource);
         const date = restoreEntryDraftDate(draft, defaultDate);
-        setEntryDate(date); setDictatedDraft(draft.dictatedDraft); setIsDictatedDraftReviewed(false);
+        setEntryDate(date); draftRevision.current++; setDictatedDraft(draft.dictatedDraft); setIsDictatedDraftReviewed(false);
         if (draft.entryAttempt && /^[a-f0-9-]{36}$/iu.test(draft.entryAttempt)) {
             setEntryAttempt(draft.entryAttempt);
             setWriteFailed('uncertain');
@@ -363,6 +364,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
     /* WUL-420 */
     const handleDictatedDraftChange = (value: string) => {
         setEditState('dirty');
+        draftRevision.current++;
         setDictatedDraft(value);
         setIsDictatedDraftReviewed(false);
         setVisitMedicationCandidates([]);
@@ -412,13 +414,14 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
     };
 
     const processVisitDraft = async () => {
-        if (!dictatedDraft.trim() || visitSessionState === 'processing') return;
+        if (!canProcessVisitDraft) return;
 
         setVisitSessionState('processing');
         setVisitDraftError('');
 
-        const current = () => dictationField.current?.value === dictatedDraft;
-        const previous = visitSessionEvents.some(event => event.type === 'stop') ? 'stopped' : 'idle';
+        const revision = draftRevision.current;
+        const current = () => revision === draftRevision.current && dictationField.current?.value === dictatedDraft;
+        const previous = visitSessionState;
         try {
             const response = await fetch('/api/visit-session/draft', {
                 method: 'POST',
@@ -433,7 +436,8 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
             const result: { error?: string; draftText?: string; medications?: VisitMedicationCandidate[] } = await response.json();
             if (!current()) return setVisitSessionState(previous);
             if (!response.ok) throw new Error(result.error);
-            if (dictatedDraft.trim().includes('\n')) setVisitDraftError('Il testo su più righe resta da verificare a mano. Controlla i farmaci nel testo originale.');
+            if (/[\r\n\v\f\u0085\u2028\u2029]/u.test(dictatedDraft.trim())) setVisitDraftError('Il testo su più righe resta da verificare a mano. Controlla i farmaci nel testo originale.');
+            else if (result.draftText === dictatedDraft.trim()) setVisitDraftError('Il testo è rimasto invariato. Controlla a mano le sezioni e i farmaci.');
             setDictatedDraft(result.draftText || dictatedDraft);
             setVisitMedicationCandidates(result.medications || []);
             setIsDictatedDraftReviewed(false);
@@ -469,8 +473,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
     const insertReviewedDraft = () => {
         if (!dictatedDraft.trim() || !isDictatedDraftReviewed) return;
         appendReviewedText(dictatedDraft);
-        setDictatedDraft('');
-        setIsDictatedDraftReviewed(false);
+        handleDictatedDraftChange('');
     };
 
     const voiceVocabulary = useMemo(() => buildLocalVoiceVocabulary((activeTherapies.data ?? []).flatMap((therapy) => [therapy.drugName, therapy.activePrinciple ?? ''])

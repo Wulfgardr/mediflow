@@ -109,6 +109,14 @@ test('una negazione interrotta non propone il farmaco e lascia la bozza modifica
     await expect(page.getByRole('alert').filter({ hasText: 'Il testo su più righe' })).toBeVisible();
     await expect(draft).toHaveValue(original);
     await expect(rows).toHaveCount(0);
+    const inline = 'Tosse. O: Assume Zeprova 5 mg.';
+    await draft.fill(inline);
+    const response = page.waitForResponse(item => new URL(item.url()).pathname === '/api/visit-session/draft');
+    await elaborate.click();
+    expect((await response).status()).toBe(200);
+    await expect(page.getByRole('alert').filter({ hasText: 'Il testo è rimasto invariato' })).toBeVisible();
+    await expect(draft).toHaveValue(inline);
+    await expect(rows).toHaveCount(0);
     await draft.fill('Non assume Zeprova 5 mg.');
     await elaborate.click();
     await expect(rows).toContainText('Sospensione o mancata assunzione');
@@ -149,3 +157,50 @@ test('la risposta di una bozza superata non mostra i vecchi farmaci nel testo co
     await elaborate.click();
     await expect(draft).toHaveValue(/^S: Riferisce tosse\./u);
 });
+
+for (const answer of ['valida', 'divisa', 'errore', 'non-json'] as const) {
+    test('una risposta superata non cambia la bozza riscritta, risposta ' + answer, async ({ page, baseURL }) => {
+        const { post } = await unlockSyntheticSheet(page, baseURL);
+        const lastName = `Sintetico ${randomUUID().slice(0, 8)}`;
+        const id = await post('patients', { firstName: 'Demo', lastName, identifierType: 'none', taxCode: '',
+            birthDatePrecision: 'estimated', birthYear: 1960 });
+        await openSyntheticPatient(page, lastName, `${lastName} Demo`, id);
+        await startEntry(page);
+        await page.getByText('Bozza locale e sessione', { exact: true }).click();
+        const draft = page.locator('#dictated-draft');
+        const elaborate = page.getByRole('button', { name: 'Elabora bozza', exact: true });
+        const arrived = Promise.withResolvers<APIResponse>(), release = Promise.withResolvers<void>();
+        const original = answer === 'divisa' ? 'P: Controllo\nnota aggiunta' : 'Assume Zeprova 5 mg.';
+        const corrected = 'Testo modificato a mano.';
+        const returned = answer === 'divisa' || answer === 'valida';
+        await page.route('**/api/visit-session/draft', async route => {
+            const response = await fetchInterceptedRequest(route);
+            arrived.resolve(response);
+            await release.promise;
+            if (answer === 'non-json') await route.fulfill({ status: 500, contentType: 'text/plain', body: 'errore sintetico' });
+            else if (answer === 'errore') await route.fulfill({ status: 500, json: { error: 'Errore sintetico' } });
+            else await route.fulfill({ response });
+        }, { times: 1 });
+        await draft.fill(original);
+        await elaborate.click();
+        const response = await arrived.promise;
+        try {
+            expect(response.status()).toBe(answer === 'divisa' ? 400 : 200);
+            if (answer === 'valida') expect((await response.json()).medications).toMatchObject([{ drugQuery: 'Zeprova' }]);
+            await expect(elaborate).toBeDisabled();
+            await draft.fill(corrected);
+            if (returned) await draft.fill(original);
+        } finally { release.resolve(); }
+        await expect(elaborate).toBeEnabled();
+        await expect(draft).toHaveValue(returned ? original : corrected);
+        await expect(page.getByRole('alert').filter({ hasText: /La bozza è già divisa|Elaborazione non riuscita/ })).toHaveCount(0);
+        await expect(page.getByRole('list', { name: 'Farmaci rilevati' })).toHaveCount(0);
+        await expect(page.getByText('Da avviare', { exact: true })).toBeVisible();
+        await expect(page.getByRole('checkbox', { name: /Ho rivisto questa proposta/ })).not.toBeChecked();
+        if (returned) {
+            await elaborate.click();
+            if (answer === 'valida') await expect(page.getByRole('list', { name: 'Farmaci rilevati' })).toContainText('Zeprova');
+            else await expect(page.getByRole('alert').filter({ hasText: 'La bozza è già divisa' })).toBeVisible();
+        }
+    });
+}

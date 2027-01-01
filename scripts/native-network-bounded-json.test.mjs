@@ -63,6 +63,10 @@ function harness(route, { deny = 0, cap, stage = null } = {}) {
             events.push('scope');
             return { scope: { effectiveAmbulatoryId: stage === 'scope' ? null : context.scopeAmbulatoryId } };
         },
+        createVisitDraft: async (...args) => {
+            events.push('service'); calls.push(args);
+            return { ok: true, value: { sections: { subjective: ['Nota sintetica'], objective: [], assessment: [], plan: [] } } };
+        },
         nativeLoginHttp: async (...args) => {
             events.push('service'); calls.push(args);
             return Response.json({ ok: true });
@@ -71,7 +75,7 @@ function harness(route, { deny = 0, cap, stage = null } = {}) {
     const services = new Set([
         'createCompleteNetworkServicePrescription', 'postNetworkPairingIntent', 'createNetworkScopedPatient', 'updateNetworkScopedPatient', 'deleteNetworkScopedPatient',
         'restoreNetworkScopedPatient', 'createNetworkScopedAttachment', 'createNetworkAmbulatory', 'updateNetworkAmbulatory',
-        'validateFseDocumentPayload', 'createVisitDraft',
+        'validateFseDocumentPayload',
         ...['Entry', 'Therapy', 'Checkup', 'Observation', 'ServicePrescription', 'ServicePrescriptionItem', 'ProstheticPrescription']
             .flatMap(name => [`createNetworkScoped${name}`, `updateNetworkScoped${name}`]),
     ]);

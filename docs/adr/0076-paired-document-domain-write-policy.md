@@ -143,7 +143,11 @@ Il medico conserva la trascrizione. Il servizio riconosce le intestazioni
 S, O, A e P seguite dai due punti. Rifiuta con 400 una bozza già divisa o
 che alterna intestazioni e righe libere. Il rifiuto precede la ricerca dei
 farmaci. Su più righe il servizio non propone terapie, perché una negazione
-può trovarsi su una riga diversa dal nome del farmaco.
+può trovarsi su una riga diversa dal nome del farmaco. Due righe con la stessa
+intestazione restano separate. Un titolo interno a una riga può anche indicare
+un gruppo sanguigno o una vitamina. In questo caso il servizio conserva il testo
+e sospende le proposte di farmaci. Per le sezioni, una riga senza titolo
+iniziale segue le stesse regole del dettato libero.
 
 Il client Web può mantenere il testo libero senza suddividerlo. Il client
 abbinato inserisce soltanto le sezioni che contengono testo. Se non ne
