@@ -98,6 +98,22 @@ Per riprendere il lavoro sui casi visibili senza aprire ogni scheda,
 la lista pazienti mostra anche una piccola **agenda operativa**: PRIAMO,
 valutazioni, visite e follow-up già pianificati nella sezione controlli.
 
+### Importare una cartella e riprendere la revisione
+
+Nei documenti della scheda, apri **Dossier** e premi **Scegli cartella**.
+Per ogni gruppo confronta gli originali con la **Scheda di destinazione**.
+Se un documento non identifica la persona, conferma solo dopo aver verificato
+a chi appartiene. Se cambi destinazione, verifica di nuovo gli originali.
+
+In **Rivedi il dossier**, controlla il nome accanto a **Scheda in revisione**.
+Prima di cambiare scheda, salva le modifiche che vuoi conservare.
+
+Se dopo un salvataggio compare **Dossier non leggibile**, usa **Rileggi dossier**.
+L’esito della revisione resta visibile. Il pulsante aggiorna il dossier
+senza ripetere il salvataggio. Se il riepilogo segnala una scrittura
+da verificare, confronta il registro del documento con le voci in scheda
+prima di proseguire.
+
 ---
 
 ## AI locale
