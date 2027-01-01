@@ -605,8 +605,10 @@ paths:
         covers `/api/v1/network/visit-dictation`, which uses the voice model on
         the Mac and is not deterministic.
         A draft already split into sections, or a mixture of section headers
-        and free lines, returns 400 (Draft already divided). Repeated headings
-        keep their lines separate. Multiline input and possible section labels
+        and free lines, returns 400 (Draft already divided). Four or more lines
+        starting with a heading count as already split, even if headings repeat.
+        In accepted drafts, lines with the same heading stay separate.
+        Multiline input and possible section labels
         inside a line suppress medication suggestions. A line without an initial
         heading uses the usual free-text classification for sections. If no section contains text
         the paired editor can insert, the route returns 400 (Manual review
