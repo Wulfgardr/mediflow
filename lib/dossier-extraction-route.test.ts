@@ -279,38 +279,46 @@ test('CDA2 reaches Dossier review through the real loopback extraction, with no 
         const result = await acquireDossierGroup(ports, { group, patientId: patient.id, confirmed: true, ...live });
         assert.equal(result[0].status, 'stored');
         const view = await loadPatientDossier(ports, patient.id, live.signal);
-        assert.deepEqual(view?.documents[0].record.cda, cda);
-        assert.deepEqual(view?.documents[0].record.facts, [fact]);
-        const initial = { patientId: patient.id, attachmentId: attachments[0].id, expected: currentness, ...live };
+        const stored = attachments[0];
+        const opened = view?.documents[0];
+        assert.ok(stored && opened);
+        assert.equal(opened.attachment.id, stored.id);
+        assert.deepEqual(opened.record.cda, cda);
+        assert.deepEqual(opened.record.facts, [fact]);
+        const verified = opened.attachment.currentness;
+        assert.ok(verified);
+        assert.deepEqual(verified, { ...currentness, revision: 2, freshnessEpoch: 2 });
+        const initial = { patientId: patient.id, attachmentId: stored.id, expected: verified, ...live };
+        assert.equal((await applyDossierDocument(ports, { ...initial, expected: currentness })).stopped, 'stale');
         assert.deepEqual((await applyDossierDocument(ports, initial)).outcomes, []);
         assert.equal(clinicalWrites.length, 0);
         await saveDossierReview(ports, { ...initial, change: (record) => ({
             ...record, facts: record.facts.map((item) => ({ ...item, decision: 'accepted' })),
         }) });
         assert.equal(clinicalWrites.length, 0);
-        const reviewed = attachments[0].currentness;
+        const reviewed = stored.currentness;
         assert.ok(reviewed);
-        assert.deepEqual(reviewed, { ...currentness, revision: 2, freshnessEpoch: 2 });
+        assert.deepEqual(reviewed, { ...currentness, revision: 3, freshnessEpoch: 3 });
         assert.equal((await applyDossierDocument(ports, initial)).stopped, 'stale');
         const document = { ...initial, expected: reviewed };
-        const acceptedSnapshot = attachments[0].parseEvidenceArtifactSnapshot;
+        const acceptedSnapshot = stored.parseEvidenceArtifactSnapshot;
         assert.ok(acceptedSnapshot);
         const unquoted = JSON.parse(acceptedSnapshot);
         const manual = unquoted.dossier.facts[0];
         manual.origin = 'manual';
         manual.evidence = null;
         delete manual.cdaEvidence;
-        attachments[0].parseEvidenceArtifactSnapshot = JSON.stringify(unquoted);
+        stored.parseEvidenceArtifactSnapshot = JSON.stringify(unquoted);
         assert.deepEqual((await applyDossierDocument(ports, document)).outcomes, []);
         assert.equal(clinicalWrites.length, 0);
         const withoutGeometry = JSON.parse(acceptedSnapshot);
         delete withoutGeometry.dossier.extraction.stepMap;
-        attachments[0].parseEvidenceArtifactSnapshot = JSON.stringify(withoutGeometry);
+        stored.parseEvidenceArtifactSnapshot = JSON.stringify(withoutGeometry);
         assert.deepEqual((await applyDossierDocument(ports, document)).outcomes, []);
         assert.equal(clinicalWrites.length, 0);
         const incompleteCitation = JSON.parse(acceptedSnapshot);
         incompleteCitation.dossier.facts[0].cdaEvidence.additionalSteps.pop();
-        attachments[0].parseEvidenceArtifactSnapshot = JSON.stringify(incompleteCitation);
+        stored.parseEvidenceArtifactSnapshot = JSON.stringify(incompleteCitation);
         assert.deepEqual((await applyDossierDocument(ports, document)).outcomes, []);
         assert.equal(clinicalWrites.length, 0);
         for (const [field, value] of Object.entries({
@@ -319,18 +327,18 @@ test('CDA2 reaches Dossier review through the real loopback extraction, with no 
         })) {
             const altered = JSON.parse(acceptedSnapshot);
             altered.dossier.facts[0].values[field] = value;
-            attachments[0].parseEvidenceArtifactSnapshot = JSON.stringify(altered);
+            stored.parseEvidenceArtifactSnapshot = JSON.stringify(altered);
             assert.deepEqual((await applyDossierDocument(ports, document)).outcomes, [], field);
             assert.equal(clinicalWrites.length, 0, field);
         }
-        attachments[0].parseEvidenceArtifactSnapshot = acceptedSnapshot;
+        stored.parseEvidenceArtifactSnapshot = acceptedSnapshot;
         hideStoredCitation = true;
         const unverified = await applyDossierDocument(ports, document);
         assert.deepEqual(unverified.outcomes.map(({ outcome }) => outcome), ['conflict']);
         hideStoredCitation = false;
-        const released = attachments[0].currentness;
+        const released = stored.currentness;
         assert.ok(released);
-        assert.deepEqual(released, { ...currentness, revision: 4, freshnessEpoch: 4 });
+        assert.deepEqual(released, { ...currentness, revision: 5, freshnessEpoch: 5 });
         assert.equal((await applyDossierDocument(ports, document)).stopped, 'stale');
         const applied = await applyDossierDocument(ports, { ...document, expected: released });
         assert.deepEqual(applied.outcomes.map(({ outcome }) => outcome), ['applied']);
