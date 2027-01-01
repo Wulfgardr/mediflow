@@ -18,7 +18,31 @@ import type { RedactionEntityType } from './redaction-contracts';
 export const GLINER_REDACTION_REVISION = 'c153999da5f4c509df4322b0c6a1baf3d2c284d7';
 export type NeuralRedactionSpan = Readonly<{ type: RedactionEntityType; start: number; end: number; text: string; confidence: number }>;
 const LABELS: Readonly<Record<string, RedactionEntityType>> = Object.freeze({ person: 'person', full_name: 'person', date_of_birth: 'date', sensitive_date: 'date', document_date: 'date', email: 'email', phone_number: 'phone', address: 'address', street_address: 'address', city: 'address', state_or_region: 'address', postal_code: 'address', tax_id: 'tax_id', government_id: 'identifier', national_id_number: 'identifier', sensitive_account_id: 'identifier' });
+const UNIT_SEPARATOR = '\n\u241e\n';
 const failure = () => new Error('local_redaction_unavailable');
+
+function inferenceWindows(text: string): readonly (readonly [number, number])[] {
+    const windows: [number, number][] = [];
+    let start = 0;
+    while (text.length - start > (start ? 1_500 : 1_800)) {
+        const origin = start, floor = start + 750, limit = start + 1_500;
+        const wholeCharacter = (offset: number) => offset - Number(!text.slice(origin, offset).isWellFormed());
+        const separator = text.lastIndexOf(UNIT_SEPARATOR, limit);
+        if (separator >= floor) {
+            windows.push([start, separator]);
+            start = separator + UNIT_SEPARATOR.length;
+            continue;
+        }
+        const tail = text.slice(floor, limit);
+        const blank = /[^]*\n/u.exec(tail) ?? /[^]*\s/u.exec(tail);
+        const cut = blank ? floor + blank[0].length : wholeCharacter(limit);
+        windows.push([start, cut]);
+        const overlap = Math.max(wholeCharacter(cut - 160), text.lastIndexOf(UNIT_SEPARATOR, cut - 1) + UNIT_SEPARATOR.length);
+        start = Math.max(overlap, overlap + text.slice(overlap - 1, cut).search(/\s/u));
+    }
+    if (start < text.length) windows.push([start, text.length]);
+    return windows;
+}
 
 /** Decode exact Python code-point spans into the canonical UTF-16 contract. */
 export function decodeGlinerEntities(text: string, input: unknown): readonly NeuralRedactionSpan[] {
@@ -163,16 +187,85 @@ export function createGlinerRedactionRunner(config: Readonly<{ pythonExecutable:
                         checkInstalled(); runtimeObservations.set(api, identity);
                     }
                 }
-                checkInstalled();
-                const id = ++sequence;
-                const result = await exchange(() => child!.stdin.write(JSON.stringify({ id, text }) + '\n'), signal) as Record<string, unknown>;
-                if (closed || !result || Object.keys(result).length !== 2 || result.id !== id || !Object.hasOwn(result, 'entities')) throw failure();
-                checkInstalled();
-                return decodeGlinerEntities(text, result.entities);
+                const spans = new Map<string, NeuralRedactionSpan>();
+                for (const [windowStart, windowEnd] of inferenceWindows(text)) {
+                    checkInstalled();
+                    const id = ++sequence, part = text.slice(windowStart, windowEnd);
+                    const result = await exchange(() => child!.stdin.write(JSON.stringify({ id, text: part }) + '\n'), signal) as Record<string, unknown>;
+                    if (closed || !result || Object.keys(result).length !== 2 || result.id !== id || !Object.hasOwn(result, 'entities')) throw failure();
+                    checkInstalled();
+                    const decoded = decodeGlinerEntities(part, result.entities);
+                    if (part.length === text.length) return decoded;
+                    for (const span of decoded) {
+                        const start = span.start + windowStart, end = span.end + windowStart, key = `${span.type}:${start}:${end}`;
+                        const confidence = Math.max(span.confidence, spans.get(key)?.confidence ?? 0);
+                        spans.set(key, Object.freeze({ ...span, start, end, confidence }));
+                        if (spans.size > 512 || text.slice(start, end) !== span.text) throw failure();
+                    }
+                }
+                return Object.freeze([...spans.values()]);
             } catch { await close(); throw failure(); }
             finally { busy = false; }
         },
         close,
     });
     return api;
+}
+
+export type WarmGlinerPool = ReturnType<typeof createWarmGlinerPool>;
+export function createWarmGlinerPool({ idleTimeoutMs = 120_000 }: Readonly<{ idleTimeoutMs?: number }> = {}) {
+    type Worker = { key: string; runner: ReturnType<typeof createGlinerRedactionRunner>; idle?: ReturnType<typeof setTimeout> };
+    const warm = new Map<string, Worker>();
+    const unclosed = new Set<Worker>();
+    const turns = new Map<string, Promise<void>>();
+    let generation = 0;
+    function takeTurn(key: string, finished: Promise<unknown>): Promise<void> {
+        const previous = turns.get(key) ?? Promise.resolve();
+        turns.set(key, finished.then(() => previous));
+        return previous;
+    }
+    async function retire(worker: Worker): Promise<boolean> {
+        clearTimeout(worker.idle);
+        warm.delete(worker.key);
+        const closing = Promise.allSettled([worker.runner.close()]);
+        void takeTurn(worker.key, closing);
+        const [outcome] = await closing;
+        if (outcome.status === 'fulfilled') unclosed.delete(worker);
+        return outcome.status === 'fulfilled';
+    }
+    return Object.freeze({
+        async extract(configuration: Parameters<typeof createGlinerRedactionRunner>[0], text: string, signal?: AbortSignal) {
+            const { pythonExecutable, workerPath, modelDirectory } = configuration;
+            const key = JSON.stringify([pythonExecutable, workerPath, modelDirectory]);
+            const requested = generation;
+            const guard = () => { if (signal?.aborted || generation !== requested) throw failure(); };
+            guard();
+            const turn = Promise.withResolvers<void>(), detached = Promise.withResolvers<void>();
+            const detach = () => detached.resolve();
+            const previous = takeTurn(key, turn.promise);
+            signal?.addEventListener('abort', detach);
+            try {
+                await Promise.race([previous, detached.promise]);
+                guard();
+                const worker = warm.get(key) ?? { key, runner: createGlinerRedactionRunner({ pythonExecutable, workerPath, modelDirectory }) };
+                warm.set(key, worker); unclosed.add(worker);
+                clearTimeout(worker.idle);
+                try {
+                    const spans = await worker.runner.extract(text, signal);
+                    guard();
+                    worker.idle = setTimeout(() => { void retire(worker); }, idleTimeoutMs).unref();
+                    return Object.freeze({ spans, runtimeIdentity: readGlinerRuntimeObservation(worker.runner) });
+                } catch (cause) {
+                    await retire(worker);
+                    throw new Error('local_redaction_unavailable', { cause });
+                }
+            } finally { signal?.removeEventListener('abort', detach); turn.resolve(); }
+        },
+        size: () => warm.size,
+        async closeAll(): Promise<void> {
+            generation++;
+            const closed = await Promise.all([...unclosed].map(retire));
+            if (closed.includes(false)) throw new Error('local_redaction_cleanup_unconfirmed');
+        },
+    });
 }

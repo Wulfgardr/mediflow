@@ -1,8 +1,8 @@
 /** Local preparation only. Handles grant neither patient-context nor egress authority. */
 import 'server-only';
 import { createHash } from 'node:crypto';
-import { types } from 'node:util';
-import { createGlinerRedactionRunner, readGlinerRuntimeObservation } from '../gliner-redaction-runner';
+import { isDeepStrictEqual, types } from 'node:util';
+import { createGlinerRedactionRunner, readGlinerRuntimeObservation, type WarmGlinerPool } from '../gliner-redaction-runner';
 import type { RedactionEntityType } from '../redaction-contracts';
 import { clinicalExpressionRanges, insideClinicalExpression } from '../redaction-clinical-expressions';
 import { egressIdentifierSpans } from '../ai-egress-gate';
@@ -10,7 +10,7 @@ import { createRedactionSession, hasPlaceholderSyntax, PLACEHOLDER_PATTERN, RESE
 import type { RedactionRuntimeIdentity } from '../redaction-runtime-identity';
 import { renderEmissionPlan, type EmissionUnit, type EmissionPlan } from './emission-plan';
 
-export type PreparationRunnerConfiguration = Parameters<typeof createGlinerRedactionRunner>[0];
+export type PreparationRunnerConfiguration = Parameters<typeof createGlinerRedactionRunner>[0] & Readonly<{ pool?: WarmGlinerPool }>;
 export type PreparedContent = object;
 export type PlaceholderFieldPolicy = Readonly<{ roles: ReadonlySet<PlaceholderRole>; singleValue: boolean }>;
 export type PreparedContentRead = Readonly<{
@@ -29,6 +29,22 @@ const SEPARATOR = '\n\u241e\n';
 const fail = (): never => { throw new Error('ai_preparation_invalid'); };
 const sha256 = (value: string) => createHash('sha256').update(value, 'utf8').digest('hex');
 
+function pooledRunner(pool: WarmGlinerPool, configuration: PreparationRunnerConfiguration) {
+    const cancellation = new AbortController();
+    const identities: (RedactionRuntimeIdentity | null)[] = [];
+    let running: Promise<unknown> = Promise.resolve();
+    return {
+        async extract(text: string) {
+            const extraction = pool.extract(configuration, text, cancellation.signal);
+            running = Promise.allSettled([extraction]);
+            const { spans, runtimeIdentity } = await extraction;
+            identities.push(runtimeIdentity);
+            return spans;
+        },
+        async close() { cancellation.abort(); await running; },
+        identity: () => identities.every(value => isDeepStrictEqual(value, identities.at(0))) ? identities.at(0) ?? null : null,
+    };
+}
 function snapshotKnown(input: RedactionSessionInput['knownIdentifiers']): RedactionSessionInput['knownIdentifiers'] {
     if (input === undefined) return undefined;
     if (!input || types.isProxy(input) || Object.getPrototypeOf(input) !== Object.prototype) return fail();
@@ -87,7 +103,8 @@ export function createContentPreparation(plan: EmissionPlan, configuration: Prep
     const original = renderEmissionPlan(plan);
     if (original.match(RESERVED) || !original.isWellFormed()) return fail();
     const work = batches(units);
-    const runner = createGlinerRedactionRunner(configuration);
+    const pooled = configuration.pool && pooledRunner(configuration.pool, configuration);
+    const runner = pooled ?? createGlinerRedactionRunner(configuration);
     const session = createRedactionSession();
     const token = Object.freeze(Object.create(null));
     const sensitiveValues = new Map<string, RedactionEntityType>();
@@ -174,7 +191,7 @@ export function createContentPreparation(plan: EmissionPlan, configuration: Prep
                 return value;
             }));
             const metadata = Object.freeze({ payloadSha256: sha256(payload), payloadBytes: Buffer.byteLength(payload, 'utf8'),
-                payload, content, entityCounts: Object.freeze(entityCounts), redactionIdentity: readGlinerRuntimeObservation(runner), assertNoClearIdentifiers, restoreText });
+                payload, content, entityCounts: Object.freeze(entityCounts), redactionIdentity: pooled ? pooled.identity() : readGlinerRuntimeObservation(runner), assertNoClearIdentifiers, restoreText });
             await runner.close();
             guard();
             records.set(token, { read: metadata, close });

@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire, syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { emissionPlan, emissionUnit } from './ai-preparation/emission-plan';
-import { createContentPreparation } from './ai-preparation/preparation-core';
-import { createGlinerRedactionRunner, decodeGlinerEntities, GLINER_REDACTION_REVISION, glinerSandboxProfile } from './gliner-redaction-runner';
+import { createContentPreparation, readPreparedContent } from './ai-preparation/preparation-core';
+import { createGlinerRedactionRunner, createWarmGlinerPool, decodeGlinerEntities, GLINER_REDACTION_REVISION, glinerSandboxProfile } from './gliner-redaction-runner';
 
 test('converts Unicode code points, preserving exact source text and canonical types', () => {
     const text = '😀 Xdema Zcase';
@@ -355,4 +355,271 @@ os.kill(os.getpid(), signal.SIGKILL)`);
         await assert.rejects(owned.runner.extract('Sintetico'), /local_redaction_unavailable/);
         assert.equal(existsSync(onlyNewPrivateDirectory(start)), false);
     } finally { await owned.cleanup(); }
+});
+
+const onMac = { skip: process.platform !== 'darwin' };
+const unavailable = { message: 'local_redaction_unavailable' };
+const SEPARATOR = '\n\u241e\n';
+
+function recordingWorker(t: TestContext, reply = '') {
+    const configuration = workerConfiguration(`import os, re
+print(json.dumps({'ready':'${GLINER_REDACTION_REVISION}'}), flush=True)
+for line in sys.stdin:
+ request = json.loads(line)
+ text = request['text']
+ with open(os.path.join(os.environ['TMPDIR'], 'log'), 'a') as log:
+  log.write(json.dumps({'pid': os.getpid(), 'text': text}) + '\\n')
+ if 'BLOCCA' in text:
+  time.sleep(60)
+ if 'ERRORE' in text:
+  sys.exit(1)
+ people = [{'start': m.start(), 'end': m.end(), 'text': m.group(), 'confidence': min(1, 0.5 + request['id'] / 100)} for m in re.finditer('Xdema Zcase|\u{1f600}Qvart|Yteno|[0-9]{15}', text)]
+ ${reply}
+ print(json.dumps({'id': request['id'], 'entities': {'person': people}}), flush=True)`);
+    t.after(() => rmSync(configuration.modelDirectory, { recursive: true, force: true }));
+    const first = spawnedPrivateDirectories.length;
+    const directories = () => spawnedPrivateDirectories.slice(first);
+    const requests = (directory = directories().at(-1) ?? '') => {
+        const log = path.join(directory, 'log');
+        const lines = existsSync(log) ? readFileSync(log, 'utf8').split('\n').slice(0, -1) : [];
+        return lines.map((line): { pid: number; text: string } => JSON.parse(line));
+    };
+    return { configuration, directories, requests };
+}
+
+function warmPool(t: TestContext, options?: Parameters<typeof createWarmGlinerPool>[0]) {
+    const pool = createWarmGlinerPool(options);
+    t.after(() => pool.closeAll());
+    return pool;
+}
+
+async function until(condition: () => boolean) {
+    const deadline = Date.now() + 10_000;
+    while (!condition()) {
+        assert.ok(Date.now() < deadline, 'condition not reached');
+        await new Promise(resolve => setTimeout(resolve, 5));
+    }
+}
+
+function found(text: string, value: string) {
+    return [...text.matchAll(new RegExp(value, 'gu'))].map(match => [match.index, match.index + value.length, value]);
+}
+
+async function windowed(t: TestContext, text: string) {
+    const worker = recordingWorker(t);
+    const runner = createGlinerRedactionRunner(worker.configuration);
+    t.after(() => runner.close());
+    try {
+        const spans = await runner.extract(text);
+        for (const span of spans) assert.equal(text.slice(span.start, span.end), span.text);
+        const windows = worker.requests().map(request => request.text);
+        for (const window of windows) assert.ok(window.isWellFormed() && text.includes(window));
+        return { spans, windows, offsets: spans.map(span => [span.start, span.end, span.text]) };
+    } finally { await runner.close(); }
+}
+
+test('Mac runner keeps texts up to 1800 characters in one request and splits longer ones', onMac, async t => {
+    for (const length of [1_800, 1_801, 4_000, 12_000]) {
+        const text = 'parola '.repeat(2_000).slice(0, length - 11) + 'Xdema Zcase';
+        const { windows, offsets } = await windowed(t, text);
+        assert.deepEqual(offsets, found(text, 'Xdema Zcase'));
+        if (length === 1_800) assert.deepEqual(windows, [text]);
+        else assert.ok(windows.length > 1 && windows.every(window => window.length <= 1_500));
+    }
+});
+
+test('Mac runner finds an identifier whole at every position around a window boundary', onMac, async t => {
+    const worker = recordingWorker(t);
+    const runner = createGlinerRedactionRunner(worker.configuration);
+    t.after(() => runner.close());
+    try {
+        for (let position = 1_485; position <= 1_512; position++) for (const filler of ['a ', 'a']) {
+            const text = filler.repeat(1_600).slice(0, position - 1) + ' Xdema Zcase ' + filler.repeat(1_600);
+            const spans = await runner.extract(text);
+            assert.deepEqual(spans.map(span => [span.start, span.end, span.text]), [[position, position + 11, 'Xdema Zcase']]);
+        }
+    } finally { await runner.close(); }
+});
+
+test('Mac runner merges the same entity seen by two windows, keeping the higher confidence', onMac, async t => {
+    const text = 'a '.repeat(700) + 'Yteno ' + 'a '.repeat(700);
+    const { windows, spans } = await windowed(t, text);
+    assert.equal(windows.filter(window => window.includes('Yteno')).length, 2);
+    assert.deepEqual(spans, [{ type: 'person', start: 1_400, end: 1_405, text: 'Yteno', confidence: 0.52 }]);
+});
+
+test('Mac runner never splits a surrogate pair, with or without blanks', onMac, async t => {
+    for (const prefix of ['', 'a']) {
+        const text = prefix + '\u{1f600}'.repeat(1_600) + '\u{1f600}Qvart' + '\u{1f600}'.repeat(900);
+        const { windows, offsets } = await windowed(t, text);
+        assert.ok(windows.length > 2);
+        assert.deepEqual(offsets, found(text, '\u{1f600}Qvart'));
+    }
+});
+
+test('Mac runner cuts at unit separators without overlap and never joins two units', onMac, async t => {
+    const units = Array.from({ length: 8 }, (_, index) => `Yteno ${'b'.repeat(900 + index)} Yteno`);
+    const text = units.join(SEPARATOR);
+    const { windows, offsets } = await windowed(t, text);
+    assert.deepEqual(windows, units);
+    assert.deepEqual(offsets, found(text, 'Yteno'));
+    const uneven = ['c '.repeat(350) + 'Yteno', 'Yteno ' + 'd '.repeat(900)].join(SEPARATOR);
+    const mixed = await windowed(t, uneven);
+    assert.deepEqual(mixed.offsets, found(uneven, 'Yteno'));
+    assert.ok(mixed.windows.slice(1).every(window => !window.includes('\u241e')));
+});
+
+test('Mac runner rejects more than 512 distinct entities across windows', onMac, async t => {
+    const worker = recordingWorker(t, "people = [{'start': i, 'end': i + 1, 'text': text[i], 'confidence': 1} for i in range(300)]");
+    const runner = createGlinerRedactionRunner(worker.configuration);
+    t.after(() => runner.close());
+    await assert.rejects(runner.extract('a '.repeat(1_500)), unavailable);
+    await runner.close();
+});
+
+test('Mac runner stops between two windows when the signal aborts and closes the worker', onMac, async t => {
+    const worker = recordingWorker(t);
+    const runner = createGlinerRedactionRunner(worker.configuration);
+    t.after(() => runner.close());
+    const controller = new AbortController();
+    const remove = controller.signal.removeEventListener.bind(controller.signal);
+    let exchanges = 0;
+    let sent = -1;
+    controller.signal.removeEventListener = (...args: Parameters<typeof remove>) => {
+        remove(...args);
+        if (++exchanges !== 2) return;
+        sent = worker.requests().length;
+        controller.abort();
+    };
+    await assert.rejects(runner.extract('a '.repeat(4_000), controller.signal), unavailable);
+    assert.deepEqual([exchanges, sent], [2, 1]);
+    assert.equal(existsSync(onlyNewPrivateDirectory(spawnedPrivateDirectories.length - 1)), false);
+    await assert.rejects(runner.extract('Sintetico'), unavailable);
+});
+
+test('Mac warm pool serves three preparations from one process with separate sessions', onMac, async t => {
+    const worker = recordingWorker(t);
+    const pool = warmPool(t);
+    const nonces = new Set<string>();
+    try {
+        for (const note of ['uno', 'due', 'tre']) {
+            const source = `Xdema Zcase ${note}`;
+            const job = createContentPreparation(emissionPlan([emissionUnit(source)]), { ...worker.configuration, pool }, text => ({ text }));
+            const read = readPreparedContent(await job.ready);
+            const nonce = /\[\[MF_PER1_([a-z2-7]{8})\]\]/u.exec(read.payload)?.[1];
+            assert.ok(nonce && !read.payload.includes('Xdema'));
+            nonces.add(nonce);
+            assert.equal(read.restoreText(`[[MF_PER1_${nonce}]]`), 'Xdema Zcase');
+            await job.close();
+            assert.throws(() => read.restoreText(`[[MF_PER1_${nonce}]]`), /ai_preparation_invalid/u);
+            assert.equal(pool.size(), 1);
+        }
+        assert.equal(nonces.size, 3);
+        assert.equal(worker.directories().length, 1);
+        assert.equal(new Set(worker.requests().map(request => request.pid)).size, 1);
+        assert.deepEqual(worker.requests().map(request => request.text), ['Xdema Zcase uno', 'Xdema Zcase due', 'Xdema Zcase tre']);
+    } finally { await pool.closeAll(); }
+    assert.equal(pool.size(), 0);
+    assert.ok(worker.directories().every(directory => !existsSync(directory)));
+});
+
+test('Mac warm pool serializes concurrent requests in arrival order', onMac, async t => {
+    const worker = recordingWorker(t);
+    const pool = warmPool(t);
+    try {
+        const texts = ['a '.repeat(1_000), 'Yteno', 'terzo'];
+        const results = await Promise.all(texts.map(text => pool.extract(worker.configuration, text)));
+        assert.deepEqual(results.map(result => result.spans.length), [0, 1, 0]);
+        assert.deepEqual(results.map(result => result.runtimeIdentity), [null, null, null]);
+        assert.equal(worker.directories().length, 1);
+        const sent = worker.requests().map(request => request.text);
+        assert.ok(sent.slice(0, -2).every(text => text.startsWith('a ')));
+        assert.deepEqual(sent.slice(-2), texts.slice(1));
+    } finally { await pool.closeAll(); }
+});
+
+test('Mac warm pool detaches an aborted waiter at once and spares the running request', onMac, async t => {
+    const worker = recordingWorker(t);
+    const pool = warmPool(t);
+    const running = new AbortController(), waiting = new AbortController();
+    try {
+        const active = pool.extract(worker.configuration, 'BLOCCA', running.signal);
+        const queued = pool.extract(worker.configuration, 'annullato', waiting.signal);
+        const next = pool.extract(worker.configuration, 'Yteno');
+        const activeRejected = assert.rejects(active, unavailable);
+        await until(() => worker.requests().length === 1);
+        waiting.abort();
+        await assert.rejects(queued, unavailable);
+        assert.equal(pool.size(), 1);
+        assert.equal(worker.directories().length, 1);
+        running.abort();
+        await activeRejected;
+        assert.equal((await next).spans.length, 1);
+        assert.equal(worker.directories().length, 2);
+        assert.deepEqual(worker.directories().map(directory => existsSync(directory)), [false, true]);
+        assert.deepEqual(worker.requests().map(request => request.text), ['Yteno']);
+    } finally { await pool.closeAll(); }
+});
+
+test('Mac warm pool drops a failed worker and starts a clean one for the next request', onMac, async t => {
+    const worker = recordingWorker(t);
+    const pool = warmPool(t);
+    try {
+        await pool.extract(worker.configuration, 'primo');
+        await assert.rejects(pool.extract(worker.configuration, 'ERRORE'), unavailable);
+        assert.equal(pool.size(), 0);
+        assert.ok(worker.directories().every(directory => !existsSync(directory)));
+        assert.equal((await pool.extract(worker.configuration, 'Yteno')).spans.length, 1);
+        assert.equal(worker.directories().length, 2);
+    } finally { await pool.closeAll(); }
+});
+
+test('Mac closing a preparation during extraction terminates the pooled worker', onMac, async t => {
+    const worker = recordingWorker(t);
+    const pool = warmPool(t);
+    const job = createContentPreparation(emissionPlan([emissionUnit('BLOCCA')]), { ...worker.configuration, pool }, text => ({ text }));
+    await until(() => worker.requests().length === 1);
+    await job.close();
+    await assert.rejects(job.ready, { message: 'ai_preparation_invalid' });
+    assert.equal(pool.size(), 0);
+    assert.ok(worker.directories().every(directory => !existsSync(directory)));
+});
+
+test('Mac warm pool retires an idle worker and removes its private directory', onMac, async t => {
+    const worker = recordingWorker(t);
+    const pool = warmPool(t, { idleTimeoutMs: 50 });
+    await pool.extract(worker.configuration, 'primo');
+    const [directory] = worker.directories();
+    assert.ok(directory && existsSync(directory));
+    await until(() => pool.size() === 0 && !existsSync(directory));
+    await pool.extract(worker.configuration, 'secondo');
+    assert.equal(worker.directories().length, 2);
+    await pool.closeAll();
+});
+
+test('Mac warm pool closeAll stops running and queued work, then allows a fresh start', onMac, async t => {
+    const other = recordingWorker(t);
+    const pool = warmPool(t);
+    await pool.extract(other.configuration, 'altro');
+    const worker = recordingWorker(t);
+    const pending = [pool.extract(worker.configuration, 'BLOCCA'), pool.extract(worker.configuration, 'coda')].map(job => assert.rejects(job, unavailable));
+    await until(() => worker.requests().length === 1);
+    assert.equal(pool.size(), 2);
+    await pool.closeAll();
+    await Promise.all(pending);
+    assert.equal(pool.size(), 0);
+    assert.ok(other.directories().every(directory => !existsSync(directory)));
+    assert.equal((await pool.extract(worker.configuration, 'Yteno')).spans.length, 1);
+    await pool.closeAll();
+});
+
+test('Mac warm pool closeAll reports an unconfirmed cleanup until it succeeds', requiresMacFilePermissions, async t => {
+    const worker = workerWithReadOnlyFiles(t);
+    const pool = warmPool(t);
+    await pool.extract(worker.configuration, 'Sintetico');
+    await assert.rejects(pool.closeAll(), { message: 'local_redaction_cleanup_unconfirmed' });
+    await assert.rejects(pool.closeAll(), { message: 'local_redaction_cleanup_unconfirmed' });
+    chmodSync(path.join(worker.directory(), 'locked'), 0o700);
+    await pool.closeAll();
+    assert.equal(existsSync(worker.directory()), false);
 });
