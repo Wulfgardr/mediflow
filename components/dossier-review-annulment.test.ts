@@ -21,7 +21,7 @@ function call(value: unknown, ...args: unknown[]): unknown {
     return value(...args);
 }
 
-type Options = { staged?: boolean; reading?: Promise<void>; scope?: Promise<void>; patients?: typeof A[]; archived?: typeof A; missing?: boolean; broken?: boolean; coded?: boolean; second?: boolean; bulk?: { step: string; attachmentId?: string } | null };
+type Options = { staged?: boolean; reading?: Promise<void>; scope?: Promise<void>; patients?: typeof A[]; archived?: typeof A; missing?: boolean; broken?: boolean; unlisted?: boolean; coded?: boolean; second?: boolean; bulk?: { step: string; attachmentId?: string } | null };
 async function workspace(initialPatientId: string | null = A.id, options: Options = {}) {
     const net = { inventories: 0, settled: 0, serial: 0, patients: options.patients ?? [A, B], reads: new Array<string>(), reading: options.reading ?? Promise.resolve(), writing: Promise.resolve(), saves: new Array<Guard>(),
         confirming: Promise.resolve(true), withdrawing: Promise.resolve<object | null>({ revision: 2 }), withdrawals: new Array<Guard>(), learning: Promise.resolve(new Set<string>()) };
@@ -63,7 +63,7 @@ async function workspace(initialPatientId: string | null = A.id, options: Option
             '@/lib/dossier-backup-gate': { dossierCreationSource },
             '@/lib/dossier-new-patient-entry': { dossierCreationCandidates: (value: typeof group) => value.sources },
             '@/lib/db': { db: { getSessionReadSignal: () => new AbortController().signal, isKeySet: () => true } },
-            '@/lib/document-dossier-ports': { createDossierPorts: () => ({ listPatients: async () => net.patients, getPatient: async (id: string) =>
+            '@/lib/document-dossier-ports': { createDossierPorts: () => ({ listPatients: async () => { if (options.unlisted && net.inventories) throw new Error('elenco'); return net.patients; }, getPatient: async (id: string) =>
                 net.patients.find(patient => patient.id === id) ?? (options.archived?.id === id ? options.archived : undefined) }) },
             '@/lib/hooks/use-report-waits': { useReportWaits: () => ({ open: [], settled: [] }), unconfirmedReportWaits: () => '', settleAcquiredWaits: async () => '' },
             '@/lib/document-dossier-session': {
@@ -779,6 +779,8 @@ test('Rileggi dossier non ripete la scrittura dopo un errore temporaneo', async 
     assert.ok(page.document().result);
     const retry = () => flatten(page.draw()).find(node => node.type === 'button' && text(node) === 'Rileggi dossier');
     assert.equal(page.document().busy, true);
+    await call(page.document().onApply); await settled();
+    assert.equal(page.net.saves.length, 1);
     await call(retry()?.props.onClick); await settled();
     assert.match(alerts(page), /Dossier non leggibile/u);
     options.broken = false;
@@ -788,4 +790,56 @@ test('Rileggi dossier non ripete la scrittura dopo un errore temporaneo', async 
     assert.equal(alerts(page), '');
     assert.equal(page.net.saves.length, 1);
     assert.equal(page.person(), A);
+});
+
+const reread = async (page: Workspace) => {
+    await call(find(page.draw(), node => node.type === 'button' && text(node) === 'Rileggi dossier').props.onClick);
+    await settled();
+};
+
+test('Rileggi dossier conserva il resoconto da verificare se una cartella è ancora in attesa', async () => {
+    const options: Options = { staged: true, unlisted: true, bulk: { step: 'writes', attachmentId: 'doc-a' } };
+    const page = await workspace(A.id, options);
+    assert.deepEqual([page.net.inventories, page.net.settled, page.person()], [1, 0, A]);
+    options.unlisted = false;
+    options.broken = true;
+    await applyBatch(page);
+    options.broken = false;
+    await reread(page);
+    assert.match(text(report(page)), /Controlla le voci in scheda/u);
+    assert.deepEqual([page.net.inventories, page.net.saves.length, page.person()], [1, 1, A]);
+});
+
+test('Rileggi dossier conserva gli altri file scelti dopo la prima lettura non riuscita', async () => {
+    const options: Options = { staged: true, broken: true };
+    const page = await workspace(A.id, options);
+    page.files(); await settled();
+    page.pick('Scheda', A.id); await settled();
+    options.broken = false;
+    await reread(page);
+    assert.deepEqual([page.net.inventories, page.net.settled, page.person()], [1, 0, A]);
+});
+
+test('Rileggi dossier apre la cartella in attesa se la prima lettura non era riuscita', async () => {
+    const options: Options = { staged: true, broken: true };
+    const page = await workspace(A.id, options);
+    options.broken = false;
+    await reread(page);
+    assert.deepEqual([page.net.inventories, page.net.settled, page.person()], [1, 1, A]);
+});
+
+test('Rileggi dossier conserva l’avviso di ritiro incerto con una cartella in attesa', async () => {
+    const options: Options = { staged: true, unlisted: true };
+    const page = await workspace(A.id, options);
+    assert.deepEqual([page.net.inventories, page.net.settled, page.person()], [1, 0, A]);
+    options.unlisted = false;
+    options.broken = true;
+    page.net.withdrawing = Promise.resolve(null);
+    call(page.document().onWithdraw); await settled();
+    assert.match(alerts(page), /Esito del ritiro da verificare/u);
+    options.broken = false;
+    await reread(page);
+    assert.match(alerts(page), /Esito del ritiro da verificare/u);
+    assert.doesNotMatch(alerts(page), /Dossier non leggibile/u);
+    assert.deepEqual([page.net.inventories, page.net.withdrawals.length, page.person()], [1, 1, A]);
 });

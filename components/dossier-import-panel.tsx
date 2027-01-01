@@ -402,7 +402,7 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
     };
 
     const openPatient = useCallback(async (patientId: string) => {
-        const staged = stagedDossierSelection(patientId);
+        const staged = currentReview.current.view || lastSelection.current ? null : stagedDossierSelection(patientId);
         if (await loadDossier(patientId) && staged && await readFiles(staged.files, null, { declaredTaxCode: staged.declaredTaxCode, patientId, unread: staged.unread })) settleDossierSelection(staged);
     }, [loadDossier, readFiles]);
     useEffect(() => { if (initialPatientId) void openPatient(initialPatientId); }, [initialPatientId, openPatient]);
@@ -435,11 +435,11 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
         } finally { if (op.isCurrent()) setBusy(null); }
     };
 
+    const canChangeExclusion = (source: DossierDraftSource) => !source.admission && (source.status === 'ready' || source.status === 'excluded');
     const setExcluded = (groupKey: string, sourceKey: string, excluded: boolean) => {
         setBatchRevision(value => value + 1);
         setGroups((current) => current.map((group) => group.key !== groupKey ? group : { ...group, sources: group.sources.map((source) =>
-            source.key !== sourceKey || source.admission || (source.status !== 'ready' && source.status !== 'excluded') ? source
-                : { ...source, status: excluded ? 'excluded' : 'ready' }) }));
+            source.key === sourceKey && canChangeExclusion(source) ? { ...source, status: excluded ? 'excluded' : 'ready' } : source) }));
         setSourceConfirmed(setConfirmedUncertain, groupKey, sourceKey, null);
         setSourceConfirmed(setConfirmedUnverified, groupKey, sourceKey, null);
     };
@@ -672,7 +672,7 @@ function ActiveDossierImport({ initialPatientId, newPatient }: { initialPatientI
                                                             data-testid="dossier-source-confirm-uncertain"
                                                             onChange={(event) => setSourceConfirmed(setConfirmedUncertain, group.key, source.key, event.currentTarget.checked ? [...uncertainDoc.codes] : null)} />
                                                         <span>Conferma questo documento</span></label> : null}
-                                                    {!source.admission && (source.status === 'ready' || source.status === 'excluded') ? <label className={styles.consent}>
+                                                    {canChangeExclusion(source) ? <label className={styles.consent}>
                                                         <input {...tooltipProps("Escludi solo questa fonte dall’importazione")} type="checkbox" checked={source.status === 'excluded'} disabled={Boolean(busy) || creating?.sourceKey === source.key}
                                                             onChange={(event) => setExcluded(group.key, source.key, event.currentTarget.checked)} />
                                                         <span>{creating?.sourceKey === source.key ? 'Escludi questa fonte (chiudi prima la creazione)' : 'Escludi questa fonte'}</span></label> : null}
