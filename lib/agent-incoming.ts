@@ -261,8 +261,8 @@ async function readAgentIncoming(signal: AbortSignal, readPdf?: Parameters<typeo
 }
 
 export async function refreshAgentIncoming(signal = db.getSessionReadSignal(), readPdf?: Parameters<typeof inspectAgentVisit>[4]): Promise<void> {
-    if (inFlight) return inFlight;
     signal.addEventListener('abort', emptyAgentIncoming, { once: true });
+    if (inFlight) return inFlight;
     reading = new AbortController();
     const task = Promise.resolve().then(() => readAgentIncoming(AbortSignal.any([signal, reading.signal]), readPdf));
     inFlight = task;
