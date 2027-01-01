@@ -2911,3 +2911,56 @@ test('un documento assente alla rilettura intermedia rimane escluso dal lotto an
     await x.bulk();
     assert.deepEqual([x.entries(x.first), x.entries(x.second)], [1, 1]);
 });
+
+test('una modifica durante i controlli sulla fonte richiede di rileggere il documento prima di scrivere', async () => {
+    const x = await dueLettere();
+    const list = x.ports.listAttachments;
+    const other = { ...x.ports };
+    let reads = 0;
+    x.ports.listAttachments = async (...args) => {
+        const items = await list(...args);
+        if (x.puts.length === 2 && ++reads === 2) {
+            const item = defined(items.find(({ id }) => id === x.first));
+            await saveDossierReview(other, { ...live, patientId: 'pa', attachmentId: item.id, expected: defined(item.currentness),
+                change: record => ({ ...record, facts: record.facts.map(fact => fact.kind === 'diagnosis' ? { ...fact, decision: 'rejected' } : fact) }) });
+        }
+        return items;
+    };
+    const result = await x.bulk();
+    assert.ok(reads >= 2);
+    assert.deepEqual(result.applied.map(item => [item.attachmentId, item.stopped]), [[x.first, 'stale'], [x.second, null]]);
+    assert.deepEqual([x.entries(x.first), x.entries(x.second), x.puts.filter(id => id === x.first).length], [0, 1, 2]);
+    assert.deepEqual([result.residualAcknowledged, result.unverified], [1, undefined]);
+    await x.bulk();
+    assert.deepEqual([x.entries(x.first), x.entries(x.second)], [1, 1]);
+});
+
+test('la chiusura del lotto tiene conto delle scritture proprie e salta il documento modificato altrove', async () => {
+    const clean = await dueLettere();
+    await clean.bulk();
+    const x = await dueLettere();
+    const update = x.ports.updateArtifact;
+    const lastWrite = clean.puts.length - 2;
+    let changed = false;
+    x.onPut(async (_id, count, commit) => {
+        await commit();
+        if (count === lastWrite) {
+            const item = defined(x.attachments.get(x.first)).meta;
+            await update(item, defined(item.parseEvidenceArtifactSnapshot));
+            changed = true;
+        }
+    });
+    const result = await x.bulk();
+    assert.equal(changed, true);
+    assert.deepEqual([result.skipped, result.residualAcknowledged, result.unverified], [1, 1, undefined]);
+    assert.deepEqual([x.entries(x.first), x.entries(x.second)], [1, 1]);
+    assert.deepEqual(x.puts.slice(lastWrite), [x.first, x.second], 'modifica esterna sul primo, chiusura solo sul secondo');
+    const beforeRetry = await x.documents();
+    assert.notEqual(beforeRetry.find(doc => doc.attachment.id === x.first)?.record.residualReview.state, 'acknowledged');
+    assert.equal(beforeRetry.find(doc => doc.attachment.id === x.second)?.record.residualReview.state, 'acknowledged');
+    const next = await x.bulk();
+    const afterRetry = await x.documents();
+    assert.deepEqual(afterRetry.map(doc => doc.record.residualReview.state), ['acknowledged', 'acknowledged']);
+    assert.deepEqual([next.skipped, next.residualAcknowledged, next.applied.length], [0, 1, 0]);
+    assert.deepEqual([x.entries(x.first), x.entries(x.second)], [1, 1]);
+});

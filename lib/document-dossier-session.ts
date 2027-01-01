@@ -1283,7 +1283,11 @@ function openApplication(attachmentId: string): DossierApplyResult {
     return { attachmentId, outcomes: [], stopped: 'registry', partial: true };
 }
 
-async function applyInto(result: DossierApplyResult, ports: DossierPorts, input: Parameters<typeof applyDossierDocument>[1]) {
+function trackVersion(initial: DossierCurrentness, sha256?: string) {
+    return { ...initial, sha256, advance() { this.revision += 1; this.freshnessEpoch += 1; } };
+}
+
+async function applyInto(result: DossierApplyResult, ports: DossierPorts, input: Parameters<typeof applyDossierDocument>[1], expected = trackVersion(input.expected)) {
     const { patientId, attachmentId, signal } = input;
     const guard = guardOf(signal, input.isCurrent);
     const reread = () => boundary(guard, () => rereadDocument(ports, patientId, attachmentId, signal));
@@ -1304,7 +1308,7 @@ async function applyInto(result: DossierApplyResult, ports: DossierPorts, input:
     const blocked = admissionBlock(admission, first.record, input.verifiedOnly);
     if (blocked) return finish('identity', blocked);
     const sameAdmittedSource = (doc: NonNullable<Awaited<ReturnType<typeof rereadDocument>>>) =>
-        doc.record.source.sha256 === first.record.source.sha256 && doc.attachment.currentness?.sourceRef === first.attachment.currentness?.sourceRef;
+        doc.record.source.sha256 === first.record.source.sha256 && sameCurrentness(doc.attachment.currentness, expected);
     const exemptionCodes = await boundary(guard, () => ports.exemptionCodes(signal));
     const extraction = first.record.extraction;
     const documentText = extraction.state === 'extracted' && first.attachment.parseEvidenceArtifactSnapshot
@@ -1353,6 +1357,7 @@ async function applyInto(result: DossierApplyResult, ports: DossierPorts, input:
                 await persistRecord(ports, doc.attachment, { ...doc.record, updatedAt: ports.now().toISOString(),
                     facts: doc.record.facts.map((item) => item.factId === factId ? claimed : item),
                     pendingWrites: [...(doc.record.pendingWrites ?? []), claim] }, guard);
+                expected.advance();
             } catch (error) {
                 if (error instanceof DossierAbortedError) throw error;
                 if (error instanceof DossierReviewNotice) return finish('refused');
@@ -1379,7 +1384,7 @@ async function applyInto(result: DossierApplyResult, ports: DossierPorts, input:
                 detail: previous ? 'Record scritto per una revisione precedente del fatto: verifica nella scheda.'
                     : 'Il fatto è cambiato con una scrittura sulla scheda forse in corso: verifica nella scheda.' } : null;
             if (entry) result.outcomes.push(entry);
-            await releaseClaim(ports, patientId, attachmentId, activeClaim, entry && entry.outcome === 'uncertain' ? { ...entry, outcome: 'conflict' } : entry, signal, guard);
+            await releaseClaim(ports, patientId, attachmentId, expected, activeClaim, entry && entry.outcome === 'uncertain' ? { ...entry, outcome: 'conflict' } : entry, signal, guard);
             return finish('stale');
         }
         // 2. Riautorizzazione subito prima di ogni invio.
@@ -1432,14 +1437,14 @@ async function applyInto(result: DossierApplyResult, ports: DossierPorts, input:
             write = { ...write, outcome: 'uncertain' };
         }
         if (write === 'unauthorized') {
-            if (!resuming) await releaseClaim(ports, patientId, attachmentId, activeClaim, null, signal, guard);
+            if (!resuming) await releaseClaim(ports, patientId, attachmentId, expected, activeClaim, null, signal, guard);
             return finish('stale');
         }
         const entry: DossierAppliedEntry = { factId, target, recordId: activeClaim.recordId, at: ports.now().toISOString(),
             ...write, ...(review ? { reviewClaimAt: activeClaim.at } : {}), factFingerprint: activeClaim.factFingerprint };
         result.outcomes.push(entry);
         // 4. Registro e rilascio, con CAS; un conflitto rilegge e ritenta una volta.
-        const recorded = await releaseClaim(ports, patientId, attachmentId, activeClaim, entry, signal, guard);
+        const recorded = await releaseClaim(ports, patientId, attachmentId, expected, activeClaim, entry, signal, guard);
         if (!recorded) return finish('registry');
     }
     return finish(null);
@@ -1451,7 +1456,7 @@ function hasWriteClaim(record: DossierRecord, claim: DossierWriteClaim) {
 }
 
 async function releaseClaim(
-    ports: DossierPorts, patientId: string, attachmentId: string, claim: DossierWriteClaim, entry: DossierAppliedEntry | null,
+    ports: DossierPorts, patientId: string, attachmentId: string, expected: ReturnType<typeof trackVersion>, claim: DossierWriteClaim, entry: DossierAppliedEntry | null,
     signal: AbortSignal, guard: Guard,
 ): Promise<boolean> {
     for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -1467,6 +1472,7 @@ async function releaseClaim(
             await persistRecord(ports, fresh.attachment, { ...fresh.record, updatedAt: ports.now().toISOString(),
                 applied: entry ? [...fresh.record.applied, entry] : fresh.record.applied,
                 pendingWrites: keep ? fresh.record.pendingWrites : (fresh.record.pendingWrites ?? []).filter((item) => item.factId !== claim.factId) }, guard);
+            expected.advance();
             return true;
         } catch (error) {
             if (error instanceof DossierAbortedError) throw error;
@@ -1516,10 +1522,13 @@ async function decideAndApply(result: DossierBulkResult, view: DossierPatientVie
         if (!current) throw new Error('Scheda non riletta.');
         return current;
     };
-    const selected = new Map<string, DossierCurrentness & { sha256: string }>();
+    const selected = new Map((input.selection ?? view.documents)
+        .filter(({ attachment, record }) => record.identity.verification !== 'physician' && (!attachmentSources || attachmentSources.get(attachment.id) === record.source.sha256))
+        .map(({ attachment, record }) => [attachment.id, trackVersion(attachment.currentness!, record.source.sha256)]));
     const skip = (id: string) => { selected.delete(id); result.skipped += 1; };
     const remaining = (current: DossierPatientView) => {
-        const available = new Map(current.documents.filter(doc => doc.preservationCurrent && doc.record.identity.verification !== 'physician')
+        const available = new Map(current.documents.filter(doc => doc.preservationCurrent && doc.record.identity.verification !== 'physician'
+            && !doc.coverage.gaps.includes('identity_conflict') && sameCurrentness(doc.attachment.currentness, selected.get(doc.attachment.id)))
             .map(doc => [doc.attachment.id, doc.record.source.sha256]));
         for (const [id, source] of selected) if (available.get(id) !== source.sha256) skip(id);
         return current.documents.filter(doc => selected.has(doc.attachment.id));
@@ -1544,14 +1553,7 @@ async function decideAndApply(result: DossierBulkResult, view: DossierPatientVie
     const reviewed = (document: DossierDocumentView, record: DossierRecord, decision: Pick<ReturnType<typeof preparedBulkDecisions>, 'facts' | 'acknowledgeResidual'>, note: string): DossierRecord =>
         ({ ...record, facts: decision.facts, residualReview: mayAcknowledge(document, decision)
             ? { state: 'acknowledged', at: ports.now().toISOString(), note } : record.residualReview });
-    const listed = new Map(view.documents.map(doc => [doc.attachment.id, doc]));
-    for (const { attachment, record } of input.selection ?? view.documents) {
-        if (record.identity.verification === 'physician' || attachmentSources && attachmentSources.get(attachment.id) !== record.source.sha256) continue;
-        const document = listed.get(attachment.id);
-        if (!document?.preservationCurrent || document.coverage.gaps.includes('identity_conflict')
-            || !sameCurrentness(attachment.currentness, document.attachment.currentness)) { skip(attachment.id); continue; }
-        const expected = { ...attachment.currentness!, sha256: record.source.sha256 };
-        selected.set(attachment.id, expected);
+    for (const document of remaining(view)) {
         const decide = (record: DossierRecord) => preparedBulkDecisions({ ...context,
             record: recheckUnwrittenPreparedFacts(record, document.textVerified ? document.text : null, context.exemptionCodes),
             documentKey: document.attachment.id, acceptedElsewhere, setAsideElsewhere, includeSummaries });
@@ -1567,8 +1569,8 @@ async function decideAndApply(result: DossierBulkResult, view: DossierPatientVie
             decided = decide(fresh);
             return reviewed(document, fresh, decided, 'Sintesi accettata; pagine dichiarate lette coerenti con il testo conservato.');
         })) continue;
-        expected.revision += 1;
-        expected.freshnessEpoch += 1;
+        selected.get(document.attachment.id)!.advance();
+        result.residualAcknowledged += Number(mayAcknowledge(document, decided));
         for (const ref of decided.accepted) acceptedElsewhere.add(ref);
         for (const ref of decided.setAside) setAsideElsewhere.add(ref);
         result.accepted += decided.counts.accepted; result.alreadyPresent += decided.counts.alreadyPresent;
@@ -1578,12 +1580,11 @@ async function decideAndApply(result: DossierBulkResult, view: DossierPatientVie
     const fresh = await reload();
     for (const document of remaining(fresh)) {
         const { id: attachmentId, currentness } = document.attachment;
-        if (document.coverage.gaps.includes('identity_conflict') || !sameCurrentness(currentness, selected.get(attachmentId))) { skip(attachmentId); continue; }
         if (!hasPrepared(document.record) || !document.record.facts.some(fact => eligible(document.record, fact, fresh.exemptionCodes, true))) continue;
         const applied = openApplication(attachmentId);
         result.unverified = { step: 'writes', attachmentId };
         result.applied.push(applied);
-        await applyInto(applied, ports, { patientId, attachmentId, expected: currentness!, signal, isCurrent, verifiedOnly: true });
+        await applyInto(applied, ports, { patientId, attachmentId, expected: currentness!, signal, isCurrent, verifiedOnly: true }, selected.get(attachmentId)!);
         guard();
         if (applied.stopped === 'registry' || applied.outcomes.some(entry => entry.outcome === 'uncertain' && !entry.reviewClaimAt)) return;
         if (applied.stopped) selected.delete(attachmentId);
@@ -1596,7 +1597,7 @@ async function decideAndApply(result: DossierBulkResult, view: DossierPatientVie
         return { facts, superseded: facts.filter((fact, index) => fact !== record.facts[index]).length, acknowledgeResidual: decided.acknowledgeResidual };
     };
     for (const document of remaining(after)) {
-        if (!hasPrepared(document.record) || !document.attachment.currentness) continue;
+        if (!hasPrepared(document.record)) continue;
         const final = supersededAfterWrite(document.record, document.attachment.id);
         const acknowledge = mayAcknowledge(document, final);
         if (!final.superseded && !acknowledge) continue;
