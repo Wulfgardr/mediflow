@@ -1,14 +1,18 @@
-import { demoIdentifier } from '../../lib/fixtures/demo-identifiers.mjs';
 import Database from 'better-sqlite3';
+import { clinicalDayInRome } from '../../lib/clinical-date';
 import type { unlockSyntheticSheet } from './synthetic-sheet';
 
-export async function createConceptPatient({ archivePath, post, seal }: Awaited<ReturnType<typeof unlockSyntheticSheet>>, taxCode = demoIdentifier(87)) {
-    const stamp = (days: number, hour = 12) => {
-        const date = new Date();
-        date.setDate(date.getDate() - days);
-        date.setHours(hour, 0, 0, 0);
-        return date;
-    };
+const romeClock = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Rome', dateStyle: 'short', timeStyle: 'medium' });
+
+export function romeStamp(days: number, hour: number, now = new Date()) {
+    const wall = Date.parse(clinicalDayInRome(now)) - days * 86_400_000 + hour * 3_600_000;
+    const offset = Date.parse(`${romeClock.format(wall).replace(' ', 'T')}Z`) - wall;
+    return new Date(wall - offset);
+}
+
+export async function createConceptPatient({ archivePath, post, seal }: Awaited<ReturnType<typeof unlockSyntheticSheet>>, taxCode: string) {
+    const now = new Date();
+    const stamp = (days: number, hour = 12) => romeStamp(days, hour, now);
     const diagnoses = [
         { code: 'I50.9', description: 'Scompenso cardiaco', date: '2019-09-03' },
         { code: 'I48.91', description: 'Fibrillazione atriale', date: '2020-02-14' },
