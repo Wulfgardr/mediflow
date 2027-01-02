@@ -1270,7 +1270,8 @@ test('esito: dopo il rinnovo del mandato la chat legge la visita, la sostituzion
     assert.deepEqual(database.prepare("SELECT mandate_ref FROM audit_events WHERE event_type='agent.cassette.superseded' AND subject_ref=?").get(f.id),
         { mandate_ref: renewed.principal.mandateRef });
     const later = f.renew();
-    for (const id of [f.id, denied]) assert.deepEqual(await ask(later.token, id), { status: 'unavailable', outcome: { stato: 'sostituita', da: correction.replacement } });
+    assert.deepEqual(await ask(later.token, f.id), { status: 'unavailable', outcome: { stato: 'sostituita', da: correction.replacement } });
+    assert.deepEqual(await ask(later.token, denied), unverified);
     assert.deepEqual(await ask(later.token, correction.replacement), waiting);
     const { revision } = readAgentCassette(database, correction.replacement, fixture.session.userId)!;
     discardAgentVisit(fixture.session, { visitId: correction.replacement, cassetteRevision: revision, decision: 'discard_visit' });

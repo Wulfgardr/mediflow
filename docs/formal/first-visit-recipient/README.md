@@ -126,4 +126,4 @@ Quando il client rilegge una visita dopo una risposta persa, la prova vale solo 
 
 ## WUL-973 · Esito della conferma nativa
 
-Dopo `Commit` il riferimento restituisce `registrata` solo se il suo evento riporta mandato, medico, agente, revisione e versione scritta. Se la conferma è negata, una registrazione successiva dal Web non diventa il suo esito. La lettura segue la transazione e non modifica `Show` o `Commit`. TLC non la rappresenta. La verifica `lib/agent-visit-confirmation-reference.test.ts`.
+Dopo `Commit` il riferimento restituisce `registrata` solo se il suo evento riporta mandato, medico, agente, revisione e versione scritta. Se la conferma è negata, una registrazione successiva dal Web non diventa il suo esito. Non lo diventa nemmeno la sostituzione della visita con una correzione. La lettura segue la transazione e non modifica `Show` o `Commit`. TLC non la rappresenta. La verifica `lib/agent-visit-confirmation-reference.test.ts`.

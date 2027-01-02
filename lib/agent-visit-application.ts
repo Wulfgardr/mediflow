@@ -380,10 +380,10 @@ export function agentVisitOutcome(agent: { actorRef: string; agentRef: string; a
     const database = dbServer.$client, [source, ...others] = visitOfConfirmation(reference), cassette = readDepositedCassette(database, String(source?.visitId), agent);
     if (!cassette || others.length) return { stato: 'da_verificare' };
     const replacement = agentCassetteEvent(database, cassette, superseded);
-    if (replacement) return { stato: 'sostituita', da: replacement.relatedVisitId };
-    if (cassette.status === 'open' && !agentCassetteEvent(database, cassette, visitDiscarded)) return { stato: 'incompleta' };
-    const decisions = visitDecisions(cassette);
-    return [null, decisions.stato].some(stato => stato === source?.stato) ? decisions : { stato: 'da_verificare' };
+    const outcome = replacement ? { stato: 'sostituita', da: replacement.relatedVisitId } as const
+        : cassette.status === 'open' && !agentCassetteEvent(database, cassette, visitDiscarded) ? { stato: 'incompleta' } as const
+        : visitDecisions(cassette);
+    return [null, outcome.stato].some(stato => stato === source?.stato) ? outcome : { stato: 'da_verificare' };
 }
 
 function closeDecidedVisit(tx: Transaction, cassette: AgentCassette, audit: DecisionAudit): AgentVisitDecisionState {

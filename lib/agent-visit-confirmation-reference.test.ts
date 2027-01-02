@@ -49,17 +49,17 @@ async function connect(operations: AgentOperation[] = [...AGENT_OPERATIONS]) {
     return { token, principal, publicKey, revoke: () => mandates.revoke(mandate.id, actor, generation) };
 }
 
-async function visit(agent?: Awaited<ReturnType<typeof connect>>) {
+async function visit(agent?: Awaited<ReturnType<typeof connect>>, { replaces, open = false }: { replaces?: string; open?: boolean } = {}) {
     const owner = agent ?? await connect(), { principal, publicKey } = owner, store = createAgentCassetteStore(database), id = randomUUID();
     const bytes = new TextEncoder().encode('{"text":"SYNTHETIC"}');
     const seal = (itemId: string, kind: 'anchor' | 'therapy') => sealAgentItemNode(publicKey, { mandateRef: principal.mandateRef, visitId: id, itemId, kind }, bytes);
     const therapy = () => ({ id: randomUUID(), kind: 'therapy' as const, values: { drugName: 'Farmaco sintetico ' + randomUUID(), dosage: '5 mg', startDate: '2026-11-17', status: 'active' as const } });
     const first = therapy(), items = [first, therapy()];
-    let revision = run(() => store.open(principal, id, seal(id, 'anchor'))).revision;
+    let revision = run(() => store.open(principal, id, seal(id, 'anchor'), replaces)).revision;
     for (const item of items) revision = run(() => store.add(principal, id, revision, { id: item.id, kind: item.kind, envelope: seal(item.id, item.kind), byteLength: bytes.length, documentHash: null })).revision;
-    const cassetteRevision = run(() => store.close(principal, id, revision)).revision, target = { visitId: id, cassetteRevision };
+    const cassetteRevision = open ? revision : run(() => store.close(principal, id, revision)).revision, target = { visitId: id, cassetteRevision };
     const plan = () => agentApplicationSchema.parse({ planVersion: AGENT_PLAN_VERSION, ...target, phase: 'review', patientId: fixture.patientId, expectedVersion: version(), items });
-    return { ...owner, id,
+    return { ...owner, id, cassetteRevision,
         applyOnWeb: () => { applyAgentVisit(request, fixture.session, plan()); },
         keepOne: () => { decideAgentVisitItem(request, fixture.session, { ...target, decision: 'keep', patientId: fixture.patientId, expectedVersion: version(), item: first }); },
         discard: () => { discardAgentVisit(fixture.session, { ...target, decision: 'discard_visit' }); },
@@ -168,6 +168,37 @@ test('senza la prova completa della propria scrittura il riferimento non eredita
         { outcome: 'denied' }, { mandate_ref: randomUUID() }, { actor_ref: 'synthetic-other' }, { proposer_ref: randomUUID() },
     ]) assert.deepEqual(await ask(change), unverified, JSON.stringify(change));
     for (const own of [reference, f.id]) assert.deepEqual(await outcome(f.token, own), registered);
+});
+
+async function answersToApplied(agent: Awaited<ReturnType<typeof visit>>, target: Awaited<ReturnType<typeof visit>>) {
+    const { eventId } = agent.confirm().receipt;
+    const metadata = JSON.parse(database.prepare<[string], string>('SELECT redacted_metadata FROM audit_events WHERE event_id=?').pluck().get(eventId) ?? assert.fail('missing receipt'));
+    const flags = metadata.flags.map((flag: string) => flag.startsWith('revision:') ? 'revision:' + target.cassetteRevision : flag);
+    const proof = (change = {}) => ({ redacted_metadata: JSON.stringify({ ...metadata, flags, ...change }) });
+    const answers = [];
+    for (const change of [proof(), { ...proof(), outcome: 'denied' }, proof({ resourceVersion: undefined })]) {
+        const reference = randomUUID();
+        insertAltered(eventId, { ...change, subject_ref: target.id, request_id: reference });
+        answers.push(await outcome(agent.token, reference));
+    }
+    return answers;
+}
+
+test('se una correzione sostituisce la visita, il riferimento di una conferma resta da verificare e solo la visita indica la sostituzione', async () => {
+    const agent = await visit(), f = await visit(agent), before = f.deny();
+    assert.deepEqual(await outcome(f.token, before), waiting);
+    const correction = await visit(agent, { replaces: f.id }), after = f.deny();
+    for (const denied of [before, after]) assert.deepEqual(await outcome(f.token, denied), unverified);
+    assert.deepEqual(await answersToApplied(agent, f), [unverified, unverified, unverified]);
+    assert.deepEqual(await outcome(f.token, f.id), { status: 'unavailable', outcome: { stato: 'sostituita', da: correction.id } });
+    assert.deepEqual(await outcome(f.token, correction.id), waiting);
+});
+
+test('su una visita ancora aperta il riferimento di una conferma resta da verificare e solo la visita risulta incompleta', async () => {
+    const agent = await visit(), f = await visit(agent, { open: true });
+    assert.deepEqual(await outcome(f.token, f.deny()), unverified);
+    assert.deepEqual(await answersToApplied(agent, f), [unverified, unverified, unverified]);
+    assert.deepEqual(await outcome(f.token, f.id), { status: 'unavailable', outcome: { stato: 'incompleta' } });
 });
 
 test('il diniego di lettura resta distinto dall’atto rifiutato, che non scrive e non prende un esito', async () => {

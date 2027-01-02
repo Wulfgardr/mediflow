@@ -62,4 +62,4 @@ Se la risposta si perde e poi il mandato scade o l’agente viene scollegato, la
 
 La ripetizione dopo la scadenza restituisce la ricevuta solo se l’evento del gruppo è unico e coerente. In caso contrario risponde 409 `unverified` senza scrivere. Il controllo segue l’ammissione e non cambia scadenza, sessione o archivio richiesti da `Review`. Lo verifica `lib/agent-visit-application-certain-receipt.test.ts`.
 
-La lettura dell’esito di una conferma conserva i controlli su medico, agente e archivio. Un riferimento negato, doppio o senza prova completa non riceve l’esito di un atto successivo. Ammissione e scadenza in `Review` non cambiano.
+La lettura dell’esito di una conferma conserva i controlli su medico, agente e archivio. Un riferimento negato, doppio o senza prova completa non riceve l’esito di un atto successivo, né lo stato di una visita sostituita o ancora aperta. Ammissione e scadenza in `Review` non cambiano.

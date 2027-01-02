@@ -564,7 +564,9 @@ passa a `sostituita` e la correzione arriva in «Da decidere».
   L'applicazione vale solo con la prova completa della propria scrittura. Dopo
   un diniego il riferimento resta `in_attesa` finché nessuna voce è decisa, poi
   diventa `da_verificare`. Lo stesso vale per un riferimento usato più volte o
-  uguale all'identificativo di una visita.
+  uguale all'identificativo di una visita. Se la visita è `sostituita` o
+  `incompleta`, lo dice solo il suo identificativo: il riferimento di una
+  conferma, applicata o negata, risponde `da_verificare`.
 - **Chi legge.** Lo stesso medico e lo stesso agente del deposito, nella
   stessa generazione dell'archivio e con un mandato corrente. Il mandato del
   deposito non conta, perché cambia a ogni sblocco. Visita inesistente, di un

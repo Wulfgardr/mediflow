@@ -85,7 +85,7 @@ Dopo una risposta persa il client conferma il gruppo solo se la rilettura riport
 
 ## Raccordo WUL-973: il riferimento di una conferma
 
-`agentVisitOutcome` legge l’esito aggregato dall’identificativo della visita, con i conteggi di `visitDecisions`. Il riferimento di una conferma riceve quell’esito solo con la prova completa della propria scrittura. Dopo un diniego resta `in_attesa` finché nessuna voce è decisa, poi diventa `da_verificare`. La lettura non scrive e non aggiunge passi al modello. TLC non distingue i due riferimenti. Lo verifica `lib/agent-visit-confirmation-reference.test.ts`.
+`agentVisitOutcome` legge l’esito aggregato dall’identificativo della visita, con i conteggi di `visitDecisions`. Il riferimento di una conferma riceve quell’esito solo con la prova completa della propria scrittura. Dopo un diniego resta `in_attesa` finché nessuna voce è decisa, poi diventa `da_verificare`. Se la visita è sostituita o incompleta, lo riporta solo l’identificativo della visita e il riferimento resta `da_verificare`. La lettura non scrive e non aggiunge passi al modello. TLC non distingue i due riferimenti. Lo verifica `lib/agent-visit-confirmation-reference.test.ts`.
 
 ## Provenienza clinica
 
