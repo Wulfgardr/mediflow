@@ -136,8 +136,8 @@ pulsante manca. Se lo nomina solo la frase dopo («La figlia riferisce tosse»),
 l’avviso compare e il pulsante resta. L’avviso compare anche con «accompagno»,
 «lo assisto», «curatore», «assistente sociale» o «porto i bambini». Le schede con un nome simile si vedono
 prima di creare. La scheda e la visita entrano insieme: se la registrazione non
-riesce, la scheda non resta. Se MediFlow non risponde il pulsante diventa
-«Riprova»: una visita già registrata non si registra di nuovo.
+riesce, la scheda non resta. Se MediFlow non può verificare la ricevuta lo dice:
+controlla la visita prima di decidere di nuovo.
 
 Limiti da conoscere:
 

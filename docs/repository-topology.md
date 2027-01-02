@@ -48,20 +48,11 @@ tra queste aree:
   portabile e le superfici figlie candidate, senza import diretti del database;
 - quando configurato, Ollama serve Patient Insight, Smart Import e Document
   Synthesis;
-- quando configurata, ATHENA su MLX serve soltanto Treatment Reasoning, con
-  lifecycle separato da Ollama;
 - AnyDoc esegue l'unica estrazione automatica deterministica locale degli
   allegati e non è un provider o una venue Fabric;
 - `lib/ai-egress-gate.ts` e `lib/ai-egress-audit.ts` mantengono la chiusura
   sicura in caso di errore (`fail-closed`) e un registro locale privo di
   contenuto clinico.
-
-ATHENA è inclusa solo quando runner e modello locali sono configurati.
-L'override controllato dall'host `MEDIFLOW_ATHENA_MLX_GENERATE_BIN` accetta un
-percorso assoluto all'eseguibile `mlx_lm.generate`, senza argomenti o shell.
-Il launcher predefinito `uvx` opera offline e si arresta se la cache richiesta
-non è disponibile: la presenza del codice non dimostra che il percorso sia
-pronto su qualsiasi macchina.
 
 Il chiamante presenta input applicativo tipizzato. Può esprimere una preferenza,
 ma non costruire un percorso di esecuzione: ADR 0129 ammette soltanto un ID

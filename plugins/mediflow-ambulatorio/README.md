@@ -1,6 +1,6 @@
 # MediFlow Ambulatorio per Codex
 
-Una chat per visita. «Visita» acquisisce il dettato e individua i PDF del paziente. «Fine visita» prepara il Dossier verificato e lo deposita nella cassetta cifrata. Le proposte cliniche attendono la revisione del medico in «In arrivo», secondo [ADR 0190](../../docs/adr/0190-mandato-agenti-e-cassetta-della-visita.md).
+Una chat per visita. «Visita» acquisisce il dettato e individua i PDF del paziente. «Fine visita» prepara il Dossier verificato e lo deposita nella cassetta cifrata. Le proposte cliniche attendono la revisione del medico in «Da decidere», secondo [ADR 0190](../../docs/adr/0190-mandato-agenti-e-cassetta-della-visita.md).
 
 ## Installazione
 
@@ -28,7 +28,7 @@ Puoi anche registrare il plugin con un codice. In **Impostazioni → Agenti** cr
 
 Dal successivo sblocco con PIN o passphrase, o con «Rinnova accesso» quando MediFlow recupera la chiave da un’altra scheda, il plugin ritira da solo il mandato di 24 ore quando gli serve. Per revocare la registrazione o vedere l’ultimo rinnovo apri **Impostazioni → Agenti**.
 
-Per ogni visita apri una chat e detta «Visita…». Il plugin chiede conferma se il CF manca, è invalido o è ambiguo. Prima del deposito puoi dire «Correggi…» nella stessa chat. Il plugin aggiunge la correzione al dettato, conserva il Dossier precedente e prepara una nuova versione. Con «Fine visita» usa la ricevuta di deposito per ritrovare la visita in «In arrivo».
+Per ogni visita apri una chat e detta «Visita…». Il plugin chiede conferma se il CF manca, è invalido o è ambiguo. Prima del deposito puoi dire «Correggi…» nella stessa chat. Il plugin aggiunge la correzione al dettato, conserva il Dossier precedente e prepara una nuova versione. Con «Fine visita» usa la ricevuta di deposito per ritrovare la visita in «Da decidere».
 
 ## Dove restano i dati
 

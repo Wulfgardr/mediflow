@@ -254,7 +254,7 @@ La 0.8.5 collega quattro percorsi generativi al Fabric:
 - `patient_insight`
 - `smart_import`
 - `document_synthesis`
-- `treatment_reasoning`.
+- `treatment_reasoning`, non disponibile dalla 0.9.1.
 
 Tutti producono proposte con disposition `proposal_only`. Le anteprime
 mostrano ricevuta, provenienza e validità del contesto al momento dell'uso,

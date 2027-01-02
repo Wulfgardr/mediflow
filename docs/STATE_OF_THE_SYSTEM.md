@@ -238,8 +238,9 @@ dell’evidenza è stato misurato su corpus sintetico multi-fonte: recupero dell
 fonte, disciplina delle citazioni, recupero di fonti superate e leakage da
 fonti non più correnti non sono misure di qualità clinica sul campo.
 
-Le funzioni `AI Patient Insight`, Smart Import, Document Synthesis e Treatment
-Reasoning attraversano ingressi applicativi distinti. La struttura che le
+Le funzioni `AI Patient Insight`, Smart Import e Document Synthesis attraversano
+ingressi applicativi distinti. Treatment Reasoning non è disponibile dalla
+0.9.1. La struttura che le
 coordina, l’Intelligence Fabric, permette scelte per funzione entro il catalogo
 e l’autorità dell’host; non rende intercambiabile qualunque modello. Ogni
 risultato è una proposta con ricevuta, provenienza e validità del contesto
@@ -553,6 +554,10 @@ mapping e mantiene separata la ricevuta storica `candidate_not_integrated`.
 hanno limite `proposal_only`. Per `ocr`, il crosswalk Fabric rimane
 `unavailable`: Apple Vision è parte della composizione AnyDoc, non una
 production root Fabric.
+
+Il crosswalk collegato descrive la versione corrente: dalla 0.9.1 anche
+`treatment_reasoning` è `unavailable`
+([ADR 0180](./adr/0180-athena-fuori-dal-nucleo-modelli-per-dominio.md)).
 
 Questa registrazione descrive i sorgenti della 0.8.5, non CI remota, firma,
 tag, pubblicazione, installazione o operatività su un altro host. Non esiste

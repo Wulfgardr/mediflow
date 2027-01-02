@@ -481,8 +481,8 @@ Una rotta di rete accetta anche il dettato finito di un iPhone abbinato, con la
 sessione dell’operatore: il Mac restituisce il testo e non conserva né audio né
 trascrizione ([ADR 0218](docs/adr/0218-trascrizione-del-dettato-sul-mac.md)).
 
-ChatGPT e Claude ricevono dati da MediFlow solo attraverso il pacchetto della
-chat desktop ([ADR 0209](docs/adr/0209-chat-desktop-e-proiezione-clinica.md)):
+Nelle app ChatGPT e Claude i dati di MediFlow arrivano attraverso il pacchetto
+della chat desktop ([ADR 0209](docs/adr/0209-chat-desktop-e-proiezione-clinica.md)):
 un file `.mcpb` per Claude Desktop e un plugin locale per Codex in ChatGPT.
 L’anteprima mostra il destinatario e i fatti clinici tipizzati scelti dal
 medico. Dopo la conferma la porta consegna una sola volta gli stessi byte. Se
@@ -494,11 +494,21 @@ raggiunge il fornitore prima di MediFlow e resta soggetto alla conservazione
 dell’host. L’ADR 0209 è ancora in attesa di deliberazione: prima dell’uso
 clinico servono la decisione sul confine dei dati ed il collaudo nelle app.
 
-Il testo clinico narrativo non esce verso provider remoti.
-`lib/ai-egress-gate.ts` sostituisce nomi, date di nascita ed identificativi
-riconosciuti con segnaposto, ma restituisce sempre
-`closed_pending_redaction_lane`: `isEgressGateOpen()` resta `false` finché non
-esiste una corsia di oscuramento promossa
+Oggi il testo clinico narrativo non esce verso provider remoti. Ogni altro
+canale ha una guardia propria:
+
+- ChatGPT ordinario richiede permesso, consenso ed evidenza valida
+  dell’oscuramento. Senza questa evidenza l’invio viene negato
+  (`lib/chatgpt-execution/ordinary-egress-chokepoint.ts`).
+- OpenAI e Anthropic sono spenti a ogni avvio. Accettano solo tre documenti
+  sintetici, con conferma per ogni invio, finché il modello non ha una misura
+  clinica ([ADR 0213](docs/adr/0213-lettura-sintesi-e-contesto-dei-documenti.md)).
+- Gli agenti collegati operano entro il mandato del medico
+  ([ADR 0190](docs/adr/0190-mandato-agenti-e-cassetta-della-visita.md)).
+
+`lib/ai-egress-gate.ts` riconosce nomi, date di nascita ed identificativi e non
+autorizza invii. `isEgressGateOpen()` resta `false` finché non esiste una corsia
+di oscuramento promossa
 ([ADR 0077](docs/adr/0077-ai-provider-abstraction-and-egress-anonymization-boundary.md)).
 Per questo il ciclo di vita dei provider rifiuta le credenziali diverse da
 `local_model` e l’abilitazione dei provider solo cloud si ferma.
