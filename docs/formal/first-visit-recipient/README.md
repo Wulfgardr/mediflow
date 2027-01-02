@@ -123,3 +123,7 @@ Il controllo della scheda presentata in `Show` precede ancora il primo invio. `C
 ## WUL-973 · Prova del gruppo e scheda scritta
 
 Quando il client rilegge una visita dopo una risposta persa, la prova vale solo per l’unica scheda a cui il gruppo era destinato. Una scheda diversa, assente o doppia lascia l’esito incerto. La conferma nativa non accetta la ripetizione di un gruppo già registrato. `Show` e `Commit` mantengono gli stessi controlli. TLC non descrive la rilettura, verificata in `lib/agent-visit-application-receipt-loopback.test.ts`.
+
+## WUL-973 · Esito della conferma nativa
+
+Dopo `Commit` il riferimento restituisce `registrata` solo se il suo evento riporta mandato, medico, agente, revisione e versione scritta. Se la conferma è negata, una registrazione successiva dal Web non diventa il suo esito. Non lo diventa nemmeno la sostituzione della visita con una correzione. La lettura segue la transazione e non modifica `Show` o `Commit`. TLC non la rappresenta. La verifica `lib/agent-visit-confirmation-reference.test.ts`.

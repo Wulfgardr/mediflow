@@ -83,6 +83,10 @@ La visita offre la prova di un gruppo solo se operazione e impronta appartengono
 
 Dopo una risposta persa il client conferma il gruppo solo se la rilettura riporta la stessa scheda, le voci applicate, gli scarti, il conteggio e la versione attesa. Altrimenti l’esito resta incerto e non parte un altro invio. TLC non rappresenta eventi doppi, conteggi o riletture. Li verificano `lib/agent-visit-application-certain-receipt.test.ts` e `lib/agent-visit-application-receipt-loopback.test.ts`.
 
+## Raccordo WUL-973: il riferimento di una conferma
+
+`agentVisitOutcome` legge l’esito aggregato dall’identificativo della visita, con i conteggi di `visitDecisions`. Il riferimento di una conferma riceve quell’esito solo con la prova completa della propria scrittura. Dopo un diniego resta `in_attesa` finché nessuna voce è decisa, poi diventa `da_verificare`. Se la visita è sostituita o incompleta, lo riporta solo l’identificativo della visita e il riferimento resta `da_verificare`. Lo resta anche se i metadati dell’evento non sono JSON valido. La lettura non scrive e non aggiunge passi al modello. TLC non distingue i due riferimenti. Lo verifica `lib/agent-visit-confirmation-reference.test.ts`.
+
 ## Provenienza clinica
 
 Le due voci rappresentano una diagnosi e un’allergia. PendingUntouched controlla che una voce rinviata rimanga senza scrittura e senza decisione. La scelta esplicita del sospetto è verificata nel client, prima di SendVisit. Il server riceve solo liste cifrate.

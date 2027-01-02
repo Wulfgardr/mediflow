@@ -491,7 +491,7 @@ la voce è stata scritta, `already_in_record` se era già in scheda. Il campo
 | `scartata` | Nessuna voce è stata tenuta e nessuna resta da decidere. |
 | `sostituita` | Una correzione chiusa ha preso il posto della visita. `da` è il suo identificativo. |
 | `incompleta` | Il deposito non è stato completato. Vale anche per una correzione ancora aperta, qualunque sia la decisione sull'originale. |
-| `da_verificare` | MediFlow non riconosce la visita per chi la chiede. |
+| `da_verificare` | MediFlow non riconosce la visita per chi la chiede, o non può attribuire un esito a quel riferimento. |
 
 I primi quattro stati portano `registrate`, `giaInScheda`, `corrette`,
 `scartate` e `restano`. `registrate` conta le voci tenute che hanno scritto
@@ -561,6 +561,12 @@ passa a `sostituita` e la correzione arriva in «Da decidere».
   della visita. Il codice legato alla prova nativa resta fra server, pagina
   Web e riquadro. Un riferimento emesso prima di questo aggiornamento si
   risolve solo se l'audit contiene già l'applicazione o il diniego.
+  L'applicazione vale solo con la prova completa della propria scrittura. Dopo
+  un diniego il riferimento resta `in_attesa` finché nessuna voce è decisa, poi
+  diventa `da_verificare`. Lo stesso vale per un riferimento usato più volte o
+  uguale all'identificativo di una visita. Se la visita è `sostituita` o
+  `incompleta`, lo dice solo il suo identificativo: il riferimento di una
+  conferma, applicata o negata, risponde `da_verificare`.
 - **Chi legge.** Lo stesso medico e lo stesso agente del deposito, nella
   stessa generazione dell'archivio e con un mandato corrente. Il mandato del
   deposito non conta, perché cambia a ogni sblocco. Visita inesistente, di un
