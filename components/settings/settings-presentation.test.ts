@@ -108,7 +108,7 @@ test('readiness preserves counts and codes while observation and non-disabled st
     assert.match(text(testId(tree, 'ai-rollout-local-control-summary')), /2[\s\S]*3/);
     assert.match(visible, /osservazione[\s\S]*non autorizza l’uso clinico/i);
     assert.match(visible, /non garantisce disponibilità/i);
-    assert.match(text(testId(tree, 'ai-rollout-lane-smart_import'), false), /blocco richiesto/i);
+    assert.match(text(testId(tree, 'ai-rollout-lane-smart_import'), false), /problemi segnalati/i);
     assert.match(visible, /Blocco sintetico da non nascondere/); assert.match(visible, /Avvertenza sintetica da non nascondere/);
     assert.doesNotMatch(visible, /synthetic-machine-state|synthetic-operator|npm run|shadow-ready|technical-patient_insight/);
     assert.match(text(tree), /synthetic-machine-state/); assert.match(text(tree), /--owner operatore-demo/);
@@ -152,7 +152,7 @@ test('guard severity/matching still come from the real collector; all blocker me
         { lane: 'smart_import', available: true, report: { status: 'rollback-required', selectedModel: 'synthetic-model', blockers: [{ message: 'synthetic-second' }, { message: 'synthetic-third' }] } },
     ] };
     const snapshot = structuredClone(data); const tree = guard(data).render(), visible = text(tree, false);
-    assert.match(visible, /blocco richiesto/i); assert.match(visible, /Quadro paziente/); assert.match(visible, /Importazione assistita/);
+    assert.match(visible, /problemi segnalati/i); assert.match(visible, /Quadro paziente/); assert.match(visible, /Importazione assistita/);
     for (const marker of ['synthetic-first', 'synthetic-second', 'synthetic-third']) assert.ok(visible.includes(marker));
     assert.doesNotMatch(visible, /Patient Insight|Smart Import|clinical-internal-role|rollback-required/);
     assert.match(text(tree), /clinical-internal-role/); assert.match(text(tree), /rollback-required/);

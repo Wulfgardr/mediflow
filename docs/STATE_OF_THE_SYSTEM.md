@@ -521,18 +521,15 @@ fallback; il gate di uscita dalla macchina rimane chiuso per default. Gli
 adapter cloud richiedono opt-in dell’host, lifecycle, policy e riferimento al
 segreto. I sorgenti non includono credenziali o prove di rete live.
 
-`AI Patient Insight`, Smart Import, Document Synthesis e Treatment Reasoning
-producono soltanto proposte. L’interfaccia ne rende visibili ricevuta,
+`AI Patient Insight`, Smart Import e Document Synthesis producono soltanto proposte. L’interfaccia ne rende visibili ricevuta,
 provenienza e validità del contesto; nessuna ricevuta è un grant e nessuna
-preview applica dati. Ollama serve solo i percorsi generativi locali ammessi,
-ATHENA/MLX soltanto Treatment Reasoning. AnyDoc resta un’estrazione
+preview applica dati. Ollama serve solo i percorsi generativi locali ammessi.
+Nella 0.8.5 ATHENA/MLX serviva soltanto Treatment Reasoning. AnyDoc resta un’estrazione
 deterministica separata: il suo uso di Apple Vision sulle pagine PDF
 `needsOcr` non rende nessuno dei due un provider Fabric `ocr`.
 
-ATHENA richiede modello e runner MLX offline già presenti. Il percorso
-eseguibile assoluto, controllato dall’host, è indicato in
-`MEDIFLOW_ATHENA_MLX_GENERATE_BIN`: MediFlow non scarica né prepara il modello.
-Il supporto del runner è nel commit `2574cf5fc`, verificato con TDD 6/6,
+Il runner ATHENA e la variabile `MEDIFLOW_ATHENA_MLX_GENERATE_BIN` sono stati
+rimossi il 6 novembre 2026. Il supporto storico era nel commit `2574cf5fc`, verificato con TDD 6/6,
 typecheck ed ESLint. Uno smoke sintetico sul percorso di produzione con
 modello BF16 locale registrò 10,6 secondi, 64 token e 211 caratteri di output,
 senza conservare il raw output. È una singola osservazione, non un benchmark,
