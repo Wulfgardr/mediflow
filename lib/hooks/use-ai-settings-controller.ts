@@ -261,7 +261,7 @@ export function useAiSettingsController() {
             const response = await fetch('/api/ai/models', { headers: { 'x-target-url': aiConfig.url }, signal: AbortSignal.timeout(60000) });
             if (!response.ok) throw new Error(`Model inventory unavailable: ${response.status}`);
             const installed = parseInstalledOllamaModels(await response.json());
-            const missing = [aiConfig.model_clinical, aiConfig.model_reasoning].filter(model => model && !isInstalledOllamaModel(installed, model));
+            const missing = [...new Set([aiConfig.model_clinical, aiConfig.model_reasoning])].filter(model => model && !isInstalledOllamaModel(installed, model));
             if (missing.length > 0) finish('error', `Ollama è attivo, ma mancano i modelli configurati: ${missing.join(', ')}. Scegli un modello installato o consulta i consigli qui sotto.`);
             else if (installed.length === 0) finish('error', 'Ollama è raggiungibile, ma non contiene modelli. Consulta i consigli qui sotto.');
             else finish('success', `Ollama è raggiungibile: ${formatCountLabel(installed.length, 'modello presente', 'modelli presenti')}. Questo test non abilita le funzioni cliniche.`);

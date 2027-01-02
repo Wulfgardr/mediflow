@@ -119,8 +119,8 @@ test('un servizio che risponde senza modelli locali non è disponibile', () => {
 });
 
 test('la disponibilità richiede il modello scelto fra quelli installati', () => {
-    const payload = { models: [localTag('synthetic-local:latest'), { ...localTag('synthetic-other:8b'), model: undefined }] };
-    for (const configured of ['', 'synthetic-local', 'synthetic-local:latest', 'synthetic-other:8b']) {
+    const payload = { models: [localTag('synthetic-local:latest'), { ...localTag('synthetic-other:8b'), model: '' }] };
+    for (const configured of ['', '   ', 'synthetic-local', 'synthetic-local:latest', 'synthetic-other:8b']) {
         assert.deepEqual(observeLocalOllamaTags(payload, configured), { venue: 'local_process', state: 'available', reason: null });
     }
     for (const configured of ['synthetic-absent', 'synthetic-other', 'synthetic-local:8b']) {

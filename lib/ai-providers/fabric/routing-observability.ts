@@ -64,8 +64,8 @@ export function observeHomeBaseConfiguration(enabled: boolean): VenueObservation
 
 const tagsPayload = z.object({ models: z.array(z.unknown()) });
 const tagName = z.union([
-    z.object({ model: z.string() }).transform(tag => tag.model),
-    z.object({ name: z.string() }).transform(tag => tag.name),
+    z.object({ model: z.string().trim().min(1) }).transform(tag => tag.model),
+    z.object({ name: z.string().trim().min(1) }).transform(tag => tag.name),
 ]);
 
 export function observeLocalOllamaTags(payload: unknown, configuredModel: string): VenueObservation {
@@ -73,7 +73,8 @@ export function observeLocalOllamaTags(payload: unknown, configuredModel: string
     if (!tags.success) return observeVenue('local_process', 'offline', 'daemon_unreachable');
     const installed = tags.data.models.filter(isLocalOllamaModelDescriptor).map(tag => tagName.parse(tag));
     if (installed.length === 0) return observeVenue('local_process', 'degraded', 'no_local_models');
-    if (configuredModel && !isInstalledOllamaModel(installed, configuredModel)) return observeVenue('local_process', 'degraded', 'configured_model_missing');
+    const target = configuredModel.trim();
+    if (target && !isInstalledOllamaModel(installed, target)) return observeVenue('local_process', 'degraded', 'configured_model_missing');
     return observeVenue('local_process', 'available', null);
 }
 
