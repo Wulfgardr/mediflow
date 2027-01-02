@@ -24,7 +24,7 @@ test('la stessa dose scritta in modo diverso, o non indicata, non è un disaccor
 
 test('il punto delle migliaia e la virgola decimale non si confondono', () => {
     for (const [left, right] of [['1.000 mg', '1000 mg'], ['2.500 mg', '2500mg'], ['2,5 mg', '2.5 mg'], ['0,125 mg', '0.125 mg']] as const) assert.deepEqual(disagreement({ dosage: left }, right), [], left);
-    for (const [left, right] of [['2.500 mg', '2,500 mg'], ['1.000 mg', '1,000 mg'], ['1.250 mg', '1,25 mg']] as const) assert.deepEqual(disagreement({ dosage: left }, right), [left]);
+    for (const [left, right] of [['2.500 mg', '2,500 mg'], ['1.000 mg', '1,000 mg'], ['1.250 mg', '1,25 mg'], ['1 500 mg', '1500 mg'], ['2 500 mg', '2.500 mg']] as const) assert.deepEqual(disagreement({ dosage: left }, right), [left]);
 });
 
 test('uno stato dedotto dall’età del documento non viene attribuito al documento', () => {

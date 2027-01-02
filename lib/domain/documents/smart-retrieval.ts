@@ -76,7 +76,7 @@ const termsOf = (value: string) => normalizeComparableText(value).split(' ').fil
 export const evidenceNovelty = (line: string) => Math.max(0, 80 - line.length) + weigh(NOVELTY, line);
 
 function doseKey(amount: string, unit: string): string {
-    const value = Number(withoutThousands(amount).replace(',', '.')), factor = MILLIGRAMS[unit];
+    const value = Number(withoutThousands(amount.replace(/\s/gu, '')).replace(',', '.')), factor = MILLIGRAMS[unit];
     return factor ? `${Number((value * factor).toPrecision(9))} mg` : `${value} ${unit}`;
 }
 
