@@ -7,7 +7,6 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
 
 import { egressIdentifierSpans } from '../ai-egress-gate.ts';
 import { evaluateRedactionRuntimeEvidence, evidenceHash, redactionIdentityDigest } from '../ai-redaction-evidence.ts';
@@ -49,9 +48,10 @@ mockOrdinaryModule(import.meta.url, './provider-egress-routes', { namedExports: 
         anthropic: { model: 'claude-opus-5-5', clinicalMeasure: 'misura-sintetica' },
     } },
 } });
-const measuredUrl = new URL('./provider-egress.ts?misurato', import.meta.url).href;
-delete createRequire(import.meta.url).cache[fileURLToPath(measuredUrl)];
-const measured: typeof import('./provider-egress.ts') = await import(measuredUrl);
+const loader = createRequire(import.meta.url);
+const loadedPath = loader.resolve('./provider-egress.ts');
+delete loader.cache[loadedPath];
+const measured: typeof import('./provider-egress.ts') = loader('./provider-egress.ts');
 
 const dir = mkdtempSync(join(tmpdir(), 'mediflow-provider-egress-'));
 process.env.MEDIFLOW_DATA_DIR = dir;
