@@ -19,7 +19,7 @@ test('l’audit dei provider conserva capacità e impronta, mai il testo', () =>
         const { timestamp, ...record } = JSON.parse(audit);
         assert.equal(Number.isNaN(Date.parse(timestamp)), false);
         assert.deepEqual(record, { payloadSha256: createHash('sha256').update(payload, 'utf8').digest('hex'), lane: 'dossier_step_entries',
-            provider: 'anthropic', model: 'modello-sintetico', dataClass: 'pseudonymized', status: 'sent' });
+            provider: 'anthropic', model: 'modello-sintetico', dataClass: 'pseudonymized', status: 'allowed' });
         for (const capability of ['ocr', 'treatment_reasoning', 'unknown_cap', 'constructor', '', null, ['dossier_step_entries']]) {
             assert.throws(() => Reflect.apply(appendProviderEgressAudit, undefined, [{ payload, provider: 'anthropic', capability, model: 'modello-sintetico', dataClass: 'synthetic' }]),
                 /Invalid egress audit/u);

@@ -44,5 +44,5 @@ export function appendProviderEgressAudit(input: {
 }): void {
     if (!isProviderEgressCapability(input.capability)) throw new Error('Invalid egress audit');
     appendRecord({ timestamp: new Date().toISOString(), payloadSha256: evidenceHash(input.payload),
-        lane: input.capability, provider: input.provider, model: input.model, dataClass: input.dataClass, status: 'sent' });
+        lane: input.capability, provider: input.provider, model: input.model, dataClass: input.dataClass, status: 'allowed' });
 }

@@ -128,3 +128,12 @@ test('collectAiRolloutLocalControlGuards reports disabled productized lanes for 
         ['Radiologo & Clinico'],
     ]);
 });
+
+test('un modello segnalato si riconosce anche quando manca solo :latest', () => {
+    const payload = (selectedModel: string): AiRolloutGuardPayload => ({ lanes: [{ lane: 'patient_insight', available: true, report: { status: 'hold', selectedModel } }] });
+    for (const [reported, chosen] of [['synthetic', 'synthetic:latest'], ['synthetic:latest', ' synthetic ']] as const) {
+        const guards = collectAiRolloutModelGuards(payload(reported), [{ roleId: 'clinical', roleLabel: 'Clinico', model: chosen }]);
+        assert.deepEqual(guards.map(({ model, status }) => [model, status]), [[chosen.trim(), 'hold']]);
+    }
+    assert.deepEqual(collectAiRolloutModelGuards(payload('synthetic:8b'), [{ roleId: 'clinical', roleLabel: 'Clinico', model: 'synthetic' }]), []);
+});

@@ -68,13 +68,12 @@ const tagName = z.union([
     z.object({ name: z.string().trim().min(1) }).transform(tag => tag.name),
 ]);
 
-export function observeLocalOllamaTags(payload: unknown, configuredModel: string): VenueObservation {
+export function observeLocalOllamaTags(payload: unknown, configuredModels: readonly string[]): VenueObservation {
     const tags = tagsPayload.safeParse(payload);
     if (!tags.success) return observeVenue('local_process', 'offline', 'daemon_unreachable');
     const installed = tags.data.models.filter(isLocalOllamaModelDescriptor).map(tag => tagName.parse(tag));
     if (installed.length === 0) return observeVenue('local_process', 'degraded', 'no_local_models');
-    const target = configuredModel.trim();
-    if (target && !isInstalledOllamaModel(installed, target)) return observeVenue('local_process', 'degraded', 'configured_model_missing');
+    if (!configuredModels.every(model => isInstalledOllamaModel(installed, model))) return observeVenue('local_process', 'degraded', 'configured_model_missing');
     return observeVenue('local_process', 'available', null);
 }
 

@@ -1,3 +1,5 @@
+import { canonicalInstalledModel } from './installed-ollama-models';
+
 export type AiRolloutGuardLane =
     | 'patient_insight'
     | 'smart_import'
@@ -49,10 +51,7 @@ const LANE_LABELS: Record<AiRolloutGuardLane, string> = {
     clinical_entities: 'Clinical Entities',
 };
 
-function normalizeModelName(value?: string | null) {
-    const normalized = value?.trim();
-    return normalized ? normalized : null;
-}
+const modelKey = (value?: string | null) => canonicalInstalledModel(value?.trim() ?? '');
 
 const LOCAL_CONTROL_LANES_BY_ROLE: Record<AiRolloutGuardSelection['roleId'], AiRolloutLocalControlGuard['lane'][]> = {
     clinical: ['patient_insight', 'smart_import', 'document_synthesis'],
@@ -76,11 +75,11 @@ export function collectAiRolloutModelGuards(
 
     const selectedByModel = new Map<string, AiRolloutGuardSelection[]>();
     for (const selection of selections) {
-        const model = normalizeModelName(selection.model);
-        if (!model) continue;
-        const bucket = selectedByModel.get(model) || [];
+        const key = modelKey(selection.model);
+        if (!key) continue;
+        const bucket = selectedByModel.get(key) || [];
         bucket.push(selection);
-        selectedByModel.set(model, bucket);
+        selectedByModel.set(key, bucket);
     }
 
     const guards = new Map<string, AiRolloutModelGuard>();
@@ -91,19 +90,19 @@ export function collectAiRolloutModelGuards(
         const status = laneEntry.report.status;
         if (status !== 'hold' && status !== 'rollback-required') continue;
 
-        const model = normalizeModelName(laneEntry.report.selectedModel);
-        if (!model) continue;
+        const key = modelKey(laneEntry.report.selectedModel);
+        const selectionsForModel = selectedByModel.get(key) ?? [];
+        const [chosen] = selectionsForModel;
+        if (!chosen) continue;
 
-        const selectionsForModel = selectedByModel.get(model);
-        if (!selectionsForModel || selectionsForModel.length === 0) continue;
-
-        const existing = guards.get(model);
+        const model = chosen.model.trim();
+        const existing = guards.get(key);
         const blockerMessages = (laneEntry.report.blockers || [])
             .map((blocker) => blocker.message?.trim())
             .filter((message): message is string => Boolean(message));
 
         if (!existing) {
-            guards.set(model, {
+            guards.set(key, {
                 model,
                 status,
                 roles: [...new Set(selectionsForModel.map((selection) => selection.roleLabel))],
@@ -113,7 +112,7 @@ export function collectAiRolloutModelGuards(
             continue;
         }
 
-        guards.set(model, {
+        guards.set(key, {
             model,
             status: pickHigherSeverity(existing.status, status),
             roles: [...new Set([...existing.roles, ...selectionsForModel.map((selection) => selection.roleLabel)])],

@@ -104,26 +104,26 @@ const localTag = (name: string) => ({ name, model: name, size: 42, digest: 'd'.r
 
 test('un elenco illeggibile non equivale a un servizio senza modelli', () => {
     for (const payload of [null, undefined, [], 'synthetic', {}, { models: null }, { models: {} }]) {
-        assert.deepEqual(observeLocalOllamaTags(payload, ''), { venue: 'local_process', state: 'offline', reason: 'daemon_unreachable' });
+        assert.deepEqual(observeLocalOllamaTags(payload, []), { venue: 'local_process', state: 'offline', reason: 'daemon_unreachable' });
     }
 });
 
 test('un servizio che risponde senza modelli locali non è disponibile', () => {
     const remote = { ...localTag('synthetic-remote:cloud'), remote_host: 'synthetic.invalid', remote_model: 'synthetic-remote' };
     for (const models of [[], [remote], [null, 'synthetic', { name: 'senza-digest', size: 42 }, { ...localTag('vuoto'), size: 0 }]]) {
-        for (const configured of ['', 'synthetic-local']) {
+        for (const configured of [[], ['synthetic-local']]) {
             assert.deepEqual(observeLocalOllamaTags({ models }, configured), { venue: 'local_process', state: 'degraded', reason: 'no_local_models' });
         }
     }
-    assert.equal(observeLocalOllamaTags({ models: [localTag('synthetic-local'), remote] }, 'synthetic-remote:cloud').reason, 'configured_model_missing');
+    assert.equal(observeLocalOllamaTags({ models: [localTag('synthetic-local'), remote] }, ['synthetic-remote:cloud']).reason, 'configured_model_missing');
 });
 
-test('la disponibilità richiede il modello scelto fra quelli installati', () => {
+test('la disponibilità richiede installato ogni modello delle funzioni accese', () => {
     const payload = { models: [localTag('synthetic-local:latest'), { ...localTag('synthetic-other:8b'), model: undefined }] };
-    for (const configured of ['', '   ', 'synthetic-local', 'synthetic-local:latest', 'synthetic-other:8b']) {
+    for (const configured of [[], ['synthetic-local'], ['synthetic-local:latest'], ['synthetic-local', 'synthetic-other:8b']]) {
         assert.deepEqual(observeLocalOllamaTags(payload, configured), { venue: 'local_process', state: 'available', reason: null });
     }
-    for (const configured of ['synthetic-absent', 'synthetic-other', 'synthetic-local:8b']) {
+    for (const configured of [[''], ['   '], ['synthetic-absent'], ['synthetic-other'], ['synthetic-local', 'synthetic-local:8b']]) {
         assert.deepEqual(observeLocalOllamaTags(payload, configured), { venue: 'local_process', state: 'degraded', reason: 'configured_model_missing' });
     }
 });

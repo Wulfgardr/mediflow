@@ -71,7 +71,7 @@ export default function AiRolloutGuardNotice({
                 <div className="min-w-0">
                     <h4 className="text-sm font-semibold text-slate-900 dark:text-white">Avvertenze sulle funzioni e sui modelli</h4>
                     <p className="mt-1 text-sm leading-6 text-slate-600 dark:text-slate-300">
-                        Puoi salvare le impostazioni, ma il salvataggio non supera i blocchi e non accende le funzioni spente. Controlla i motivi indicati prima di procedere.
+                        Salvare un modello segnalato non ferma le funzioni che lo usano. Le funzioni spente restano spente.
                     </p>
                 </div>
             </div>

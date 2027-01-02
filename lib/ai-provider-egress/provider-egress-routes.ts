@@ -1,7 +1,6 @@
-import type { GenerativeCapabilityId } from '../ai-providers/fabric/contract';
+import type { ProviderEgressCapability, ProviderEgressProvider } from '../ai-providers/fabric/egress-port';
 
-export type ProviderEgressProvider = 'openai' | 'anthropic';
-export type ProviderEgressCapability = Extract<GenerativeCapabilityId, 'dossier_step_entries'>;
+export type { ProviderEgressCapability, ProviderEgressProvider };
 export type ProviderEgressRoute = Readonly<{ model: string; clinicalMeasure: string | null }>;
 export const PROVIDER_EGRESS_ROUTES: Readonly<Record<ProviderEgressCapability, Readonly<Record<ProviderEgressProvider, ProviderEgressRoute>>>> = Object.freeze({
     dossier_step_entries: Object.freeze({

@@ -13,14 +13,23 @@ import {
     observeVenue,
     type VenueObservation,
 } from '@/lib/ai-providers/fabric/routing-observability';
+import { functionModelPreferencesService } from '@/lib/ai-providers/fabric/function-model-preferences-production';
 import { strictOllamaLoopbackBaseUrl } from '@/lib/ai-providers/ollama-locality';
 import {
     NETWORK_MODE_KEY,
     normalizeNetworkOperatingMode,
 } from '@/lib/network-contract';
+import { logServerWarning } from '@/lib/server-error-log';
 import { requireSessionOrLocalToken, unauthorizedResponse } from '@/lib/security/server-auth';
 
-async function observeLocalProcess(rawBaseUrl: string, configuredModel: string): Promise<VenueObservation> {
+function enabledModels(): string[] {
+    try {
+        return functionModelPreferencesService.read().functions.filter(({ id, enabled }) => enabled && id !== 'treatment_reasoning')
+            .map(({ options, defaultModelOptionId }) => options.find(({ modelOptionId }) => modelOptionId === defaultModelOptionId)?.label ?? '');
+    } catch (error) { logServerWarning('Fabric observability: function models', error); return ['']; }
+}
+
+async function observeLocalProcess(rawBaseUrl: string): Promise<VenueObservation> {
     let baseUrl: string;
     try {
         baseUrl = strictOllamaLoopbackBaseUrl(rawBaseUrl);
@@ -35,7 +44,7 @@ async function observeLocalProcess(rawBaseUrl: string, configuredModel: string):
             signal: AbortSignal.timeout(1_500),
         });
         return response.ok
-            ? observeLocalOllamaTags(await response.json(), configuredModel)
+            ? observeLocalOllamaTags(await response.json(), enabledModels())
             : observeVenue('local_process', 'offline', 'daemon_unreachable');
     } catch {
         return observeVenue('local_process', 'offline', 'daemon_unreachable');
@@ -52,7 +61,7 @@ export async function GET(req: NextRequest) {
     const rows = await dbServer
         .select({ key: settings.key, value: settings.value })
         .from(settings)
-        .where(inArray(settings.key, ['aiUrl', 'ollamaUrl', 'aiModel_clinical', 'aiModel', NETWORK_MODE_KEY]));
+        .where(inArray(settings.key, ['aiUrl', 'ollamaUrl', NETWORK_MODE_KEY]));
     const snapshot = new Map(rows.map((row) => [row.key, row.value]));
     const rawBaseUrl = resolveOllamaBaseUrl(
         snapshot.get('aiUrl'),
@@ -60,7 +69,7 @@ export async function GET(req: NextRequest) {
         DEFAULT_OLLAMA_BASE_URL,
     );
     const networkMode = snapshot.get(NETWORK_MODE_KEY);
-    const localProcess = await observeLocalProcess(rawBaseUrl, snapshot.get('aiModel_clinical') || snapshot.get('aiModel') || '');
+    const localProcess = await observeLocalProcess(rawBaseUrl);
     const homeBase = observeHomeBaseConfiguration(normalizeNetworkOperatingMode(networkMode) === 'network-home-base');
 
     return NextResponse.json(buildObservabilitySnapshot([

@@ -75,11 +75,11 @@ test('il pannello riconosce soltanto righe complete con uno stato testuale del r
     }
 });
 
-test('un modello fermo alle verifiche blocca la funzione e non appare da provare', () => {
+test('un modello segnalato dalle verifiche non risulta bloccato, perché la funzione resta attiva', () => {
     for (const block of ['hold', 'rollback-required'] as const) {
         const input: FunctionStatusSources = { ...sources, rolloutBlocked: { patient_insight: block } };
-        assert.equal(row(input, 'patient_insight').state, 'blocked');
-        assert.match(row(input, 'patient_insight').reason, /fermo alle verifiche di qualità/u);
+        assert.equal(row(input, 'patient_insight').state, 'unverified');
+        assert.match(row(input, 'patient_insight').reason, /segnalano problemi su questo modello, ma la funzione resta attiva/u);
         assert.equal(row(input, 'smart_import').state, 'unverified');
         assert.equal(row({ ...input, enabled: { ...input.enabled, patient_insight: false } }, 'patient_insight').state, 'off');
         assert.equal(row({ ...input, ollamaLifecycle: 'missing' }, 'patient_insight').state, 'needs_setup');
@@ -89,7 +89,7 @@ test('un modello fermo alle verifiche blocca la funzione e non appare da provare
     }
 });
 
-test('gli esiti delle verifiche bloccano soltanto le funzioni che usano il modello esaminato', () => {
+test('gli esiti delle verifiche segnalano soltanto le funzioni che usano il modello esaminato', () => {
     const bindings: FunctionStatusSources['functionBindings'] = {
         patient_insight: { state: 'configured', model: 'synthetic-held' },
         smart_import: { state: 'configured', model: 'synthetic-ready:8b' },
