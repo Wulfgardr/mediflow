@@ -76,6 +76,7 @@ const proposalLabels: Record<string, string> = { allergy: 'l’allergia', therap
 export const DESKTOP_PROPOSAL_UNREADABLE = 'Proposta della chat non leggibile: scartala.';
 export const CHECKUP_SOURCE_UNVERIFIED = 'Controllo senza fonte verificabile: scarta la proposta.';
 export const MODEL_HYPOTHESIS_NEEDS_DECISION = 'Decidi una per una le ipotesi del modello.';
+export const OBSERVATION_NEEDS_DECISION = 'Decidi una per una le osservazioni.';
 export function desktopProposalOrigin(review: Pick<AgentVisitReview, 'desktopChat'>, item: Pick<ReviewItem, 'kind' | 'value'>): DesktopProposalOrigin | null {
     if (!review.desktopChat) return null;
     const parsed = desktopProposalOriginSchema.safeParse(item.value.origin);
@@ -266,6 +267,7 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
             proposalBlockers.push(fact.statusMessage || AGENT_THERAPY_STATUS_NEEDED);
         }
     }
+    if (open.some(item => item.kind === 'observation')) proposalBlockers.push(OBSERVATION_NEEDS_DECISION);
     const currentSummary = new Map<string, string>(), therapyRows: TherapyRow[] = [];
     const inRecordItemIds = patient ? open.filter(item => agentItemAlreadyInRecord(patient, item, appliedItemIds)).map(item => item.id) : [];
     if (patient) {
@@ -347,11 +349,12 @@ export function clearVisitItems(review: AgentVisitReview, drafts: DraftAgentVisi
         const draft = drafts[item.id], { decision, correction } = itemChoice(draft, choices[item.id]);
         if (decision === 'discard') return true;
         const hypothesis = !draft && desktopProposalOrigin(review, item)?.basis === 'model';
+        const observation = item.kind === 'observation';
         const pending = decision === 'correct' && correction.attribution !== 'patient'
             ? review.excluded?.has(item.id) || review.attestations?.get(item.id)?.status === 'to_verify' && !correction.attestation
             : !agentItemForDecision(review, item, decision, correction, drafts, choices);
-        if (pending || hypothesis || decision !== 'correct' && visitTherapy(review, item, choices, drafts)?.target) {
-            block = hypothesis ? MODEL_HYPOTHESIS_NEEDS_DECISION : block ?? 'Decidi prima le voci segnate.';
+        if (pending || hypothesis || observation || decision !== 'correct' && visitTherapy(review, item, choices, drafts)?.target) {
+            block = hypothesis ? MODEL_HYPOTHESIS_NEEDS_DECISION : block ?? (observation ? OBSERVATION_NEEDS_DECISION : 'Decidi prima le voci segnate.');
             deferredItemIds.push(item.id);
             return false;
         }

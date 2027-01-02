@@ -1362,3 +1362,19 @@ test('anche senza data proposta il verificatore distingue una data valida da una
     assert.equal(check('2026-02-28'), 'ok');
     assert.equal(check('2026-02-30'), 'value_missing');
 });
+
+test('il gruppo lascia gli esami alla revisione, anche con doppioni, intervalli o indicazioni di verifica', () => {
+    const values = { code: '2345-7', display: 'Glucosio', value: '110', unitCode: 'mg/dL', observedAt: '2025-01-10', preparedCheck: 'verified' };
+    const measured = fact('lab', { kind: 'observation', values });
+    const parsed = { ...measured, origin: 'parser:lab' as const };
+    const kept = { ...measured, factId: 'kept', decision: 'accepted' as const };
+    const facts = [measured, { ...parsed, factId: 'old' }, { ...parsed, factId: 'other', values: { ...values, code: '123' } }, kept];
+    for (const status of ['new', 'already_present', 'duplicate_in_dossier', 'conflict'] as const) {
+        const result = preparedBulkDecisions({ ...bulkContext, record: record(facts), documentKey: 'doc',
+            assessment: () => ({ status, detail: '', relatedFactRefs: ['doc#kept'] }), exemptionCodes: new Set(),
+            acceptedElsewhere: new Set(['doc#kept']), includeSummaries: true });
+        assert.deepEqual(result.facts, facts, status);
+        assert.deepEqual(result.accepted, []);
+        assert.equal(result.counts.leftPending, 3);
+    }
+});

@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { dossierReviewCoverage } from './dossier-acquisition-coverage';
 import { DossierEvidenceText, splitDossierPassage } from './dossier-evidence';
 import { PrivacyProvider } from './privacy-provider';
-import { DOSSIER_SCHEMA_VERSION, extractDossierCandidates, splitDossierUnits, unitText, type DossierRecord } from '../lib/domain/documents/dossier-import';
+import { DOSSIER_SCHEMA_VERSION, dossierFactFingerprint, extractDossierCandidates, splitDossierUnits, unitText, type DossierRecord } from '../lib/domain/documents/dossier-import';
 import { loadPatientDossier, type DossierDocumentView, type DossierPatientView, type DossierPorts } from '../lib/document-dossier-session';
 import { anchorPreparedQuote } from '../lib/domain/documents/dossier-prepared';
 
@@ -159,4 +159,28 @@ test('un vecchio estratto di laboratorio calcolato sul passo sbagliato non offre
     assert.equal((html.match(/Mostra nel testo/gu) ?? []).length, 1);
     assert.doesNotMatch(html.split('</tr>').find((row) => row.includes('value="Glucosio"')) ?? '', /Mostra nel testo/u);
     assert.match(html.split('</tr>').find((row) => row.includes('value="Creatinina"')) ?? '', /Mostra nel testo/u);
+});
+
+for (const mixed of [false, true]) test('un esame in attesa di riscontro offre la sola rilettura' + (mixed ? ' accanto a una voce da scrivere' : ''), async () => {
+    const source = '## Pagina 1\nReferto di laboratorio\nData prelievo: 10/01/2025\nGlucosio 110 mg/dL 70-99 H\nEsenzione 013';
+    const html = await renderStoredDocument(source, record => {
+        const exam = record.facts.find(fact => fact.kind === 'observation');
+        assert.ok(exam);
+        exam.values = { ...exam.values, code: '2345-7', unitCode: 'mg/dL', observedAt: '2025-01-10' };
+        exam.decision = 'accepted';
+        const recordId = '00000000-0000-4000-8000-000000000022';
+        exam.recordId = recordId;
+        if (mixed) {
+            const exemption = record.facts.find(fact => fact.kind === 'exemption');
+            assert.ok(exemption);
+            exemption.decision = 'accepted';
+        }
+        record.pendingWrites = [{ factId: exam.factId, recordId, at: '2026-01-02T00:00:00.000Z', factFingerprint: dossierFactFingerprint(exam) }];
+    });
+    const label = mixed ? 'Applica 1 fatto accettato e rileggi 1 esame in sospeso' : 'Rileggi 1 esame in sospeso';
+    const action = html.split('<button').find(fragment => fragment.includes('>' + label + '</button>'));
+    assert.ok(action, html.match(/>(?:Rileggi|Applica) [^<]+<\/button>/gu)?.join(' · ') ?? 'Nessun comando');
+    assert.equal(action.split('>')[0]?.includes('disabled'), false);
+    assert.match(html, /Controlla prima in Parametri/u);
+    assert.doesNotMatch(html, /applica di nuovo per rileggerle|Applica 2 fatti accettati/u);
 });

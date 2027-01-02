@@ -35,7 +35,7 @@ import { settleAcquiredWaits, settleReportWaits, unconfirmedReportWaits, useRepo
 import { draftReport, matchReportWaits, reportWaitLabel, storedReport, type ReportWait, type ReportWaitChoices } from '@/lib/report-wait';
 import {
     DossierAbortedError, DossierAdmissionBlocked, DossierIdentityBlocked, DossierReviewNotice, acceptVerifiedAndApply, acquireDossierGroup, applyDossierDocument, buildDossierInventory, confirmDossierSeparation,
-    canReopenDossierFact, invalidateTherapyEdit, dossierGroupDestination, dossierImportedShas, evaluateDraftGroupIdentity, loadDossierAcquisition, markImportedSources, loadPatientDossier, readAdmittedDossierDraft, retryDossierExtraction, saveDossierReview,
+    canReopenDossierFact, invalidateTherapyEdit, dossierGroupDestination, dossierImportedShas, eligibleDossierFact, evaluateDraftGroupIdentity, loadDossierAcquisition, markImportedSources, loadPatientDossier, readAdmittedDossierDraft, retryDossierExtraction, saveDossierReview,
     withdrawDossierAcquisition, type DossierAcquisitionReceipt,
     type DossierAcquireOutcome, type DossierApplyResult, type DossierBulkResult, type DossierDocumentView, type DossierDraftGroup, type DossierDraftSource, type DossierInputFile,
     type DossierPatient, type DossierPatientView,
@@ -782,7 +782,7 @@ function DossierReview({ view, busy, ports, runReview, setBusy, setNotice, setBu
         revise('Salvataggio della revisione…', op => saveDossierReview(ports, { ...target(document), ...op, change }),
             () => undefined, 'Salvataggio non verificato. Rileggi il dossier prima di riprovare.');
     const apply = (document: DossierDocumentView) =>
-        revise('Scrittura nella scheda e rilettura…', op => applyDossierDocument(ports, { ...target(document), ...op }),
+        revise('Verifica delle voci in scheda…', op => applyDossierDocument(ports, { ...target(document), ...op }),
             result => setResults(current => ({ ...current, [document.attachment.id]: result })),
             'Applicazione interrotta. Rileggi il dossier prima di riprovare.');
     const retry = (document: DossierDocumentView) =>
@@ -905,8 +905,11 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
     const cdaReferences = dossierCdaReferences(record.cda, record.extraction.stepMap);
     const supported = (fact: DossierFact) => cdaFactIsSupported(fact, record.cda, document.textVerified ? document.text : null,
         units, cdaReferences.sections, cdaReferences.documentDate);
-    const acceptedReady = record.facts.filter((fact) => visibleFact(fact) && fact.decision === 'accepted' && !written(fact) && supported(fact)
-        && !dossierFactBlockers(fact, { exemptionCodes: view.exemptionCodes }).length).length;
+    const ready = record.facts.filter(fact => visibleFact(fact) && (fact.kind === 'observation' || supported(fact)) && eligibleDossierFact(record, fact, view.exemptionCodes));
+    const checks = ready.filter(fact => fact.kind === 'observation').length;
+    const writes = ready.length - checks;
+    const checkLabel = formatCountLabel(checks, 'esame in sospeso', 'esami in sospeso');
+    const applyLabel = formatCountLabel(writes, 'fatto accettato', 'fatti accettati');
     const unreadRows = document.residual.filter(segment => segment.unreadRow).length;
     const textUnits = units.map((unit) => ({ unit, text: unitText(document.text ?? '', unit) }));
     const unitTexts = new Map<number, string | null>();
@@ -958,7 +961,7 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
             <Disclosure title="Dettagli tecnici"><p className={styles.muted} data-testid="dossier-storage">{record.storage
                 ? `Originale cifrato: ${record.storage.originalCiphertextChars} caratteri, misurati all’acquisizione.` : 'Originale già presente in MediFlow: spazio non misurato da questo flusso.'}
                 {document.artifactCiphertextChars !== null ? ` Artefatto cifrato: ${document.artifactCiphertextChars} caratteri.` : ' Artefatto non misurato.'}</p></Disclosure>
-            {record.pendingWrites?.length ? <p className={styles.notice} role="status">{formatCountLabel(record.pendingWrites.length, 'scrittura ha', 'scritture hanno')} esito da verificare: applica di nuovo per rileggerle, senza duplicare.</p> : null}
+            {record.pendingWrites?.length ? <p className={styles.notice} role="status">{formatCountLabel(record.pendingWrites.length, 'scrittura ha', 'scritture hanno')} esito da verificare. Controlla la scheda prima di procedere.</p> : null}
             {record.extraction.state === 'failed' ? <div className={styles.actions}>
                 <span>{record.extractionAttempts?.length ? formatCountLabel(record.extractionAttempts.length, 'tentativo registrato', 'tentativi registrati') : ''}</span>
                 <button {...tooltipProps("Rileggi il documento originale")} type="button" className="mf-button-secondary" disabled={busy || dirty} onClick={() => { void onRetry(); }}>Riprova l’estrazione dall’originale</button>
@@ -984,8 +987,8 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
                     const selectedDocumentCode = fact.values.codeSelection === 'document';
                     const chooseCode = (code: string, system = '', codeSelection = '') => updateFact(fact.factId, (item) => ({ ...decideByPhysician(item, 'pending'), values: { ...item.values, code, system, codeSelection } }));
                     const applied = latestAppliedOutcome(record, fact.factId);
-                    const locked = written(fact) || busy || acquisition?.state === 'failed' && Boolean(fact.cdaEvidence)
-                        || Boolean(record.pendingWrites?.some((claim) => claim.factId === fact.factId));
+                    const pending = record.pendingWrites?.some(claim => claim.factId === fact.factId);
+                    const locked = written(fact) || busy || acquisition?.state === 'failed' && Boolean(fact.cdaEvidence) || Boolean(pending);
                     const evidence = fact.evidence;
                     const sourceIsCurrent = supported(fact);
                     const documentDate = sourceIsCurrent ? fact.cdaEvidence?.documentDate : undefined;
@@ -1042,12 +1045,15 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
                             <select {...tooltipProps("Scegli come trattare questa voce")} id={`${ids}-${fact.factId}-decision`} value={fact.decision} disabled={locked}
                                 onChange={(event) => { const decision = event.currentTarget.value as DossierFact['decision']; updateFact(fact.factId, (item) => decideByPhysician(item, decision)); }}>
                                 <option value="pending">Da decidere</option>
-                                <option value="accepted">{proposedCode
+                                <option value="accepted" disabled={fact.kind === 'observation'}>{proposedCode
                                     ? selectedDocumentCode ? 'Accetta con il codice del documento'
                                         : fact.values.code ? 'Accetta con codice ICD-11' : 'Accetta diagnosi senza codice'
                                     : 'Accetta'}</option>
                                 <option value="rejected">Rifiuta</option><option value="already_present">Già in scheda, non scrivere</option>
                             </select>
+                            {fact.kind === 'observation' && !written(fact) ? <small>{pending || applied?.outcome === 'uncertain'
+                                ? 'Controlla prima in Parametri se il risultato è già presente. Non inserirlo due volte.'
+                                : 'Controlla il referto e inserisci il risultato a mano in Parametri.'}</small> : null}
                             {canReopenDossierFact(record, fact) ? <button type="button" className="mf-button-text" disabled={busy}
                                 onClick={() => updateFact(fact.factId, item => decideByPhysician(item, 'pending'))}>
                                 Ho controllato la scheda. Riporta tra le voci da decidere
@@ -1079,16 +1085,16 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
             <div className={styles.actions}>
                 <button {...tooltipProps("Conserva le decisioni per riprenderle")} type="button" className="mf-button-secondary" disabled={!dirty || busy}
                     onClick={() => { void onSave((fresh) => ({ ...fresh, facts: draft.facts, residualReview: draft.residualReview, documentDate: draft.documentDate })); }}>Salva revisione</button>
-                <button {...tooltipProps("Scrivi in scheda le voci accettate")} type="button" className="mf-button-primary" disabled={dirty || busy || acquisition?.state === 'failed' || acceptedReady === 0 || document.coverage.gaps.includes('identity_conflict')} onClick={() => { void onApply(); }}>
-                    Applica {formatCountLabel(acceptedReady, 'fatto accettato', 'fatti accettati')}
+                <button {...tooltipProps(checks ? "Gli esami in sospeso vengono solo riletti" : "Scrivi in scheda le voci accettate")} type="button" className="mf-button-primary" disabled={dirty || busy || acquisition?.state === 'failed' || ready.length === 0 || document.coverage.gaps.includes('identity_conflict')} onClick={() => { void onApply(); }}>
+                    {!checks ? `Applica ${applyLabel}` : writes ? `Applica ${applyLabel} e rileggi ${checkLabel}` : `Rileggi ${checkLabel}`}
                 </button>
             </div>
             {dirty ? <p className={styles.muted}>Salva la revisione prima di applicare. Se cambi scheda, destinazione o file, perderai le modifiche non salvate.</p> : null}
             {result?.admission ? <p role="status" data-testid="dossier-apply-result" className={styles.notice}>{DOSSIER_ADMISSION_LABEL[result.admission.code]}</p>
                 : result ? <p role="status" data-testid="dossier-apply-result" className={result.partial ? styles.notice : undefined}>
-                {result.partial ? 'Applicazione parziale: ' : 'Applicazione completata: '}
-                {formatCountLabel(result.outcomes.filter((entry) => isWrittenOutcome(entry.outcome)).length, 'scrittura confermata', 'scritture confermate')} su {formatCountLabel(result.outcomes.length, 'tentata', 'tentate')}
-                {result.stopped ? `; interrotta (${STOPPED_LABEL[result.stopped] ?? 'sessione'}). Riprendi: le scritture confermate non vengono ripetute.` : '.'}
+                {result.partial ? 'Restano esiti da verificare. ' : 'Applicazione completata. '}
+                {formatCountLabel(result.outcomes.length, 'voce esaminata', 'voci esaminate')}, {formatCountLabel(result.outcomes.filter((entry) => isWrittenOutcome(entry.outcome)).length, 'scrittura confermata', 'scritture confermate')}
+                {result.stopped ? `. Operazione interrotta (${STOPPED_LABEL[result.stopped] ?? 'sessione'}). Le scritture confermate restano in scheda.` : '.'}
             </p> : null}
         </article>
     );

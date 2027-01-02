@@ -1170,3 +1170,31 @@ Sostituzione riuscita, manifest e audit condividono la transazione IMMEDIATE:
 se l'evento non viene scritto, il catalogo precedente resta intatto. Un 304
 registra l'assenza di modifiche senza sostituire i dati. Pulizia e importazione
 legacy restano fuori dal perimetro di questo evento.
+
+## WUL-973 · Come si registra un risultato da referto
+
+La decisione su una visita o su un gruppo non basta per registrare una misura.
+Nel dossier il medico controlla il risultato sul referto. Se intende riportarlo
+in scheda lo inserisce in Parametri. Un invio rimasto in sospeso nel vecchio
+dossier consente solo la rilettura. Il valore presente in scheda da solo non
+prova l’esito di quell’invio.
+
+Il vecchio dossier Web inviava `createdAt` e `refText` senza note anche quando
+l’intervallo era nullo. Una richiesta manuale identica non si distingue dal
+vecchio invio. La creazione Web in questa forma riceve 400 prima della
+scrittura, anche con `source: manual`. Il modulo Parametri invia i limiti
+numerici e omette `refText`. Questa verifica riconosce una forma nota della
+richiesta. Non identifica la provenienza di un numero trascritto.
+
+Nella rete abbinata `createdAt` era già escluso. Restano validi gli intervalli
+di riferimento testuali senza nota e le etichette `manual` e `ai_suggestion`
+previste dal contratto. Nessuna etichetta dimostra una conferma del medico o
+autorizza un’importazione. La specifica 4.4.2 chiarisce il significato di
+`source` senza cambiare i campi ammessi. La creazione con `document_review`
+resta esclusa. Restano invariati i controlli sulla sede e sulla scheda e la
+transazione che registra la misura e il relativo evento.
+
+In Parametri una risposta conferma l’inserimento se ha stato 201, lo stesso
+identificativo e versione 1. Se la risposta si perde, una misura uguale o un
+conflitto sullo stesso identificativo non sono una ricevuta. Alla riapertura
+il medico controlla il registro prima di decidere se inserire un altro valore.

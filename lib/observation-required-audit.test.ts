@@ -529,3 +529,62 @@ test('three decimals written with a comma cross the archive without losing the f
     assert.deepEqual(rows.map(row => row.value), ['2,345']);
     assert.deepEqual(projectQuadroMeasures(rows, { onlyOutOfRange: true }).map(row => [row.valueLabel, row.outOfRange]), [['2,345 mg/dL', 'basso']]);
 });
+
+const manualForm = (body: Record<string, unknown>) => ({ ...body, notes: undefined, refText: undefined, refLow: null, refHigh: null,
+    codeSystem: 'LOINC', unitSystem: 'UCUM', value: '42', source: 'manual' });
+const importedForm = (body: Record<string, unknown>) => ({ ...manualForm(body), refText: null });
+
+test('esami da documento, anche in gruppo o da client precedenti: rifiuto certo senza righe né audit', async () => {
+    const forms: [string, (body: Record<string, unknown>) => Record<string, unknown>][] = [
+        ['senza intervallo', importedForm],
+        ['con intervallo', body => ({ ...importedForm(body), refLow: '70', refHigh: '100', refText: '70 - 100' })],
+        ['note nulle', body => ({ ...importedForm(body), notes: null })],
+        ['note vuote', body => ({ ...importedForm(body), notes: '' })],
+        ['origine omessa', body => ({ ...importedForm(body), source: undefined })],
+        ['origine nulla', body => ({ ...importedForm(body), source: null })],
+        ['origine automatica', body => ({ ...importedForm(body), source: 'ai_suggestion' })],
+        ['senza id né limiti', body => ({ ...importedForm(body), id: undefined, refLow: undefined, refHigh: undefined })],
+        ['origine dichiarata', body => ({ ...manualForm(body), source: 'document_review' })],
+        ['origine dichiarata con note', body => ({ ...body, source: 'document_review' })],
+    ];
+    for (const surface of surfaces) for (const [name, form] of forms) {
+        if (surface === 'network' && !/^(?:note vuote|origine dichiarata)/u.test(name)) continue;
+        const result = await capture(`${surface}-${name}`, surface, 'POST', {
+            change: body => surface === 'web' ? { ...form(body), createdAt: '2026-05-02T10:00:00.000Z' } : form(body),
+        });
+        assert.equal(result.status, 400, result.name);
+        assert.match(JSON.stringify(result.json), surface === 'network' && name === 'note vuote'
+            ? /notes must be sealed/u : /inserisci il risultato a mano/u, result.name);
+        assert.deepEqual(result.after, result.before, result.name);
+    }
+    for (const surface of surfaces) {
+        const update = await capture(`${surface}-PUT-document`, surface, 'PUT', { change: body => ({ ...body, source: 'document_review' }) });
+        assert.equal(update.status, 400);
+        assert.deepEqual(update.after, update.before);
+    }
+});
+
+test('la misura del modulo manuale: esito incerto distinto dal rifiuto, poi una riga e un solo audit anche al reinvio', async () => {
+    for (const surface of surfaces) {
+        const ids = seed(`${surface}-manual-form`, false), other = seed(`${surface}-manual-other`, false);
+        const body = manualForm(validBody(surface, 'POST', ids));
+        const before = readBack(ids.patientId, ids.observationId);
+        sql.exec("CREATE TRIGGER synthetic_manual_fault BEFORE INSERT ON audit_events BEGIN SELECT RAISE(FAIL, 'synthetic audit fault'); END");
+        try { assert.equal((await invoke(surface, 'POST', ids, body)).status, 500); }
+        finally { sql.exec('DROP TRIGGER synthetic_manual_fault'); }
+        assert.deepEqual(readBack(ids.patientId, ids.observationId), before);
+        assert.equal((await invoke(surface, 'POST', ids, body)).status, 201);
+        const saved = readBack(ids.patientId, ids.observationId);
+        assert.partialDeepStrictEqual(saved.allPatientObservations, [{ id: ids.observationId, patient_id: ids.patientId, value: '42', source: 'manual' }]);
+        assert.equal(saved.allPatientObservations.length, 1);
+        assert.equal(saved.auditAll.length - before.auditAll.length, 1);
+        assert.partialDeepStrictEqual(saved.audit, [{ event_type: 'observation.created', subject_ref: ids.observationId }]);
+        const otherPatient = { ...other, observationId: ids.observationId };
+        for (const target of [ids, otherPatient]) {
+            const replay = await invoke(surface, 'POST', target, manualForm(validBody(surface, 'POST', target)));
+            assert.equal(replay.status, 409);
+        }
+        assert.deepEqual(readBack(ids.patientId, ids.observationId), saved);
+        assert.deepEqual(readBack(other.patientId, other.observationId).allPatientObservations, []);
+    }
+});

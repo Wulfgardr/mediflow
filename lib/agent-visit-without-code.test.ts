@@ -54,7 +54,7 @@ function holdReading({ visitId }: Deposited) {
     release = () => { held = undefined; slow.resolve(); };
     return asked.promise;
 }
-test.afterEach(() => { release(); offline = false; answers.length = 0; });
+test.afterEach(() => { release(); offline = false; undelivered = undefined; answers.length = 0; });
 mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const { pathname, searchParams } = new URL(String(input), 'http://127.0.0.1');
     if (pathname === '/api/auth/check') return Response.json({ status: 'ok', hasSession: true, archiveGeneration: generation }, { headers: { ETag: '"synthetic-without-code"' } });
@@ -66,6 +66,7 @@ mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: Request
     }
     if (init?.method === 'POST') {
         posts.push(pathname);
+        if (undelivered) return undelivered();
         const request = new Request('http://127.0.0.1' + pathname, { method: 'POST', headers: new Headers(init.headers) }), body = JSON.parse(String(init.body));
         try {
             const receipt = pathname === inbox ? applyAgentVisit(request, fixture.session, body, clinic) : decideOnServer(request, fixture.session, body);
@@ -79,7 +80,7 @@ mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: Request
     if (held?.visitId === visitId) { held.asked(); await held.released; }
     return Response.json(stored(visitId));
 });
-let confirmationTicket: object | null = null, offline = false;
+let confirmationTicket: object | null = null, offline = false, undelivered: (() => Response) | undefined;
 const answers: Array<(receipt: object) => Response> = [];
 const lost = () => Response.error(), refused = () => Response.json({ status: 'not_applied' }, { status: 503 });
 const cutOff = () => new Response(new ReadableStream({ start: stream => stream.error(new TypeError('SYNTHETIC_BODY_LOST')) }));
@@ -516,7 +517,7 @@ test('una visita con codice non apre la strada senza codice', async () => {
     }
 });
 
-const uncertain = 'MediFlow non ha risposto. Se la visita non è più in coda, è già registrata.';
+const uncertain = 'Ricevuta non verificabile. Controlla la visita prima di decidere di nuovo.';
 test('doppio tocco e risposta persa: una sola scheda e una sola registrazione', async () => {
     for (const [family, responses] of [['Alfa', []], ['Beta', [lost]], ['Gamma', [cutOff]]] as const) {
         const visit = await queued([['note', 'Tosse.']]), count = charts().length, person = invented('Prova', family);
@@ -528,14 +529,13 @@ test('doppio tocco e risposta persa: una sola scheda e una sola registrazione', 
 });
 
 test('dopo una risposta persa lo schermo non dice mai che la visita non è stata applicata, e la rilettura dice dove si trova', async () => {
-    for (const [family, second] of [['Iota', lost], ['Kappa', refused], ['Lambda', cutOff]] as const) {
+    for (const [family, answer] of [['Iota', lost], ['Kappa', refused], ['Lambda', cutOff]] as const) {
         const visit = await queued([['note', 'Tosse.']]), count = charts().length;
-        answers.push(lost, () => { offline = true; return second(); });
+        answers.push(() => { offline = true; return answer(); });
         assert.equal(await create(visit, invented('Prova', family)), 0);
         assert.deepEqual([charts().length, entries(visit.visitId).length, failure(visit)], [count + 1, 1, uncertain]);
         const { footer } = await drawn(visit);
         assert.ok(footer.includes(uncertain));
-        assert.match(footer, /\|Riprova\|$/u);
         assert.doesNotMatch(footer, /non è stata applicata/u);
         offline = false;
         await incoming.refreshAgentIncoming();
@@ -544,6 +544,98 @@ test('dopo una risposta persa lo schermo non dice mai che la visita non è stata
         assert.match(settled, new RegExp(`<p role="status"[^>]*>La visita è già registrata nella scheda di ${family} Prova\\.</p>`, 'u'));
         assert.doesNotMatch(settled, /role="alert"[^>]*>La visita è già registrata/u);
     }
+});
+
+async function groupOf() {
+    const chartId = addChart(), visit = await queued([['note', 'Tosse.'], ['diagnosis', '']]);
+    await choose(visit, chartId);
+    const sent = posts.length;
+    return { chartId, visit, apply: () => incoming.applyReviewedAgentVisits([visit.visitId]), state: () => [posts.length - sent, entries(chartId).length, failure(visit)] };
+}
+const altered = (change: object) => (receipt: object) => Response.json({ ...receipt, ...change });
+const unproved = {
+    'la risposta è persa': lost, 'il corpo è interrotto': cutOff, 'il corpo manca': () => new Response(null), 'la ricevuta è vuota': () => Response.json(null),
+    'risponde un errore': refused,
+    'l’evento è un numero': altered({ eventId: 7 }), 'l’evento è vuoto': altered({ eventId: '  ' }),
+    'l’evento non è un identificativo': altered({ eventId: 'evento-sintetico' }),
+    'la versione è frazionaria': altered({ patientVersion: 1.5 }), 'la versione è negativa': altered({ patientVersion: -1 }),
+    'la versione è testuale': altered({ patientVersion: '2' }), 'la versione non è sicura': altered({ patientVersion: 2 ** 53 }),
+    'la fase è diversa': altered({ phase: 'automatic' }), 'il conteggio è diverso': altered({ itemCount: 0 }),
+    'gli scarti sono diversi': altered({ discardedItemCount: 1 }), 'solo l’impronta è diversa': altered({ applicationDigest: 'b'.repeat(64) }),
+    'la visita è diversa': altered({ visitId: randomUUID() }), 'lo stato è contraddittorio': altered({ status: 'not_applied' }),
+    'la risposta HTTP non conferma': (receipt: object) => Response.json(receipt, { status: 500 }),
+    'la ricevuta è di un altro gruppo': altered({ applicationDigest: 'a'.repeat(64), eventId: 'evento-sintetico' }),
+    'manca il riferimento del gruppo': altered({ applicationDigest: undefined }),
+    'manca la versione scritta': altered({ patientVersion: undefined }), 'manca l’evento': altered({ eventId: '' }),
+};
+for (const [name, answer] of Object.entries(unproved)) test('gruppo registrato, ' + name + ': la prova si legge senza inviare di nuovo', async () => {
+    const read = await groupOf();
+    answers.push(answer);
+    assert.equal(await read.apply(), 1);
+    assert.deepEqual([...read.state(), shown(read.visit)?.appliedItemIds], [1, 1, undefined, read.visit.ids.slice(0, 1)]);
+
+    const unread = await groupOf();
+    answers.push(receipt => { offline = true; return answer(receipt); });
+    assert.equal(await unread.apply(), 0);
+    assert.deepEqual(unread.state(), [1, 1, uncertain]);
+    changeChart(unread.chartId, 'version', chart(unread.chartId)!.version! + 1);
+    offline = false;
+    await incoming.refreshAgentIncoming();
+    assert.deepEqual(unread.state(), [1, 1, undefined]);
+});
+
+for (const fault of ['negata', 'assente', 'altro gruppo', 'evento', 'versione', 'elenco invalido'] as const)
+    test('risposta persa e lettura della prova: ' + fault, async t => {
+        const { visit, apply, state } = await groupOf(), fetch = globalThis.fetch;
+        let lostAnswer = false, reads = 0;
+        answers.push(() => { lostAnswer = true; return lost(); });
+        const intercept = t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+            if (!lostAnswer || input !== inbox + '?visit=' + visit.visitId) return fetch(input, init);
+            reads++;
+            if (fault === 'negata') return new Response(null, { status: 403 });
+            const row = stored(visit.visitId), proof = row.applications[0];
+            const applications = { assente: [], 'altro gruppo': [{ ...proof, applicationDigest: 'a'.repeat(64) }],
+                evento: [{ ...proof, eventId: true }], versione: [{ ...proof, patientVersion: 2.5 }], 'elenco invalido': {} };
+            return Response.json({ ...row, applications: applications[fault] });
+        });
+        assert.equal(await apply(), 0);
+        assert.ok(reads > 0);
+        assert.deepEqual(state(), [1, 1, uncertain]);
+        intercept.mock.restore();
+        await incoming.refreshAgentIncoming();
+        assert.deepEqual(state(), [1, 1, undefined]);
+    });
+
+test('una richiesta mai arrivata resta incerta, anche se un altro gruppo registra la stessa voce', async () => {
+    const { chartId, visit, apply, state } = await groupOf();
+    undelivered = lost;
+    assert.equal(await apply(), 0);
+    assert.deepEqual(state(), [1, 0, uncertain]);
+    const other = await prepareAgentApplication(await read(visit, chosen(chartId)), db.getSessionReadSignal(), undefined, {}, {}, true);
+    applyAgentVisit(new Request('http://127.0.0.1' + inbox, { method: 'POST' }), fixture.session, other, clinic);
+    await incoming.refreshAgentIncoming();
+    assert.deepEqual([...state(), shown(visit)?.appliedItemIds], [1, 1, uncertain, visit.ids.slice(0, 1)]);
+    discardAgentVisit(fixture.session, { visitId: visit.visitId, cassetteRevision: Number(visit.key.split(':')[1]), decision: 'discard_visit' });
+    await incoming.refreshAgentIncoming();
+    assert.deepEqual([...state(), shown(visit)], [1, 1, uncertain, undefined]);
+});
+
+test('solo un rifiuto certo dice che la visita non è stata applicata', async () => {
+    const refusal = 'La visita non è stata applicata. Rileggi la cassetta.';
+    for (const [status, body, message] of [[409, { status: 'not_applied' }, refusal], [412, { status: 'not_applied' }, 'La scheda è cambiata. Rileggi la visita.'],
+        [409, { code: 'ARCHIVE_REPLACED' }, refusal], [409, {}, uncertain], [500, { status: 'not_applied' }, uncertain]] as const) {
+        const { apply, state } = await groupOf();
+        undelivered = () => { offline = true; return Response.json(body, { status }); };
+        assert.equal(await apply(), 0);
+        assert.deepEqual(state(), [1, 0, message]);
+        undelivered = undefined;
+        offline = false;
+    }
+    const { chartId, apply, state } = await groupOf();
+    database.exec("CREATE TRIGGER synthetic_group_fault BEFORE INSERT ON entries BEGIN SELECT RAISE(ABORT, 'SYNTHETIC_GROUP_FAULT'); END");
+    try { assert.equal(await apply(), 0); } finally { database.exec('DROP TRIGGER synthetic_group_fault'); }
+    assert.deepEqual([...state(), chart(chartId)?.version], [1, 0, refusal, 1]);
+    assert.equal(await apply(), 1);
 });
 
 test('se la visita è già registrata altrove, la finestra che non ha riletto lo dice', async () => {

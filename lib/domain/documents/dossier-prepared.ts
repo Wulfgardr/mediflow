@@ -954,7 +954,7 @@ export function preparedBulkDecisions(input: PreparedBulkInput): PreparedBulkRes
     const acceptedNow = new Set(input.acceptedElsewhere);
     const setAsideNow = new Set(input.setAsideElsewhere);
     const supersedableHere = new Set(record.facts.filter((fact) => SUPERSEDABLE.has(fact.origin) && fact.decision === 'pending').map(refOf));
-    const heldForPhysician = (fact: DossierFact) => fact.negated || fact.values.preparedCheck === 'value_missing' || latestAppliedOutcome(record, fact.factId)?.outcome === 'uncertain'
+    const heldForPhysician = (fact: DossierFact) => fact.kind === 'observation' || fact.negated || fact.values.preparedCheck === 'value_missing' || latestAppliedOutcome(record, fact.factId)?.outcome === 'uncertain'
         || input.conflicted.has(refOf(fact)) || input.assessment(refOf(fact))?.status === 'conflict'
         || fact.kind === 'diagnosis' && (['parser:icd', 'prepared'].includes(fact.origin)) && !preparedFactEligible(fact, input.exemptionCodes);
     const decide = (fact: DossierFact, decision: DossierFact['decision'], note?: string): DossierFact =>

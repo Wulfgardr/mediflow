@@ -9,7 +9,7 @@ import { clinicalContentAllowed } from './agent-mandate-contract';
 export type AgentCassetteIndexEntry = Pick<AgentCassette, 'id' | 'archiveGeneration' | 'status' | 'revision' | 'depositedAt'>;
 export type AgentCassetteIndexPage = { visits: AgentCassetteIndexEntry[]; next: string | null };
 export type AgentCassetteReviewStatus = { reviewBlock?: 'deposit_unverified'; agentDisconnected?: true; desktopChat?: true };
-export type IncomingAgentCassette = AgentCassette & AgentCassetteReviewStatus & { recipientIds?: string[]; recipientCheck?: number; recipientCodeKept?: boolean; appliedItemIds: string[]; discardedItemIds?: string[]; correctedItemIds?: string[] };
+export type IncomingAgentCassette = AgentCassette & AgentCassetteReviewStatus & { recipientIds?: string[]; recipientCheck?: number; recipientCodeKept?: boolean; appliedItemIds: string[]; discardedItemIds?: string[]; correctedItemIds?: string[]; applications?: Array<Pick<AgentApplicationReceipt, 'eventId' | 'patientVersion' | 'applicationDigest' | 'itemCount'>> };
 
 const sealed = z.string().regex(/^ENC:[A-Za-z0-9+/]+=*:[A-Za-z0-9+/]+=*$/u);
 const noteValues = z.object({ title: sealed, content: sealed, date: dateInputSchema, metadata: sealed }).strict();
@@ -74,8 +74,9 @@ export const isProfileKind = (kind: string): kind is keyof typeof agentProfileFi
 export const agentStructuredKind = (kind: string) => !['note', 'transcription', 'pdf'].includes(kind);
 export const agentCassetteConfirmsNatively = (cassette: Pick<AgentCassette, 'modelProvider' | 'allowsClinicalEgress'>) =>
     clinicalContentAllowed(cassette.modelProvider, cassette.allowsClinicalEgress);
+export const applicationProof = z.object({ eventId: id, patientVersion: z.number().int().positive(), applicationDigest: z.string().length(64), itemCount: z.number().int().nonnegative() });
 export type AgentApplicationReceipt = { visitId: string; phase: 'review'; status: 'applied'; eventId: string; itemCount: number;
-    patientVersion: number; modelProvider: string; allowsClinicalEgress: boolean; discardedItemCount?: number };
+    patientVersion: number; applicationDigest: string | null; modelProvider: string; allowsClinicalEgress: boolean; discardedItemCount?: number };
 export type AgentItemDecision = typeof AGENT_ITEM_DECISIONS[number];
 const decisionTarget = { visitId: id, cassetteRevision: z.number().int().positive() };
 export const agentItemDecisionSchema = z.discriminatedUnion('decision', [

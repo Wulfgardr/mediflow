@@ -10,6 +10,17 @@ sono una prova TLA né un'estensione implicita degli invarianti legacy sottostan
 
 Il recovery cifrato supporta lo schema corrente 19 e i predecessori canonici 3, 4, 5, 6, 9, 10, 11, 12, 13, 14, 15, 16, 17 e 18. Le prove di compatibilità sono esterne a TLC, che non copre schema, migrazione, cifratura o ricevute. Restano aperte la verifica verticale Rust-host e quella della GUI.
 
+## Inserimento dei parametri e stato della terapia (WUL-973)
+
+La tabella delle osservazioni ridefinisce la creazione in `lib/db.ts`.
+Legge la sessione per verificare la risposta. Il cambio di visibilità della
+funzione di accesso rende possibile questo controllo nella sottoclasse.
+
+La tabella delle terapie continua a usare il client di base, anche per gli
+aggiornamenti. Restano invariati il controllo della versione, la distinzione
+fra rifiuto e risposta incerta e il passaggio alla rilettura. Il modello
+riguarda le terapie. Non copre la creazione di un’osservazione.
+
 ## Revisione del dossier e stato della terapia (WUL-973)
 
 In `lib/db.ts` la PUT degli allegati verifica la risposta sulla fonte letta.

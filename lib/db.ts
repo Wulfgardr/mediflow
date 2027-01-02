@@ -336,7 +336,7 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
     private endpoint: string;
     private tableName: string;
     private getMasterKey: () => CryptoKey | null;
-    private getReadSession: () => AbortSignal | null;
+    protected getReadSession: () => AbortSignal | null;
 
     constructor(endpoint: string, tableName: string, getMasterKey: () => CryptoKey | null, getReadSession: () => AbortSignal | null) {
         this.endpoint = endpoint;
@@ -882,6 +882,34 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
     }
 }
 
+export class ObservationRefusedError extends Error {}
+
+class ObservationTable extends ApiTable<Observation> {
+    override async add(item: Observation, options?: ApiAddOptions): Promise<string> {
+        const { assertCurrent } = captureApiReadSession(this.getReadSession, options?.signal);
+        let body: string;
+        try {
+            body = JSON.stringify(await this.prepareWritePayload(item));
+            assertCurrent();
+        } catch (cause) {
+            throw new ObservationRefusedError('Observation not sent', { cause });
+        }
+        const response = await fetch('/api/observations', {
+            method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json' }, body, signal: options?.signal ?? null,
+        });
+        const { status } = response;
+        const payload: unknown = await response.json().catch(() => null);
+        const receipt = isRecord(payload) ? payload : {};
+        if ([400, 401, 403, 404, 413, 421, 422].includes(status) || (status === 409 && receipt.code === 'ARCHIVE_REPLACED')) {
+            throw new ObservationRefusedError(`Observation refused: ${status}`);
+        }
+        assertCurrent();
+        if (status !== 201 || receipt.id !== item.id || receipt.version !== 1) throw new Error(`Observation not confirmed: ${status}`);
+        if (!options?.suppressNotify) notifyDbChange('observations');
+        return item.id;
+    }
+}
+
 class MedicalApiClient {
     private masterKey: CryptoKey | null = null;
     // cancellation only; this signal grants no server authority or key access.
@@ -912,7 +940,7 @@ class MedicalApiClient {
         // ... (existing)
         this.entries = new ApiTable<ClinicalEntry>('/api/entries', 'entries', getKey, getReadSession);
         this.therapies = new ApiTable<Therapy>('/api/therapies', 'therapies', getKey, getReadSession);
-        this.observations = new ApiTable<Observation>('/api/observations', 'observations', getKey, getReadSession);
+        this.observations = new ObservationTable('/api/observations', 'observations', getKey, getReadSession);
         this.prostheticPrescriptions = new ApiTable<ProstheticPrescription>('/api/prosthetic-prescriptions', 'prosthetic_prescriptions', getKey, getReadSession);
         this.servicePrescriptions = new ApiTable<ServicePrescription>('/api/service-prescriptions', 'service_prescriptions', getKey, getReadSession);
         this.servicePrescriptionItems = new ApiTable<ServicePrescriptionItem>('/api/service-prescription-items', 'service_prescription_items', getKey, getReadSession);

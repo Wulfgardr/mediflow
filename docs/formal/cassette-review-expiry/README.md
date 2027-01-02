@@ -53,3 +53,11 @@ Revocare un mandato scollega nella stessa transazione le app che ha approvato. P
 ## Raccordo WUL-852: nuova scheda senza codice
 
 Il contratto del piano ammette una nuova scheda con il codice vuoto e l’anno di nascita stimato. Mandato, scadenza, stato del deposito e generazione si controllano prima, come per ogni piano.
+
+## Raccordo WUL-973: gruppi, scarti e ricevute
+
+`Review("whole")` comprende il gruppo che tiene alcune voci, ne scarta altre e ne rinvia altre ancora. `Review("item")` comprende il gesto sulla singola voce. Il modello segue una sola decisione. L’ordine fra più decisioni è descritto in [agent-item-decision](../agent-item-decision/README.md). Il gruppo che scrive un’osservazione riceve un 409 senza effetti, anche quando il modello ammette la revisione.
+
+Se la risposta si perde e poi il mandato scade o l’agente viene scollegato, la stessa richiesta restituisce la prima ricevuta e la prova resta leggibile nella visita. Con la sessione finita la ripetizione è negata. La prova «CassetteReviewExpiry: scadenza…» in `lib/agent-visit-application.test.ts` percorre questi ordini su SQLite, insieme ai tentativi di deposito. TLC non descrive la ripetizione e la ricevuta.
+
+La ripetizione dopo la scadenza restituisce la ricevuta solo se l’evento del gruppo è unico e coerente. In caso contrario risponde 409 `unverified` senza scrivere. Il controllo segue l’ammissione e non cambia scadenza, sessione o archivio richiesti da `Review`. Lo verifica `lib/agent-visit-application-certain-receipt.test.ts`.
