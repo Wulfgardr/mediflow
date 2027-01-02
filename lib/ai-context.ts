@@ -1,25 +1,17 @@
 import { patientAgeLabel } from './patient-identity';
 import { db, type Attachment, type Diagnosis, type DocumentInsight } from '@/lib/db';
-import {
-    estimateAIInsightComplexityScore,
-    getAIInsightRuntimeSettings,
-} from '@/lib/ai-insight-settings';
-import { renderDocumentEvidencePackContext } from '@/lib/domain/documents/document-evidence-pack';
+import { estimateAIInsightComplexityScore, getAIInsightRuntimeSettings } from '@/lib/ai-insight-settings';
+import { compactText, joinWithin, labelled, normalizeComparableText, renderDocumentEvidencePackContext, truncateWithin, uniqueBy } from '@/lib/domain/documents/document-evidence-pack';
+import { documentExcerpt, evidenceNovelty, retrieveEvidence, type EvidenceSource } from '@/lib/domain/documents/smart-retrieval';
 import { compareClinicalDatesDesc as compareDatesDesc, parseClinicalDate } from './clinical-date';
 import { clinicalRelevanceRank, hasClinicalContent, stripDocumentProvenance } from './clinical-statement-text';
 import { readPatientDatedRecords } from '@/lib/patient-structured-fields';
 import { UNREADABLE_LIST_SUMMARY } from '@/lib/encrypted-list';
 import { dedupeDocumentInsightsForContext } from '@/lib/domain/documents/document-insight-context';
 import { normalizeDocumentInput } from '@/lib/domain/documents/document-input-normalization';
+import { parseDocumentParseEvidenceArtifactSnapshot, projectDocumentInsightFromArtifact } from '@/lib/domain/documents/document-parse-evidence-artifact';
 import {
-    parseDocumentParseEvidenceArtifactSnapshot,
-    projectDocumentInsightFromArtifact,
-} from '@/lib/domain/documents/document-parse-evidence-artifact';
-import {
-    MEDIFLOW_EVIDENCE_QUEUE_SCHEMA_VERSION,
-    buildEvidenceQueue,
-    getIncludedEvidenceQueueItems,
-    type EvidenceQueueCitation,
+    MEDIFLOW_EVIDENCE_QUEUE_SCHEMA_VERSION, buildEvidenceQueue, getIncludedEvidenceQueueItems, type EvidenceQueueCitation,
 } from '@/lib/domain/documents/evidence-queue-contract';
 import { clinicalRichTextToPlainText } from '@/lib/clinical-rich-text';
 import { scaleInterpretationVersionLabel } from '@/lib/scale-history';
@@ -27,15 +19,18 @@ import { classifyObservationRange, formatReferenceRange, UNCERTAIN_NUMBER } from
 
 const FLAG_WORDS = { alto: 'sopra range', basso: 'sotto range', 'da verificare': `${UNCERTAIN_NUMBER},` };
 
-export interface PatientInsightSourceRef {
-    id: string;
-    section: string;
-    label: string;
+interface PatientInsightSourceLine {
     promptLine: string;
     versionSignature?: string;
     evidenceSourceId?: string;
     evidenceSchemaVersion?: typeof MEDIFLOW_EVIDENCE_QUEUE_SCHEMA_VERSION;
-    citation?: EvidenceQueueCitation;
+    citation?: EvidenceQueueCitation | undefined;
+}
+
+export interface PatientInsightSourceRef extends PatientInsightSourceLine {
+    id: string;
+    section: string;
+    label: string;
 }
 
 export interface PatientInsightContextSnapshot {
@@ -43,164 +38,43 @@ export interface PatientInsightContextSnapshot {
     sourceRefs: PatientInsightSourceRef[];
     limitations: string[];
     outputMaxTokens: number;
-    patientName: {
-        firstName: string;
-        lastName: string;
-    };
+    patientName: { firstName: string; lastName: string };
     contextHash: string;
 }
 
 function computeContextHash(sourceRefs: PatientInsightSourceRef[]): string {
     const signature = sourceRefs
-        .map((ref) => `${ref.id}|${ref.promptLine}|${ref.evidenceSourceId ?? ''}|${ref.versionSignature ?? ''}`)
+        .map((ref) => [ref.id, ref.promptLine, ref.evidenceSourceId, ref.versionSignature].join('|'))
         .join('\n');
     let hash = 0x811c9dc5;
-    for (let i = 0; i < signature.length; i += 1) {
-        hash ^= signature.charCodeAt(i);
-        hash = Math.imul(hash, 0x01000193);
-    }
+    for (let i = 0; i < signature.length; i += 1) hash = Math.imul(hash ^ signature.charCodeAt(i), 0x01000193);
     return (hash >>> 0).toString(16).padStart(8, '0');
 }
 
-const MAX_ENTRIES = 5;
-const MAX_THERAPIES = 5;
-const MAX_OBSERVATIONS = 5;
-const MAX_CHECKUPS = 5;
-const MAX_DIAGNOSES = 5;
-const DOCUMENT_SOURCE_SUMMARY_CHARS = 600;
-const DOCUMENT_HIGHLIGHT_KEYWORDS = [
-    'anamnesi',
-    'esito',
-    'ricovero',
-    'ingresso',
-    'diagnosi',
-    'dimission',
-    'terapia',
-    'farmac',
-    'domiciliar',
-    'indicazioni',
-    'condizion',
-    'programma',
-    'progetto',
-    'riabilit',
-    'deambul',
-    'cammino',
-    'cadut',
-    'barthel',
-    'tinetti',
-    'nrs',
-    'follow-up',
-    'controllo',
-    'adi',
-    'assist',
-    'caregiver',
-    'esami',
-    'laborator',
-    'ecg',
-    'referto',
-    'quesito',
-    'istolog',
-    'biops',
-    'vaccin',
-    'frattur',
-];
-
-const CONTAMINATED_NOTE_MARKERS = [
-    '**quadro attuale:**',
-    '**attenzioni:**',
-    '**prossimi passi:**',
-    '**gap da chiarire:**',
-    '**fonti usate per i claim:**',
-    '**limiti noti:**',
-    '**riassunto clinico:**',
-];
-
-const LOW_SIGNAL_ATTACHMENT_SUMMARIES = [
+const MAX_SECTION_ITEMS = 5;
+const MAX_ATTACHMENT_TEXT_RECOVERY = 2;
+const CONTAMINATED_NOTE = /\*\*(?:quadro attuale|attenzioni|prossimi passi|gap da chiarire|fonti usate per i claim|limiti noti|riassunto clinico):\*\*|\[(?:s\d+|dati-incompleti)(?:,\s*(?:s\d+|dati-incompleti))*\]/iu;
+const LOW_SIGNAL_ATTACHMENT_SUMMARIES = new Set([
+    '',
     'nessuna informazione rilevante trovata.',
     'allegato alla visita',
     'documento allegato (analizzato)',
     'sintesi clinica documento disabilitata localmente.',
     'analisi completata (nessuna diagnosi esplicita rilevata)',
-];
-
-const MAX_ATTACHMENT_TEXT_RECOVERY = 2;
+]);
 
 export interface PatientInsightContextBuildOptions {
     recoverAttachmentText?: (attachment: Attachment) => Promise<string>;
 }
 
-interface AttachmentContextCandidate {
-    line: string;
-    documentDate: unknown;
-    priorityScore: number;
-    domainTags: string[];
-    stableBackground: boolean;
-    recoveredDirectText: boolean;
-    omittedLowSignalSummary: boolean;
-}
+const collapse = (value: string) => value.replace(/\s+/g, ' ').trim();
+const formatDate = (value: unknown) => parseClinicalDate(value)?.toLocaleDateString('it-IT') ?? '';
+const attachmentSummary = (attachment: Attachment) => (typeof attachment.summarySnapshot === 'string' ? attachment.summarySnapshot.trim() : '');
+const isLowSignalSummary = (summary: string) => LOW_SIGNAL_ATTACHMENT_SUMMARIES.has(collapse(summary).toLowerCase());
 
-interface DocumentContextCandidate {
-    line: string;
-    documentDate: unknown;
-    priorityScore: number;
-    domainTags: string[];
-    stableBackground: boolean;
-}
-
-interface PatientInsightSourceLine {
-    promptLine: string;
-    versionSignature?: string;
-    evidenceSourceId?: string;
-    evidenceSchemaVersion?: typeof MEDIFLOW_EVIDENCE_QUEUE_SCHEMA_VERSION;
-    citation?: EvidenceQueueCitation;
-}
-
-const DOCUMENT_DOMAIN_RULES = [
-    { tag: 'respiratory', pattern: /\b(bpco|respirat|dispne|pneumo|polmon|torace|addens|spo2|saturaz|tosse)\w*/i },
-    { tag: 'cardio', pattern: /\b(cardio|cuore|pression|ipertens|fibrill|ecg)\w*/i },
-    { tag: 'anticoag_bleeding', pattern: /\b(anticoag|xarelto|warfarin|epistass|ematolog)\w*/i },
-    { tag: 'diabetes_renal', pattern: /\b(diabet|glicem|insulin|hba1c|creatinin|renale|nefro)\w*/i },
-    { tag: 'ortho_rehab', pattern: /\b(ortoped|frattur|femor|deambul|riabilit|fkt|cammino|mobilit|anca)\w*/i },
-    { tag: 'care_setting', pattern: /\b(adi|domiciliar|caregiver|assistenza|rsa)\w*/i },
-] as const;
-
-const STABLE_BACKGROUND_DOCUMENT_MARKERS = /\b(stabile|annuale|cronico|senza urgenz|follow[- ]?up annuale|monitoraggio annuale|senza novita|nessuna novita)\b/i;
-const DOCUMENT_SOURCE_GOVERNANCE_GAP_DAYS = 14;
-
-function compactText(value: string | null | undefined, maxChars = 220): string {
-    const normalized = (value ?? '').replace(/\s+/g, ' ').trim();
-    if (!normalized) return '';
-    if (normalized.length <= maxChars) return normalized;
-    return `${normalized.slice(0, Math.max(0, maxChars - 1)).trimEnd()}...`;
-}
-
-function isLowSignalAttachmentSummary(value: string | null | undefined): boolean {
-    const normalized = (value ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
-    if (!normalized) return true;
-    return LOW_SIGNAL_ATTACHMENT_SUMMARIES.some((candidate) => normalized === candidate);
-}
-
-function canAttemptAttachmentTextRecovery(attachment: Attachment): boolean {
-    const summary = typeof attachment.summarySnapshot === 'string'
-        ? attachment.summarySnapshot
-        : '';
-    return Boolean(attachment.data) && isLowSignalAttachmentSummary(summary);
-}
-
-function formatDate(value: unknown): string {
-    return parseClinicalDate(value)?.toLocaleDateString('it-IT') ?? '';
-}
-
-function formatVersionTimestamp(value: unknown): string {
-    if (!value) return '';
-    const parsed = value instanceof Date ? value : new Date(value as string | number);
-    return Number.isNaN(parsed.getTime()) ? '' : parsed.toISOString();
-}
-
-function buildDocumentSourceLabel(fileName: string, date: unknown): string {
-    const formattedDate = formatDate(date);
-    if (fileName && formattedDate) return `${fileName} (${formattedDate})`;
-    return fileName || formattedDate;
+function versionSignature(name: string, at: unknown, record: object): string {
+    const { updatedAt } = { updatedAt: null, ...record };
+    return [[name, at], ['updated', updatedAt]].map(([key, value]) => `${key}:${parseClinicalDate(value)?.toISOString() ?? ''}`).join('|');
 }
 
 /** Diagnosi lette per il modello: solo l'enunciato clinico, una volta sola, prima le attive e poi le pregresse. */
@@ -214,372 +88,43 @@ function prioritizeDiagnoses(records: readonly Diagnosis[]): Diagnosis[] {
         })
         .filter(({ key }) => Boolean(key))
         .sort((left, right) => left.rank - right.rank || compareDatesDesc(left.diagnosis.date, right.diagnosis.date));
-    const seen = new Set<string>();
-    return ranked.filter(({ key }) => !seen.has(key) && Boolean(seen.add(key))).map(({ diagnosis }) => diagnosis);
+    return uniqueBy(ranked, ({ key }) => key).map(({ diagnosis }) => diagnosis);
 }
 
-function isNarrativeNoteContaminated(value: string | null | undefined): boolean {
-    const raw = value ?? '';
-    const normalized = raw.replace(/\s+/g, ' ').trim().toLowerCase();
-    if (!normalized) return false;
-
-    return CONTAMINATED_NOTE_MARKERS.some((marker) => normalized.includes(marker))
-        || /\[(?:s\d+|dati-incompleti)(?:,\s*(?:s\d+|dati-incompleti))*\]/i.test(raw);
+function documentSource(sourceId: string, name: string, documentDate: unknown, rendered: string, evidence: string = rendered, claims: string = evidence): EvidenceSource {
+    const fileName = compactText(name, 80), date = formatDate(documentDate);
+    const label = fileName ? `${fileName}${labelled(' (', date, ')')}` : date;
+    return { sourceId, label, documentDate, text: `- ${labelled('', label, ': ')}${rendered}`, context: `${fileName} ${evidence}`, claims };
 }
 
-function normalizeEvidenceLine(line: string): string {
-    return line.replace(/^-\s+/, '').trim();
-}
-
-function normalizeComparableDocumentText(value: string): string {
-    return value
-        .toLowerCase()
-        .replace(/[^\p{L}\p{N}\s]/gu, ' ')
-        .replace(/\s+/g, ' ')
-        .trim();
-}
-
-function extractDocumentDomainTags(value: string): string[] {
-    const tags = DOCUMENT_DOMAIN_RULES
-        .filter((rule) => rule.pattern.test(value))
-        .map((rule) => rule.tag);
-    return Array.from(new Set(tags));
-}
-
-function scoreNovelDocumentHighlight(line: string): number {
-    const normalized = line.toLowerCase();
-    let score = Math.max(0, 80 - normalized.length);
-
-    if (/\b(fkt|indicazioni|follow|controll|adi|programma|progetto|riabilit)\b/i.test(normalized)) {
-        score += 60;
-    }
-    if (/\b(deambul|cammino|cadut|barthel|tinetti|nrs)\w*/i.test(normalized)) {
-        score += 25;
-    }
-    if (/\b\d+(?:[.,]\d+)?\s*(?:mg|mcg|ui|gtt|cp|cps|fl)\b/i.test(normalized)) {
-        score -= 20;
-    }
-
-    return score;
-}
-
-function isStableBackgroundDocumentContext(value: string): boolean {
-    return STABLE_BACKGROUND_DOCUMENT_MARKERS.test(value);
-}
-
-function sharesDocumentDomain(
-    left: Pick<DocumentContextCandidate, 'domainTags'>,
-    right: Pick<DocumentContextCandidate, 'domainTags'>,
-): boolean {
-    if (left.domainTags.length === 0 || right.domainTags.length === 0) return false;
-    return left.domainTags.some((tag) => right.domainTags.includes(tag));
-}
-
-function shouldSuppressStaleDocumentCandidate(
-    candidate: DocumentContextCandidate | AttachmentContextCandidate,
-    selected: DocumentContextCandidate | AttachmentContextCandidate,
-): boolean {
-    if (!sharesDocumentDomain(candidate, selected)) return false;
-
-    const selectedTime = parseClinicalDate(selected.documentDate)?.getTime();
-    const candidateTime = parseClinicalDate(candidate.documentDate)?.getTime();
-    if (selectedTime === undefined || candidateTime === undefined || selectedTime <= candidateTime) {
-        return false;
-    }
-
-    const ageGapDays = Math.floor((selectedTime - candidateTime) / (1000 * 60 * 60 * 24));
-    if (ageGapDays < DOCUMENT_SOURCE_GOVERNANCE_GAP_DAYS) return false;
-
-    if (candidate.stableBackground) return true;
-
-    return selected.priorityScore >= candidate.priorityScore + 20;
-}
-
-function isGenericDocumentHeading(line: string): boolean {
-    const normalized = line.toLowerCase().trim();
-    if (!normalized) return false;
-    if (/\b\d+(?:[.,]\d+)?\s*(?:mg|mcg|ui|gtt|cp|cps|fl)\b/i.test(line)) return false;
-    if (/\b\d{1,2}\/\d{1,2}\/\d{2,4}\b/.test(line)) return false;
-
-    const tokenCount = normalized.split(/\s+/).length;
-    return tokenCount <= 5 && DOCUMENT_HIGHLIGHT_KEYWORDS.some((keyword) => normalized.includes(keyword));
-}
-
-function buildDocumentHighlightExcerpt(value: string, maxChars: number): string {
-    const lines = normalizeDocumentInput(value).normalizedText
-        .replace(/\r/g, '\n')
-        .split(/\n+/)
-        .map((line) => compactText(line, 160))
-        .filter((line) => line.length >= 12 && !isGenericDocumentHeading(line));
-
-    if (lines.length === 0) return '';
-
-    const seen = new Set<string>();
-    const scored = lines.map((line, index) => {
-        const normalized = line.toLowerCase();
-        let score = Math.min(line.length, 90);
-
-        for (const keyword of DOCUMENT_HIGHLIGHT_KEYWORDS) {
-            if (normalized.includes(keyword)) score += 18;
-        }
-        if (/\b\d+(?:[.,]\d+)?\s*(?:mg|mcg|ui|gtt|cp|cps|fl)\b/i.test(line)) score += 10;
-        if (/\b\d{1,2}\/\d{1,2}\/\d{2,4}\b/.test(line)) score += 4;
-
-        return { line, index, score };
-    }).sort((left, right) => right.score - left.score || left.index - right.index);
-
-    const picked: Array<{ line: string; index: number }> = [];
-    let total = 0;
-    for (const item of scored) {
-        const key = item.line.toLowerCase();
-        if (seen.has(key)) continue;
-        seen.add(key);
-
-        const nextTotal = total + item.line.length + (picked.length > 0 ? 3 : 0);
-        if (picked.length > 0 && nextTotal > maxChars) continue;
-
-        picked.push({ line: item.line, index: item.index });
-        total = nextTotal;
-        if (picked.length >= 4 || total >= maxChars) break;
-    }
-
-    return picked
-        .sort((left, right) => left.index - right.index)
-        .map((item) => item.line)
-        .join(' | ');
-}
-
-function renderStructuredDocumentData(insight: DocumentInsight): string[] {
-    const diagnoses = insight.extractedData?.diagnoses
-        ?.slice(0, 3)
-        .map((diagnosis) => `${diagnosis.system} ${diagnosis.code}: ${compactText(diagnosis.description, 70)}`)
-        .filter(Boolean) || [];
-    const medications = insight.extractedData?.medications
-        ?.slice(0, 4)
-        .map((medication) => compactText(medication, 80))
-        .filter(Boolean) || [];
-
-    const parts: string[] = [];
-    if (diagnoses.length > 0) {
-        parts.push(`Diagnosi documentate: ${diagnoses.join('; ')}`);
-    }
-    if (medications.length > 0) {
-        parts.push(`Terapie documentate: ${medications.join('; ')}`);
-    }
-    return parts;
-}
-
-function scoreDocumentContextPriority(value: string): number {
-    const normalized = value.toLowerCase();
-    let score = 0;
-
-    if (/\b(follow[- ]?up|controll\w*|rivalut\w*|programma\w*|da ripetere|da effettuare|visita\w*|fkt|riabilit\w*)\b/i.test(normalized)) {
-        score += 60;
-    }
-    if (/\b(deambul\w*|cammino|cadut\w*|ausilio|ausili|barthel|tinetti|mobilit\w*|adi|domiciliar\w*|caregiver|assistenza)\b/i.test(normalized)) {
-        score += 35;
-    }
-    if (/\b(dimission\w*|pronto soccorso|\bps\b|ricover\w*|post[- ]?dimission\w*)\b/i.test(normalized)) {
-        score += 20;
-    }
-    if (/\b(sospend\w*|interrott\w*|stop|peggior\w*|anomali|rivalutare)\b/i.test(normalized)) {
-        score += 12;
-    }
-
-    return score;
-}
-
-function renderDocumentInsightContext(insight: DocumentInsight, maxChars: number): DocumentContextCandidate | null {
-    const fileName = compactText(insight.fileName, 80);
-    const prioritizedParts = [
-        ...(insight.evidencePack
-            ? (() => {
-                const rendered = renderDocumentEvidencePackContext(
-                    insight.evidencePack,
-                    Math.min(320, maxChars),
-                );
-                return rendered ? rendered.split(' | ') : [];
-            })()
-            : renderStructuredDocumentData(insight)),
-    ];
-
-    const structuredEvidence = [
-        ...(insight.extractedData?.diagnoses?.map((diagnosis) => diagnosis.description) || []),
-        ...(insight.extractedData?.medications || []),
-    ]
-        .map((value) => normalizeComparableDocumentText(value))
-        .filter(Boolean);
-
-    const rawHighlightLines = buildDocumentHighlightExcerpt(insight.rawMarkdown || '', Math.min(260, maxChars))
-        .split(' | ')
-        .map((line) => line.trim())
+function renderDocumentInsightContext(insight: DocumentInsight, maxChars: number): EvidenceSource[] {
+    const diagnoses = insight.extractedData?.diagnoses ?? [], medications = insight.extractedData?.medications ?? [];
+    const structured = [...diagnoses.map((diagnosis) => diagnosis.description), ...medications].map(normalizeComparableText).filter(Boolean);
+    const documented = insight.evidencePack
+        ? renderDocumentEvidencePackContext(insight.evidencePack, Math.min(320, maxChars)).split(' | ')
+        : Object.entries({
+            'Diagnosi documentate': diagnoses.slice(0, 3).map((diagnosis) => `${diagnosis.system} ${diagnosis.code}: ${compactText(diagnosis.description, 70)}`),
+            'Terapie documentate': medications.slice(0, 4).map((medication) => compactText(medication, 80)).filter(Boolean),
+        }).map(([title, items]) => labelled(`${title}: `, items.join('; ')));
+    const highlights = documentExcerpt(insight.rawMarkdown || '', Math.min(260, maxChars)).split(' | ').map((line) => line.trim())
         .filter((line) => {
-            const normalized = normalizeComparableDocumentText(line);
-            if (!normalized) return false;
-
-            return !structuredEvidence.some((value) => (
-                normalized.includes(value)
-                || value.includes(normalized)
-            ));
+            const normalized = normalizeComparableText(line);
+            return normalized && !structured.some((value) => normalized.includes(value) || value.includes(normalized));
         })
-        .sort((left, right) => scoreNovelDocumentHighlight(right) - scoreNovelDocumentHighlight(left));
-    if (rawHighlightLines.length > 0) {
-        rawHighlightLines.forEach((line, index) => {
-            prioritizedParts.push(index === 0 ? `Estratto: ${line}` : line);
-        });
-    }
-
-    const summary = compactText(insight.summary, 150);
-    if (summary) {
-        prioritizedParts.push(`Sintesi: ${summary}`);
-    }
-
-    const selectedParts: string[] = [];
-    const limit = maxChars || DOCUMENT_SOURCE_SUMMARY_CHARS;
-    for (const part of prioritizedParts) {
-        if (!part) continue;
-        const candidate = selectedParts.length > 0
-            ? `${selectedParts.join(' | ')} | ${part}`
-            : part;
-        if (candidate.length <= limit) {
-            selectedParts.push(part);
-        }
-    }
-
-    const rendered = selectedParts.length > 0
-        ? selectedParts.join(' | ')
-        : compactText(prioritizedParts[0] || '', limit);
-    if (!rendered) return null;
-
-    const sourceLabel = buildDocumentSourceLabel(fileName, insight.date);
-    const line = sourceLabel ? `${sourceLabel}: ${rendered}` : rendered;
-    const governanceText = normalizeComparableDocumentText(`${fileName} ${rendered}`);
-
-    return {
-        line,
-        documentDate: insight.date,
-        priorityScore: scoreDocumentContextPriority(`${fileName} ${rendered}`),
-        domainTags: extractDocumentDomainTags(governanceText),
-        stableBackground: isStableBackgroundDocumentContext(governanceText),
-    };
+        .sort((left, right) => evidenceNovelty(right) - evidenceNovelty(left))
+        .map((line, index) => (index ? line : `Estratto: ${line}`));
+    const parts = [...documented, ...highlights, labelled('Sintesi: ', compactText(insight.summary, 150))].filter(Boolean);
+    const bounded = parts.length && parts[0]!.length > maxChars ? [truncateWithin(parts[0], maxChars), ...parts.slice(1)] : parts;
+    const rendered = joinWithin(bounded, maxChars) || truncateWithin(parts[0], maxChars);
+    return rendered ? [documentSource(insight.id, insight.fileName, insight.date, rendered, rendered, [rendered, ...medications].join('\n'))] : [];
 }
 
-function resolveDocumentInsightContextSource(
-    insight: DocumentInsight,
-    attachmentArtifactSnapshot: string | null | undefined,
-): DocumentInsight {
-    const artifact = parseDocumentParseEvidenceArtifactSnapshot(attachmentArtifactSnapshot);
-    return artifact ? projectDocumentInsightFromArtifact(artifact) : insight;
-}
-
-function renderRecoveredAttachmentContext(
-    fileName: string,
-    createdAt: unknown,
-    rawText: string,
-    maxChars: number,
-): string {
-    const excerpt = buildDocumentHighlightExcerpt(rawText, Math.min(320, maxChars))
-        || compactText(rawText, Math.min(maxChars, 320));
-    if (!excerpt) return '';
-
-    const sourceLabel = buildDocumentSourceLabel(fileName, createdAt);
-    return sourceLabel
-        ? `${sourceLabel}: Estratto diretto allegato: ${excerpt}`
-        : `Estratto diretto allegato: ${excerpt}`;
-}
-
-async function defaultRecoverAttachmentText(_attachment: Attachment): Promise<string> {
-    return '';
-}
-
-async function buildAttachmentContextCandidate(
-    attachment: Attachment,
-    maxChars: number,
-    recoverAttachmentText: (attachment: Attachment) => Promise<string>,
-    allowRecovery: boolean,
-): Promise<AttachmentContextCandidate> {
-    const fileName = compactText(attachment.name, 80);
-    const summary = typeof attachment.summarySnapshot === 'string'
-        ? attachment.summarySnapshot.trim()
-        : '';
-    const hasLowSignalSummary = isLowSignalAttachmentSummary(summary);
-
-    if (summary && !hasLowSignalSummary) {
-        const rendered = compactText(summary, maxChars);
-        const sourceLabel = buildDocumentSourceLabel(fileName, attachment.createdAt);
-        const line = sourceLabel ? `${sourceLabel}: ${rendered}` : rendered;
-        const governanceText = normalizeComparableDocumentText(`${fileName} ${rendered}`);
-        return {
-            line,
-            documentDate: attachment.createdAt,
-            priorityScore: scoreDocumentContextPriority(`${fileName} ${rendered}`),
-            domainTags: extractDocumentDomainTags(governanceText),
-            stableBackground: isStableBackgroundDocumentContext(governanceText),
-            recoveredDirectText: false,
-            omittedLowSignalSummary: false,
-        };
-    }
-
-    if (allowRecovery && attachment.data) {
-        const recoveredText = compactText(
-            normalizeDocumentInput(await recoverAttachmentText(attachment)).normalizedText,
-            maxChars * 4,
-        );
-        const recoveredLine = renderRecoveredAttachmentContext(fileName, attachment.createdAt, recoveredText, maxChars);
-        if (recoveredLine) {
-            const governanceText = normalizeComparableDocumentText(`${fileName} ${recoveredText}`);
-            return {
-                line: recoveredLine,
-                documentDate: attachment.createdAt,
-                priorityScore: scoreDocumentContextPriority(`${fileName} ${recoveredText}`),
-                domainTags: extractDocumentDomainTags(governanceText),
-                stableBackground: isStableBackgroundDocumentContext(governanceText),
-                recoveredDirectText: true,
-                omittedLowSignalSummary: false,
-            };
-        }
-    }
-
-    return {
-        line: '',
-        documentDate: attachment.createdAt,
-        priorityScore: 0,
-        domainTags: [],
-        stableBackground: false,
-        recoveredDirectText: false,
-        omittedLowSignalSummary: hasLowSignalSummary || !summary,
-    };
-}
-
-function createSourceRefs(
-    section: string,
-    lines: Array<string | PatientInsightSourceLine>,
-    nextIndex: number,
-): { refs: PatientInsightSourceRef[]; nextIndex: number } {
-    const refs = lines
-        .map((line) => (typeof line === 'string'
-            ? { promptLine: normalizeEvidenceLine(line) }
-            : { ...line, promptLine: normalizeEvidenceLine(line.promptLine) }))
-        .filter((line) => line.promptLine.length > 0)
-        .map((line, offset) => ({
-            id: `S${nextIndex + offset}`,
-            section,
-            label: `${section}: ${compactText(line.promptLine, 160)}`,
-            promptLine: line.promptLine,
-            versionSignature: line.versionSignature,
-            evidenceSourceId: line.evidenceSourceId,
-            evidenceSchemaVersion: line.evidenceSchemaVersion,
-            citation: line.citation,
-        }));
-
-    return {
-        refs,
-        nextIndex: nextIndex + refs.length,
-    };
-}
-
-function renderSourceRefs(refs: PatientInsightSourceRef[]): string {
-    return refs.map((ref) => `[${ref.id}] ${ref.promptLine}`).join('\n');
+async function attachmentSource(attachment: Attachment, maxChars: number, recover: PatientInsightContextBuildOptions['recoverAttachmentText']) {
+    const summary = attachmentSummary(attachment), source = documentSource.bind(null, attachment.id, attachment.name, attachment.createdAt);
+    if (!isLowSignalSummary(summary)) return { sources: [source(compactText(summary, maxChars))], recovered: false };
+    const text = compactText(normalizeDocumentInput(await recover?.(attachment) ?? '').normalizedText, maxChars * 4);
+    const excerpt = documentExcerpt(text, Math.min(320, maxChars)) || compactText(text, Math.min(maxChars, 320));
+    return { sources: excerpt ? [source(`Estratto diretto allegato: ${excerpt}`, text)] : [], recovered: Boolean(excerpt) };
 }
 
 export async function buildPatientInsightContext(
@@ -601,7 +146,6 @@ export async function buildPatientInsightContext(
     const age = patientAgeLabel(patient) ?? 'N/A';
     const readableDiagnoses = readPatientDatedRecords<Diagnosis>(patient.diagnoses);
     const allDiagnoses = prioritizeDiagnoses(readableDiagnoses ?? []);
-    const diagnoses = allDiagnoses.slice(0, MAX_DIAGNOSES);
 
     const scope = { patientId: patient.id };
     const read = { rejectAuthUnavailable: true };
@@ -628,9 +172,7 @@ export async function buildPatientInsightContext(
             createdAt: attachment.createdAt,
             parseEvidenceArtifactSnapshot: attachment.parseEvidenceArtifactSnapshot,
             summarySnapshot: attachment.summarySnapshot,
-            sourceVersion: attachment.createdAt instanceof Date
-                ? attachment.createdAt.toISOString()
-                : undefined,
+            sourceVersion: attachment.createdAt instanceof Date ? attachment.createdAt.toISOString() : undefined,
         })),
         diaryEntries: activeEntries.map((entry) => ({
             id: entry.id,
@@ -645,184 +187,94 @@ export async function buildPatientInsightContext(
     });
 
     const readableArchiveInsights = readPatientDatedRecords<DocumentInsight>(patient.documentInsights);
-    const parsedArchiveInsights = (readableArchiveInsights ?? [])
-        .sort((left, right) => compareDatesDesc(left.date, right.date));
-    const dedupedArchiveInsights = dedupeDocumentInsightsForContext(parsedArchiveInsights);
-    const recoverAttachmentText = options.recoverAttachmentText ?? defaultRecoverAttachmentText;
-    const attachmentById = new Map(attachments.map((attachment) => [attachment.id, attachment] as const));
-
-    const runtimeSettings = await getAIInsightRuntimeSettings({
+    const archive = dedupeDocumentInsightsForContext((readableArchiveInsights ?? []).sort((left, right) => compareDatesDesc(left.date, right.date)));
+    const settings = await getAIInsightRuntimeSettings({
         patientComplexityScore: estimateAIInsightComplexityScore({
-            diagnoses: allDiagnoses.length,
-            entries: activeEntries.length,
-            documents: dedupedArchiveInsights.insights.length + attachments.length,
+            diagnoses: allDiagnoses.length, entries: activeEntries.length, documents: archive.insights.length + attachments.length,
         }),
     });
-
-    const archivedAttachmentIds = new Set(
-        dedupedArchiveInsights.insights
-            .map((insight) => (typeof insight.attachmentId === 'string' ? insight.attachmentId.trim() : ''))
-            .filter(Boolean),
-    );
-    const archiveSummaries = dedupedArchiveInsights.insights
-        .map((insight) => {
-            const attachmentId = typeof insight.attachmentId === 'string' ? insight.attachmentId.trim() : '';
-            const attachment = attachmentId ? attachmentById.get(attachmentId) : undefined;
-            const sourceInsight = resolveDocumentInsightContextSource(
-                insight,
-                attachment?.parseEvidenceArtifactSnapshot,
-            );
-            return renderDocumentInsightContext(sourceInsight, runtimeSettings.maxDocumentSummaryChars);
-        })
-        .filter((candidate): candidate is DocumentContextCandidate => Boolean(candidate?.line));
-
-    let remainingAttachmentTextRecoveries = MAX_ATTACHMENT_TEXT_RECOVERY;
-    const attachmentCandidates = await Promise.all(
-        attachments
-            .filter((attachment) => !archivedAttachmentIds.has(attachment.id))
-            .map((attachment) => {
-                const allowRecovery = canAttemptAttachmentTextRecovery(attachment)
-                    && remainingAttachmentTextRecoveries > 0;
-                if (allowRecovery) {
-                    remainingAttachmentTextRecoveries -= 1;
-                }
-
-                return buildAttachmentContextCandidate(
-                    attachment,
-                    runtimeSettings.maxDocumentSummaryChars,
-                    recoverAttachmentText,
-                    allowRecovery,
-                );
-            }),
-    );
-    const limitations: string[] = [];
-    if (!readableDiagnoses) limitations.push(UNREADABLE_LIST_SUMMARY.diagnoses);
-    if (!readableArchiveInsights) limitations.push(UNREADABLE_LIST_SUMMARY.documentInsights);
-    const recoveredAttachmentCount = attachmentCandidates.filter((candidate) => candidate.recoveredDirectText).length;
-    const omittedLowSignalAttachmentCount = attachmentCandidates.filter((candidate) => candidate.omittedLowSignalSummary).length;
-
-    if (recoveredAttachmentCount > 0) {
-        limitations.push('Alcuni allegati senza sintesi clinica strutturata sono stati riletti direttamente dal file per arricchire il contesto AI.');
-    }
-    if (omittedLowSignalAttachmentCount > 0) {
-        limitations.push('Gli allegati con snapshot generico o assente non sono stati usati come fonti documentali finche non esiste testo clinico recuperabile.');
-    }
-    const seenDocuments = new Set<string>();
-    const uniqueDocumentCandidates = [...archiveSummaries, ...attachmentCandidates]
-        .filter((candidate): candidate is DocumentContextCandidate | AttachmentContextCandidate => Boolean(candidate.line))
-        .sort((left, right) => (
-            compareDatesDesc(left.documentDate, right.documentDate)
-            || right.priorityScore - left.priorityScore
-            || left.line.localeCompare(right.line, 'it')
-        ))
-        .filter((candidate) => {
-            const key = candidate.line.toLowerCase();
-            if (seenDocuments.has(key)) return false;
-            seenDocuments.add(key);
-            return true;
-        });
-
-    const documentLines: string[] = [];
-    const selectedDocumentCandidates: Array<DocumentContextCandidate | AttachmentContextCandidate> = [];
-    let documentContextChars = 0;
-    let omittedDocumentCount = 0;
-    let staleDocumentSuppressionCount = 0;
-
-    for (const candidate of uniqueDocumentCandidates) {
-        const line = candidate.line;
-        if (!line) continue;
-        if (selectedDocumentCandidates.some((selected) => shouldSuppressStaleDocumentCandidate(candidate, selected))) {
-            staleDocumentSuppressionCount += 1;
-            continue;
-        }
-        if (documentLines.length >= runtimeSettings.maxDocuments) {
-            omittedDocumentCount += 1;
-            continue;
-        }
-
-        const promptLine = `- ${line}`;
-        if (documentLines.length > 0 && documentContextChars + promptLine.length > runtimeSettings.maxDocumentContextChars) {
-            omittedDocumentCount += 1;
-            continue;
-        }
-
-        documentLines.push(promptLine);
-        selectedDocumentCandidates.push(candidate);
-        documentContextChars += promptLine.length;
-    }
-
-    if (omittedDocumentCount > 0) {
-        limitations.push(`Il contesto documentale AI e stato ridotto a ${documentLines.length} documenti per rispettare il budget configurato.`);
-    }
-    if (staleDocumentSuppressionCount > 0) {
-        limitations.push('Documenti cronici o stale sullo stesso dominio di fonti piu recenti sono stati de-prioritizzati nel contesto AI.');
-    }
-    if (dedupedArchiveInsights.omittedCount > 0) {
-        limitations.push('Documenti AI sovrapposti sullo stesso episodio sono stati consolidati per ridurre duplicazioni nel contesto.');
-    }
-
+    const maxChars = settings.maxDocumentSummaryChars;
+    const attachmentById = new Map(attachments.map((attachment) => [attachment.id, attachment] as const));
+    const archived = archive.insights.map((insight) => ({ insight, attachmentId: typeof insight.attachmentId === 'string' ? insight.attachmentId.trim() : '' }));
+    const archivedAttachmentIds = new Set(archived.map(({ attachmentId }) => attachmentId));
+    const archiveSources = archived.flatMap(({ insight, attachmentId }) => {
+        const artifact = parseDocumentParseEvidenceArtifactSnapshot(attachmentById.get(attachmentId)?.parseEvidenceArtifactSnapshot);
+        return renderDocumentInsightContext(artifact ? projectDocumentInsightFromArtifact(artifact) : insight, maxChars);
+    });
+    const unarchived = attachments.filter((attachment) => !archivedAttachmentIds.has(attachment.id));
+    const recoverable = new Set(unarchived.filter((attachment) => attachment.data && isLowSignalSummary(attachmentSummary(attachment))).slice(0, MAX_ATTACHMENT_TEXT_RECOVERY));
+    const attachmentSources = await Promise.all(unarchived.map((attachment) => (
+        attachmentSource(attachment, maxChars, recoverable.has(attachment) ? options.recoverAttachmentText : undefined))));
+    const retrieval = retrieveEvidence([...archiveSources, ...attachmentSources.flatMap(({ sources }) => sources)], {
+        maxChars: settings.maxDocumentContextChars, maxDocuments: settings.maxDocuments, order: 'recency',
+    });
+    const documentLines = retrieval.selected.map(({ text }) => text);
+    const omittedFor = new Set(retrieval.omitted.map(({ reason }) => reason));
+    const conflicting = new Set(retrieval.conflicts.map(({ sourceId }) => sourceId));
+    const conflictOverBudget = retrieval.omitted.filter(({ reason }) => reason === 'budget_exceeded').some(({ sourceId }) => conflicting.has(sourceId));
     const patientNotes = typeof patient.notes === 'string' ? patient.notes.trim() : '';
-    const allowNarrativeNotes = patientNotes.length > 0 && !isNarrativeNoteContaminated(patientNotes);
-    if (patientNotes.length > 0 && !allowNarrativeNotes) {
-        limitations.push('Le note narrative della scheda sono state escluse dal contesto AI per possibili residui di output automatico.');
-    }
+    const contaminatedNotes = CONTAMINATED_NOTE.test(collapse(patientNotes));
+    const limitations = ([
+        [!readableDiagnoses, UNREADABLE_LIST_SUMMARY.diagnoses],
+        [!readableArchiveInsights, UNREADABLE_LIST_SUMMARY.documentInsights],
+        [attachmentSources.some(({ recovered }) => recovered), 'Alcuni allegati senza sintesi clinica strutturata sono stati riletti direttamente dal file per arricchire il contesto AI.'],
+        [attachmentSources.some(({ sources }) => !sources.length), 'Gli allegati con snapshot generico o assente non sono stati usati come fonti documentali finche non esiste testo clinico recuperabile.'],
+        [omittedFor.has('budget_exceeded'), `Il contesto documentale AI e stato ridotto a ${documentLines.length} documenti per rispettare il budget configurato.`],
+        [omittedFor.has('stale_background'), 'Documenti cronici o stale sullo stesso dominio di fonti piu recenti sono stati de-prioritizzati nel contesto AI.'],
+        [retrieval.selected.some(({ preservedByConflict }) => preservedByConflict), 'Documenti meno recenti in possibile contrasto con fonti piu recenti sono stati mantenuti nel contesto AI.'],
+        [conflictOverBudget, 'Documenti meno recenti in possibile contrasto con fonti piu recenti restano fuori dal contesto AI per il budget configurato.'],
+        [archive.omittedCount > 0, 'Documenti AI sovrapposti sullo stesso episodio sono stati consolidati per ridurre duplicazioni nel contesto.'],
+        [contaminatedNotes, 'Le note narrative della scheda sono state escluse dal contesto AI per possibili residui di output automatico.'],
+    ] as const).filter(([applies]) => applies).map(([, text]) => text);
 
     const profileLines = [
         `- Anagrafica clinica: eta ${age}.`,
         `- ADI: ${patient.isAdi ? 'si' : 'no'}.`,
-        patient.monitoringProfile ? `- Profilo monitoraggio: ${patient.monitoringProfile}.` : '',
-        allowNarrativeNotes ? `- Note scheda: ${compactText(patientNotes, 220)}` : '',
+        labelled('- Profilo monitoraggio: ', patient.monitoringProfile, '.'),
+        contaminatedNotes ? '' : labelled('- Note scheda: ', compactText(patientNotes)),
     ].filter(Boolean);
 
-    const diagnosisLines = readableDiagnoses ? diagnoses
+    const diagnosisLines = readableDiagnoses ? allDiagnoses.slice(0, MAX_SECTION_ITEMS)
         .map((diagnosis) => {
-            const when = formatDate(diagnosis.date);
-            const coded = diagnosis.code ? `${diagnosis.system || 'ICD'} ${diagnosis.code}` : '';
-            const detail = [coded, diagnosis.description].filter(Boolean).join(': ');
-            return `- ${when ? `${detail} (registrata il ${when})` : detail}`;
+            const coded = labelled(`${diagnosis.system || 'ICD'} `, diagnosis.code);
+            return `- ${[coded, diagnosis.description].filter(Boolean).join(': ')}${labelled(' (registrata il ', formatDate(diagnosis.date), ')')}`;
         }) : [`- ${UNREADABLE_LIST_SUMMARY.diagnoses} [DATI-INCOMPLETI]`];
 
     const therapyLines = therapies
-        .slice(0, MAX_THERAPIES)
+        .slice(0, MAX_SECTION_ITEMS)
         .map((therapy) => {
-            const indication = therapy.diagnosisName ? `; indicazione ${compactText(therapy.diagnosisName, 80)}` : '';
+            const indication = labelled('; indicazione ', compactText(therapy.diagnosisName, 80));
             return {
                 promptLine: `- ${compactText(therapy.drugName, 80)} ${compactText(therapy.dosage, 60)}${indication}`,
-                versionSignature: [
-                    `start:${formatVersionTimestamp(therapy.startDate)}`,
-                    `updated:${formatVersionTimestamp((therapy as { updatedAt?: unknown }).updatedAt)}`,
-                ].join('|'),
+                versionSignature: versionSignature('start', therapy.startDate, therapy),
             };
         });
 
     const observationLines = observations
-        .slice(0, MAX_OBSERVATIONS)
+        .slice(0, MAX_SECTION_ITEMS)
         .map((observation) => {
-            const note = observation.notes ? `; note ${compactText(observation.notes, 90)}` : '';
+            const note = labelled('; note ', compactText(observation.notes, 90));
             const flag = classifyObservationRange(observation);
             const outOfRange = flag
                 ? ` (${FLAG_WORDS[flag]} rif ${formatReferenceRange(observation.refLow, observation.refHigh, observation.refText)})`
                 : '';
             return {
                 promptLine: `- ${compactText(observation.display, 90)} (${observation.code}) = ${observation.value} ${observation.unitCode}${outOfRange} [${formatDate(observation.observedAt)}]${note}`,
-                versionSignature: [
-                    `observed:${formatVersionTimestamp(observation.observedAt)}`,
-                    `updated:${formatVersionTimestamp((observation as { updatedAt?: unknown }).updatedAt)}`,
-                ].join('|'),
+                versionSignature: versionSignature('observed', observation.observedAt, observation),
             };
         });
 
     const checkupLines = checkups
-        .slice(0, MAX_CHECKUPS)
+        .slice(0, MAX_SECTION_ITEMS)
         .map((checkup) => {
-            const note = checkup.notes ? `; note ${compactText(checkup.notes, 90)}` : '';
+            const note = labelled('; note ', compactText(checkup.notes, 90));
             return `- ${formatDate(checkup.date)}: ${compactText(checkup.title, 120)}${note}`;
         });
 
     const entriesById = new Map(activeEntries.map((entry) => [entry.id, entry] as const));
     const diaryLines: PatientInsightSourceLine[] = getIncludedEvidenceQueueItems(evidenceQueue)
         .filter((item) => item.source.type === 'diary_entry')
-        .slice(0, MAX_ENTRIES)
+        .slice(0, MAX_SECTION_ITEMS)
         .map((item) => {
             const entryId = item.source.id.replace(/^diary:/, '');
             const entry = entriesById.get(entryId);
@@ -831,14 +283,12 @@ export async function buildPatientInsightContext(
                     .map((claim) => compactText(claim.citation.snippet, 160))
                     .filter(Boolean),
             ));
-            const rendered = snippets.length > 0
-                ? snippets.join(' | ')
-                : compactText(clinicalRichTextToPlainText(entry?.content ?? ''), 220);
+            const [rendered, budget] = snippets.length
+                ? [snippets.join(' | '), snippets.length * 163 - 3] : [compactText(clinicalRichTextToPlainText(entry?.content ?? '')), 220];
             const interpretationVersion = entry?.type === 'scale'
                 ? scaleInterpretationVersionLabel(entry.metadata) : null;
-            const renderBudget = snippets.length > 0 ? snippets.length * 160 + (snippets.length - 1) * 3 : 220;
             const versionedRendered = interpretationVersion
-                ? compactText(`${interpretationVersion}. ${rendered}`, renderBudget - 2) : rendered;
+                ? compactText(`${interpretationVersion}. ${rendered}`, budget - 2) : rendered;
 
             return {
                 promptLine: `- [${formatDate(entry?.date)}] ${String(entry?.type ?? 'note').toUpperCase()}: ${versionedRendered}`,
@@ -848,30 +298,22 @@ export async function buildPatientInsightContext(
             };
         });
 
-    let nextIndex = 1;
-    const profileRefs = createSourceRefs('Profilo strutturato', profileLines, nextIndex);
-    nextIndex = profileRefs.nextIndex;
-    const diagnosisRefs = createSourceRefs('Diagnosi codificate', diagnosisLines, nextIndex);
-    nextIndex = diagnosisRefs.nextIndex;
-    const therapyRefs = createSourceRefs('Terapie attive', therapyLines, nextIndex);
-    nextIndex = therapyRefs.nextIndex;
-    const observationRefs = createSourceRefs('Osservazioni recenti', observationLines, nextIndex);
-    nextIndex = observationRefs.nextIndex;
-    const checkupRefs = createSourceRefs('Controlli pendenti', checkupLines, nextIndex);
-    nextIndex = checkupRefs.nextIndex;
-    const diaryRefs = createSourceRefs('Diario clinico recente', diaryLines, nextIndex);
-    nextIndex = diaryRefs.nextIndex;
-    const documentRefs = createSourceRefs('Documenti recenti', documentLines, nextIndex);
-
-    const sourceRefs = [
-        ...profileRefs.refs,
-        ...diagnosisRefs.refs,
-        ...therapyRefs.refs,
-        ...observationRefs.refs,
-        ...checkupRefs.refs,
-        ...diaryRefs.refs,
-        ...documentRefs.refs,
-    ];
+    const sourceRefs: PatientInsightSourceRef[] = [];
+    const sections = ([
+        ['Profilo strutturato', 'PROFILO STRUTTURATO', profileLines, 'Nessuna informazione strutturata disponibile.'],
+        ['Diagnosi codificate', 'DIAGNOSI CODIFICATE', diagnosisLines, 'Nessuna diagnosi codificata registrata.'],
+        ['Terapie attive', 'TERAPIE ATTIVE', therapyLines, 'Nessuna terapia attiva registrata.'],
+        ['Osservazioni recenti', 'OSSERVAZIONI RECENTI', observationLines, 'Nessuna osservazione recente.'],
+        ['Controlli pendenti', 'CONTROLLI PENDENTI', checkupLines, 'Nessun controllo pendente.'],
+        ['Diario clinico recente', 'DIARIO CLINICO RECENTE', diaryLines, 'Nessuna nota recente.'],
+        ['Documenti recenti', 'DOCUMENTI RECENTI', documentLines, readableArchiveInsights ? 'Nessun documento analizzato.' : `${UNREADABLE_LIST_SUMMARY.documentInsights} [DATI-INCOMPLETI]`],
+    ] satisfies [string, string, (string | PatientInsightSourceLine)[], string][]).flatMap(([section, heading, lines, empty]) => {
+        const refs = lines.map((line): PatientInsightSourceLine => (typeof line === 'string' ? { promptLine: line } : line))
+            .map((line) => ({ ...line, promptLine: line.promptLine.replace(/^-\s+/, '').trim() })).filter((line) => line.promptLine)
+            .map((line, offset) => ({ ...line, id: `S${sourceRefs.length + offset + 1}`, section, label: `${section}: ${compactText(line.promptLine, 160)}` }));
+        sourceRefs.push(...refs);
+        return [`[${heading}]`, refs.map((ref) => `[${ref.id}] ${ref.promptLine}`).join('\n') || empty, ''];
+    });
 
     const prompt = [
         `--- CONTESTO PAZIENTE (ID: ${patient.id}) ---`,
@@ -886,26 +328,7 @@ export async function buildPatientInsightContext(
         '- Considera la sezione TERAPIE ATTIVE come fonte primaria della terapia corrente; le terapie riportate nei documenti recenti sono documentate/storiche finche non trovano conferma nello stato attivo o nel diario clinico recente.',
         '- Se una fonte storica o sociale non e chiaramente attiva o rilevante oggi, omettila oppure marcala come [DATI-INCOMPLETI].',
         '',
-        '[PROFILO STRUTTURATO]',
-        renderSourceRefs(profileRefs.refs) || 'Nessuna informazione strutturata disponibile.',
-        '',
-        '[DIAGNOSI CODIFICATE]',
-        renderSourceRefs(diagnosisRefs.refs) || 'Nessuna diagnosi codificata registrata.',
-        '',
-        '[TERAPIE ATTIVE]',
-        renderSourceRefs(therapyRefs.refs) || 'Nessuna terapia attiva registrata.',
-        '',
-        '[OSSERVAZIONI RECENTI]',
-        renderSourceRefs(observationRefs.refs) || 'Nessuna osservazione recente.',
-        '',
-        '[CONTROLLI PENDENTI]',
-        renderSourceRefs(checkupRefs.refs) || 'Nessun controllo pendente.',
-        '',
-        '[DIARIO CLINICO RECENTE]',
-        renderSourceRefs(diaryRefs.refs) || 'Nessuna nota recente.',
-        '',
-        '[DOCUMENTI RECENTI]',
-        renderSourceRefs(documentRefs.refs) || (readableArchiveInsights ? 'Nessun documento analizzato.' : `${UNREADABLE_LIST_SUMMARY.documentInsights} [DATI-INCOMPLETI]`),
+        ...sections.slice(0, -1),
         '--- FINE CONTESTO ---',
         'Usa solo queste informazioni per rispondere alla richiesta dell\'utente.',
     ].join('\n');
@@ -914,11 +337,8 @@ export async function buildPatientInsightContext(
         prompt,
         sourceRefs,
         limitations,
-        outputMaxTokens: runtimeSettings.outputMaxTokens,
-        patientName: {
-            firstName: patient.firstName,
-            lastName: patient.lastName,
-        },
+        outputMaxTokens: settings.outputMaxTokens,
+        patientName: { firstName: patient.firstName, lastName: patient.lastName },
         contextHash: computeContextHash(sourceRefs),
     };
 }

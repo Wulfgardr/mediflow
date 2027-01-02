@@ -697,6 +697,50 @@ test('buildPatientInsightContext suppresses stale background documents when a ne
     }
 });
 
+test('buildPatientInsightContext mantiene la fonte vecchia quando contraddice la dose di quella recente', async () => {
+    const restore = await withHarness({
+        documentInsights: JSON.stringify([
+            { id: 'doc-old', date: '2025-02-12T00:00:00Z', fileName: 'profilo-cronico.pdf', summary: 'Ipertensione stabile, ramipril 5 mg.' },
+            { id: 'doc-new', date: '2025-03-27T00:00:00Z', fileName: 'visita-cardio.pdf', summary: 'Controllo cardiologico, ramipril 10 mg.' },
+        ]),
+        attachments: [],
+    });
+
+    try {
+        const { buildPatientInsightContext } = await import('./ai-context');
+        const snapshot = await buildPatientInsightContext('patient-1');
+        const documentRefs = snapshot.sourceRefs.filter((ref) => ref.section === 'Documenti recenti').map((ref) => ref.promptLine);
+
+        assert.deepEqual(documentRefs, [
+            'visita-cardio.pdf (27/03/2025): Sintesi: Controllo cardiologico, ramipril 10 mg.',
+            'profilo-cronico.pdf (12/02/2025): Sintesi: Ipertensione stabile, ramipril 5 mg.',
+        ]);
+        assert.match(snapshot.limitations.join('\n'), /Documenti meno recenti in possibile contrasto con fonti piu recenti sono stati mantenuti/);
+        assert.doesNotMatch(snapshot.limitations.join('\n'), /de-prioritizzati/);
+    } finally {
+        restore();
+    }
+});
+
+test('buildPatientInsightContext dichiara la fonte in contrasto rimasta fuori per il budget', async () => {
+    const restore = await withHarness({
+        documentInsights: JSON.stringify([
+            { id: 'doc-old', date: '2025-02-12T00:00:00Z', fileName: 'profilo-cronico.pdf', summary: 'Ipertensione stabile, ramipril 5 mg.' },
+            { id: 'doc-new', date: '2025-03-27T00:00:00Z', fileName: 'visita-cardio.pdf', summary: 'Controllo cardiologico, ramipril 10 mg.' },
+        ]),
+    });
+
+    try {
+        const { buildPatientInsightContext } = await import('./ai-context');
+        const snapshot = await buildPatientInsightContext('patient-1');
+
+        assert.ok(!snapshot.prompt.includes('profilo-cronico.pdf'));
+        assert.match(snapshot.limitations.join('\n'), /in possibile contrasto con fonti piu recenti restano fuori dal contesto AI per il budget/);
+    } finally {
+        restore();
+    }
+});
+
 test('buildPatientInsightContext normalizes CDA-like recovered attachment text before rendering excerpts', async () => {
     const restore = await withHarness({
         documentInsights: JSON.stringify([]),
