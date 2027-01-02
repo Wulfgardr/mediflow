@@ -28,7 +28,7 @@ const recommended = [
 
 export default function SettingsAiModelsPage() {
     const { hardwareProfile, aiConfig, setAiConfig, isSavingAi, aiSettingsLoadState, aiTestStatus, aiHealth,
-        applyHardwareProfile, saveAiConfig, savedConfigurationRevision, testAiConnection,
+        applyHardwareProfile, saveAiConfig, savedConfigurationRevision, hasUnsavedModelChanges, testAiConnection,
         aiSettingsConflict, aiSettingsReadback, rereadAiConfig } = useAiSettingsController();
     const inventory = useModelInventory(aiConfig.provider, aiSettingsLoadState === 'ready' ? aiConfig.url : '');
 
@@ -143,12 +143,12 @@ export default function SettingsAiModelsPage() {
             </div>
 
             </fieldset>
+            <div data-models-auxiliary="local">
+                <LocalProviderOnboardingPanel configurationRevision={savedConfigurationRevision} hasUnsavedChanges={hasUnsavedModelChanges} />
+            </div>
             <Disclosure title="Account OpenAI · ChatGPT" headingLevel={3} className={composition.details}>
                 <div data-models-auxiliary="account"><ChatGptAccountPanel /></div>
             </Disclosure>
-            <div data-models-auxiliary="local">
-                <LocalProviderOnboardingPanel configurationRevision={savedConfigurationRevision} />
-            </div>
         </section>
     );
 }

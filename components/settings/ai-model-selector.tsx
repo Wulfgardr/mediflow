@@ -25,6 +25,8 @@ export interface ModelSelectorProps {
     inventory: ReturnType<typeof useModelInventory>;
 }
 
+const INVENTORY_ERROR = 'Impossibile leggere i modelli. Verifica la connessione e riprova.';
+
 export function useModelInventory(provider: string, targetUrl: string) {
     const [inventory, setInventory] = useState<{ url: string; provider: string; models: string[]; error: string | null; loading: boolean } | null>(null);
     const [refresh, setRefresh] = useState(0);
@@ -47,13 +49,12 @@ export function useModelInventory(provider: string, targetUrl: string) {
                 });
                 if (!res.ok) {
                     await res.body?.cancel();
-                    throw new Error('Impossibile leggere i modelli. Verifica la connessione e riprova.');
+                    throw new Error(INVENTORY_ERROR);
                 }
                 const models = parseInstalledOllamaModels(await res.json());
                 if (current) setInventory({ url: targetUrl, provider, models, error: null, loading: false });
             } catch {
-                if (current) setInventory({ url: targetUrl, provider, models: [],
-                    error: 'Impossibile leggere i modelli. Verifica la connessione e riprova.', loading: false });
+                if (current) setInventory({ url: targetUrl, provider, models: [], error: INVENTORY_ERROR, loading: false });
             } finally { clearTimeout(timer); }
         })();
         return () => { current = false; clearTimeout(timer); controller.abort(); };
@@ -68,7 +69,7 @@ export function ModelSelector({ selectorId, label, description, icon, value, onC
     const isInstalled = (name: string) => isInstalledOllamaModel(installedModels, name);
     const installedSelection = installedModels.find(model => isInstalledOllamaModel([model], value));
 
-    const modelSelectorTone = {
+    const c = {
         iconStyle: { background: 'var(--lume-surface-focal)', color: 'var(--lume-ink)' },
         titleStyle: { color: 'var(--lume-ink)' },
         descriptionStyle: { color: 'var(--lume-ink-muted)' },
@@ -76,7 +77,6 @@ export function ModelSelector({ selectorId, label, description, icon, value, onC
         selectedDot: 'bg-[color:var(--lume-surface-focal)]',
         installedBadgeStyle: { borderColor: 'color-mix(in srgb, var(--lume-ink) 14%, transparent)', background: 'var(--lume-surface-focal)', color: 'var(--lume-ink)' },
     };
-    const c = modelSelectorTone;
 
     return (
         <div className={cn("mf-section space-y-4", styles.selector)} data-testid={`ai-model-selector-${selectorId}`}>
