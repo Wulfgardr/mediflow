@@ -36,15 +36,13 @@ export function clinicalExpressionRanges(text: string): ClinicalRange[] {
         }
     }
     for (const match of text.matchAll(scale)) {
-        const end = match.index + match[0].length, start = end - match[1].length;
-        if (!match[3]) {
-            ranges.push({ type: 'person', start, end });
-            continue;
+        const [whole, expression = '', name = '', score, total] = match;
+        const end = match.index + whole.length, start = end - expression.length;
+        const maximum = Number(scaleMaximum[name.toLowerCase()]);
+        if (!score || !total) ranges.push({ type: 'person', start, end });
+        else if (Number(total) === maximum && Number(score) <= maximum) {
+            ranges.push({ type: 'person', start, end }, { type: 'address', start, end }, { type: 'date', start: end - score.length - 1 - total.length, end });
         }
-        const maximum = scaleMaximum[match[2].toLowerCase()];
-        if (Number(match[4]) !== maximum || Number(match[3]) > maximum) continue;
-        ranges.push({ type: 'person', start, end }, { type: 'address', start, end },
-            { type: 'date', start: end - match[3].length - 1 - match[4].length, end });
     }
     return ranges;
 }

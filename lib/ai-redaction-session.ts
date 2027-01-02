@@ -1,28 +1,18 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { types } from 'node:util';
-import { egressIdentifierSpans } from './ai-egress-gate';
+import { egressIdentifierSpans, type EvaluateEgressInput } from './ai-egress-gate';
 import type { RedactionEntityType } from './redaction-contracts';
 import { clinicalExpressionRanges, insideClinicalExpression } from './redaction-clinical-expressions';
 import { localIdentifierSpans } from './redaction-identifier-spans';
 import { withoutKinship } from './redaction-kinship';
 import { ANCHOR_SPREAD_DAYS, birthDateDays, clinicalDateDay, dayFromOffset, followsBirthCue, formatDay, inClinicalWindow, nameWords, offsetFromAnchor, registryNameWords, writtenDateDay } from './redaction-date-offsets';
 
-export type RedactionSessionEntity = Readonly<{
-    type: RedactionEntityType;
-    start: number;
-    end: number;
-    text: string;
-    confidence: number;
-}>;
+export type RedactionSessionEntity = Readonly<{ type: RedactionEntityType; start: number; end: number; text: string; confidence: number }>;
 
 export interface RedactionSessionInput {
     readonly text: string;
     readonly entities: readonly RedactionSessionEntity[];
-    readonly knownIdentifiers?: {
-        readonly names?: readonly string[];
-        readonly birthDates?: readonly string[];
-        readonly identifiers?: readonly string[];
-    };
+    readonly knownIdentifiers?: EvaluateEgressInput['knownIdentifiers'];
 }
 
 export interface PreparedRedaction {
@@ -33,10 +23,6 @@ export interface PreparedRedaction {
     readonly rehydrate: (output: string) => string;
 }
 
-const ENTITY_TYPES = {
-    person: true, date: true, phone: true, address: true, tax_id: true,
-    email: true, organization: true, identifier: true, other: true,
-} satisfies Record<RedactionEntityType, true>;
 const ROLE_BY_TYPE = {
     person: 'PER', date: 'DAT', phone: 'TEL', address: 'IND', tax_id: 'CF',
     email: 'EML', organization: 'ORG', identifier: 'ID', other: 'ALT',
@@ -76,93 +62,54 @@ function allocateLiveNonce(): string {
     }
 }
 
-function splitsSurrogate(text: string, offset: number): boolean {
-    const before = text.charCodeAt(offset - 1);
-    const after = text.charCodeAt(offset);
-    return before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff;
-}
+const splitsSurrogate = (text: string, offset: number) => /^[\uD800-\uDBFF][\uDC00-\uDFFF]$/.test(text.slice(Math.max(0, offset - 1), offset + 1));
 
-function dataProperties(value: unknown, array = false): Record<string, PropertyDescriptor> {
+function dataObject(value: unknown, array = false): object {
     if (!value || typeof value !== 'object' || types.isProxy(value)
         || Array.isArray(value) !== array) throw new Error('Invalid redaction data object');
-    const descriptors = Object.getOwnPropertyDescriptors(value);
-    for (const key of Reflect.ownKeys(descriptors)) {
-        const descriptor = Object.getOwnPropertyDescriptor(descriptors, key)!.value as PropertyDescriptor;
-        if (!Object.hasOwn(descriptor, 'value')) throw new Error('Invalid redaction accessor');
-    }
-    return descriptors;
+    if (Reflect.ownKeys(value).some(key => !Object.hasOwn(Object.getOwnPropertyDescriptor(value, key) ?? {}, 'value'))) throw new Error('Invalid redaction accessor');
+    return value;
 }
 
-function dataValue(properties: Record<string, PropertyDescriptor>, key: string): unknown {
-    return Object.getOwnPropertyDescriptor(properties, key)?.value.value;
-}
+const dataValue = (data: object, key: string): unknown => Object.getOwnPropertyDescriptor(data, key)?.value;
 
 function arraySnapshot(value: unknown, maximum: number): unknown[] {
-    const properties = dataProperties(value, true);
-    const length = dataValue(properties, 'length');
-    if (typeof length !== 'number' || length > maximum) throw new Error('Invalid redaction array');
-    const result: unknown[] = [];
-    for (let index = 0; index < length; index += 1) {
-        if (!Object.hasOwn(properties, String(index))) throw new Error('Invalid sparse redaction array');
-        result.push(dataValue(properties, String(index)));
-    }
-    return result;
-}
-
-function snapshot(value: RedactionSessionInput): RedactionSessionInput {
-    const properties = dataProperties(value);
-    const entities = arraySnapshot(dataValue(properties, 'entities'), 512).map(value => {
-        const fields = dataProperties(value);
-        return {
-            type: dataValue(fields, 'type'), start: dataValue(fields, 'start'),
-            end: dataValue(fields, 'end'), text: dataValue(fields, 'text'),
-            confidence: dataValue(fields, 'confidence'),
-        };
+    const data = dataObject(value, true);
+    const length = Number(dataValue(data, 'length'));
+    if (length > maximum) throw new Error('Invalid redaction array');
+    return Array.from({ length }, (_, index) => {
+        if (!Object.hasOwn(data, index)) throw new Error('Invalid sparse redaction array');
+        return dataValue(data, String(index));
     });
-    const known = dataValue(properties, 'knownIdentifiers');
-    let knownIdentifiers: RedactionSessionInput['knownIdentifiers'];
-    if (known !== undefined) {
-        const fields = dataProperties(known);
-        const strings = (key: string): string[] | undefined => {
-            const value = dataValue(fields, key);
-            if (value === undefined) return undefined;
-            return arraySnapshot(value, 64).map(entry => {
-                if (typeof entry !== 'string' || entry.length > 256) throw new Error('Invalid known identifier');
-                return entry;
-            });
-        };
-        knownIdentifiers = { names: strings('names'), birthDates: strings('birthDates'), identifiers: strings('identifiers') };
-    }
-    return { text: dataValue(properties, 'text'), entities, knownIdentifiers } as RedactionSessionInput;
 }
 
-function validate(input: RedactionSessionInput): Span[] {
-    if (!input || typeof input.text !== 'string' || input.text.length > 12000
-        || RESERVED_PLACEHOLDER_NAMESPACE.test(input.text) || !Array.isArray(input.entities)
-        || input.entities.length > 512) throw new Error('Invalid redaction input');
-    const spans: Span[] = [];
-    for (const entity of input.entities) {
-        if (!entity || typeof entity.type !== 'string'
-            || !Object.hasOwn(ENTITY_TYPES, entity.type)
-            || !Number.isInteger(entity.start) || !Number.isInteger(entity.end)
-            || entity.start < 0 || entity.start >= entity.end || entity.end > input.text.length
-            || splitsSurrogate(input.text, entity.start) || splitsSurrogate(input.text, entity.end)
-            || typeof entity.text !== 'string' || input.text.slice(entity.start, entity.end) !== entity.text
-            || typeof entity.confidence !== 'number' || !Number.isFinite(entity.confidence)
-            || entity.confidence < 0 || entity.confidence > 1) throw new Error('Invalid redaction entity');
-        spans.push({ start: entity.start, end: entity.end, type: entity.type });
-    }
-    if (input.knownIdentifiers !== undefined) {
-        if (!input.knownIdentifiers || typeof input.knownIdentifiers !== 'object'
-            || Array.isArray(input.knownIdentifiers)) throw new Error('Invalid known identifiers');
-        for (const values of [input.knownIdentifiers.names, input.knownIdentifiers.birthDates, input.knownIdentifiers.identifiers]) {
-            if (values !== undefined && (!Array.isArray(values)
-                || Array.from(values).some(value => typeof value !== 'string'))) {
-                throw new Error('Invalid known identifiers');
-            }
-        }
-    }
-    return spans;
+function knownStrings(known: object, key: string): string[] | undefined {
+    const value = dataValue(known, key);
+    return value === undefined ? undefined : arraySnapshot(value, 64).map(entry => {
+        if (typeof entry !== 'string' || entry.length > 256) throw new Error('Invalid known identifier');
+        return entry;
+    });
+}
+
+const isEntityType = (value: unknown): value is RedactionEntityType => typeof value === 'string' && Object.hasOwn(ROLE_BY_TYPE, value);
+const isOffset = (value: unknown, minimum: number, text: string): value is number => typeof value === 'number' && Number.isInteger(value)
+    && value >= minimum && value <= text.length && !splitsSurrogate(text, value);
+
+function snapshot(value: RedactionSessionInput): Pick<RedactionSessionInput, 'text' | 'knownIdentifiers'> & { detections: Span[] } {
+    const data = dataObject(value);
+    const entities = arraySnapshot(dataValue(data, 'entities'), 512).map(entity => dataObject(entity));
+    const declared = dataValue(data, 'knownIdentifiers');
+    const known = declared === undefined ? {} : dataObject(declared);
+    const knownIdentifiers = { names: knownStrings(known, 'names'), birthDates: knownStrings(known, 'birthDates'), identifiers: knownStrings(known, 'identifiers') };
+    const text = dataValue(data, 'text');
+    if (typeof text !== 'string' || text.length > 12000 || RESERVED_PLACEHOLDER_NAMESPACE.test(text)) throw new Error('Invalid redaction input');
+    const detections = entities.map(entity => {
+        const [type, start, end, confidence] = ['type', 'start', 'end', 'confidence'].map(key => dataValue(entity, key));
+        if (!isEntityType(type) || !isOffset(start, 0, text) || !isOffset(end, start + 1, text) || text.slice(start, end) !== dataValue(entity, 'text')
+            || typeof confidence !== 'number' || !(confidence >= 0 && confidence <= 1)) throw new Error('Invalid redaction entity');
+        return { start, end, type };
+    });
+    return { text, knownIdentifiers, detections };
 }
 
 const layerOneTypes: Readonly<Record<string, RedactionEntityType>> = {
@@ -175,23 +122,18 @@ function mergeSpans(text: string, spans: Span[]): Span[] {
     spans.sort((a, b) => a.start - b.start || a.end - b.end);
     const exact: Span[] = [];
     for (const span of spans) {
-        const previous = exact[exact.length - 1];
-        if (previous && previous.start === span.start && previous.end === span.end) {
-            if (previous.type !== span.type) {
-                previous.type = (previous.type === 'tax_id' && span.type === 'identifier')
-                    || (previous.type === 'identifier' && span.type === 'tax_id') ? 'tax_id' : 'other';
-            }
-        } else exact.push({ ...span });
+        const previous = exact.at(-1);
+        if (previous?.start !== span.start || previous.end !== span.end) exact.push({ ...span });
+        else if (previous.type !== span.type) previous.type = [previous.type, span.type].every(type => ['tax_id', 'identifier'].includes(type)) ? 'tax_id' : 'other';
     }
     const merged: Span[] = [];
     for (const span of exact) {
-        const previous = merged[merged.length - 1];
-        const adjacentAddress = previous?.type === 'address' && span.type === 'address'
-            && /^[\s,]{1,3}$/u.test(text.slice(previous.end, span.start));
+        const previous = merged.at(-1);
+        const adjacentAddress = previous?.type === 'address' && span.type === 'address' && /^[\s,]{1,3}$/u.test(text.slice(previous.end, span.start));
         if (previous && (span.start < previous.end || adjacentAddress)) {
             previous.end = Math.max(previous.end, span.end);
             if (previous.type !== span.type) previous.type = 'other';
-        } else merged.push({ ...span });
+        } else merged.push(span);
     }
     return merged;
 }
@@ -223,77 +165,69 @@ export function createRedactionSession(): Readonly<{
     const valuesByToken = new Map<string, ResolvedPlaceholder>();
     const roleCounts = new Map<NamedRole, number>();
     const rawByOffset = new Map<number, string>();
-    let anchor: number | undefined;
-    let reference: number | undefined;
+    let timeline: Readonly<{ reference: number; anchor: number }> | undefined;
     const preparations = new Set<Map<string, string>>();
     let closed = false;
-    const assertOpen = () => {
-        if (closed) throw new Error('Redaction session closed');
+    const assertOpen = () => { if (closed) throw new Error('Redaction session closed'); };
+    const lookup = (placeholder: string): ResolvedPlaceholder | undefined => {
+        const [, written, owner] = DATE_OFFSET_PLACEHOLDER.exec(placeholder) ?? [];
+        const offset = Number(written);
+        const day = owner === nonce && timeline ? dayFromOffset(timeline.anchor, offset) : null;
+        return day === null ? valuesByToken.get(placeholder) : Object.freeze({ role: 'GG', value: rawByOffset.get(offset) ?? formatDay(day) });
     };
     const resolve = (placeholder: string): ResolvedPlaceholder => {
         assertOpen();
-        if (typeof placeholder !== 'string') throw new Error('Unknown redaction placeholder');
-        const named = valuesByToken.get(placeholder);
-        if (named) return named;
-        const offset = DATE_OFFSET_PLACEHOLDER.exec(placeholder);
-        const day = offset && offset[2] === nonce && anchor !== undefined ? dayFromOffset(anchor, Number(offset[1])) : null;
-        if (day === null || !offset) throw new Error('Unknown redaction placeholder');
-        return Object.freeze({ role: 'GG', value: rawByOffset.get(Number(offset[1])) ?? formatDay(day) });
+        const resolved = typeof placeholder === 'string' ? lookup(placeholder) : undefined;
+        if (!resolved) throw new Error('Unknown redaction placeholder');
+        return resolved;
     };
     return Object.freeze({
         prepare(rawInput: RedactionSessionInput, origin: 'neural' | 'declared' = 'neural'): PreparedRedaction {
             assertOpen();
             if (preparations.size >= 64) throw new Error('Redaction preparation budget exceeded');
             const input = snapshot(rawInput);
-            const detections = validate(input).flatMap(span => {
-                if (span.type !== 'person' || origin === 'declared') return [span];
-                const named = withoutKinship(input.text, span);
+            const { text } = input;
+            const detections = input.detections.flatMap(span => {
+                const named = span.type !== 'person' || origin === 'declared' ? span : withoutKinship(text, span);
                 return named ? [{ ...named, type: span.type }] : [];
             });
             const registryWords = registryNameWords(input.knownIdentifiers?.names);
-            const clinical = origin === 'neural' && detections.length ? clinicalExpressionRanges(input.text) : [];
+            const clinical = origin === 'neural' && detections.length ? clinicalExpressionRanges(text) : [];
             const neural = detections.filter(span => !insideClinicalExpression(span, clinical)
-                || nameWords(input.text.slice(span.start, span.end)).some(word => registryWords.has(word)));
-            const spans: Span[] = egressIdentifierSpans(input).map(({ start, end, entity }) =>
-                ({ start, end, type: layerOneTypes[entity] ?? 'identifier' }));
-            spans.push(...localIdentifierSpans(input.text));
-            for (const match of input.text.matchAll(/\b(?:luogo|indirizzo|residenza|domicilio)\s*:\s*([^\r\n;]+?)(?=\.(?:\s|$)|;|\r?\n|$)/giu)) {
-                const start = match.index + match[0].lastIndexOf(match[1]);
-                spans.push({ start, end: start + match[1].length, type: 'address' });
+                || nameWords(text.slice(span.start, span.end)).some(word => registryWords.has(word)));
+            const spans: Span[] = egressIdentifierSpans(input).map(({ start, end, entity }) => ({ start, end, type: layerOneTypes[entity] ?? 'identifier' }));
+            spans.push(...localIdentifierSpans(text));
+            for (const match of text.matchAll(/\b(?:luogo|indirizzo|residenza|domicilio)\s*:\s*([^\r\n;]+?)(?=\.(?:\s|$)|;|\r?\n|$)/giu)) {
+                const [whole, value = ''] = match;
+                const start = match.index + whole.lastIndexOf(value);
+                spans.push({ start, end: start + value.length, type: 'address' });
             }
             const birthDays = birthDateDays(input.knownIdentifiers?.birthDates);
-            const merged = mergeSpans(input.text, [...withoutNeuralDatesAroundClinicalDates(input.text, neural, spans), ...spans]);
-            const dates = new Map(merged.map(span => {
-                const raw = input.text.slice(span.start, span.end);
-                const day = clinicalDateDay(raw);
-                const written = day ?? writtenDateDay(raw);
-                const birth = written !== null && (birthDays.has(written) || followsBirthCue(input.text.slice(0, span.start)));
-                return [span, { day, birth }] as const;
-            }));
-            const clinicalDays = [...dates.values()].flatMap(({ day, birth }) => day !== null && !birth ? [day] : []);
-            if (reference === undefined && clinicalDays.length) {
-                reference = Math.max(...clinicalDays);
-                anchor = reference + randomInt(-ANCHOR_SPREAD_DAYS, ANCHOR_SPREAD_DAYS + 1);
+            const merged = mergeSpans(text, [...withoutNeuralDatesAroundClinicalDates(text, neural, spans), ...spans]).map(span => {
+                const raw = text.slice(span.start, span.end);
+                const day = clinicalDateDay(raw), written = day ?? writtenDateDay(raw);
+                return { ...span, raw, day, birth: written !== null && (birthDays.has(written) || followsBirthCue(text.slice(0, span.start))) };
+            });
+            const clinicalDays = merged.flatMap(({ day, birth }) => day !== null && !birth ? [day] : []);
+            if (!timeline && clinicalDays.length) {
+                const reference = Math.max(...clinicalDays);
+                timeline = { reference, anchor: reference + randomInt(-ANCHOR_SPREAD_DAYS, ANCHOR_SPREAD_DAYS + 1) };
             }
-            const newValues = new Set(merged.map(span => input.text.slice(span.start, span.end))
-                .filter(value => !tokensByValue.has(value)));
+            const newValues = new Set(merged.map(({ raw }) => raw).filter(raw => !tokensByValue.has(raw)));
             if (tokensByValue.size + newValues.size > 4096) throw new Error('Redaction value budget exceeded');
             const values = new Map<string, string>();
             const entityCounts: Partial<Record<RedactionEntityType, number>> = {};
             const metadata: PreparedSpan[] = [];
-            let redactedText = '';
-            let cursor = 0;
+            let redactedText = '', cursor = 0;
             for (const span of merged) {
-                const raw = input.text.slice(span.start, span.end);
-                const { day, birth } = dates.get(span)!;
+                const { start, end, type, raw, day, birth } = span;
                 let token = tokensByValue.get(raw);
                 if (token && birth && DATE_OFFSET_PLACEHOLDER.test(token)) throw new Error('Redaction birth date already offset');
-                if (!token && day !== null && !birth && anchor !== undefined && reference !== undefined && inClinicalWindow(day, reference)) {
-                    const offset = offsetFromAnchor(day, anchor);
-                    if (offset !== null && (!rawByOffset.has(offset) || rawByOffset.get(offset) === raw)) {
+                if (!token && day !== null && !birth && timeline && inClinicalWindow(day, timeline.reference)) {
+                    const offset = offsetFromAnchor(day, timeline.anchor);
+                    if (offset !== null && (rawByOffset.get(offset) ?? raw) === raw) {
                         token = `[[MF_GG${offset < 0 ? '-' : '+'}${Math.abs(offset)}_${nonce}]]`;
-                        tokensByValue.set(raw, token);
-                        if (!rawByOffset.has(offset)) rawByOffset.set(offset, raw);
+                        rawByOffset.set(offset, raw);
                     }
                 }
                 if (!token) {
@@ -301,16 +235,16 @@ export function createRedactionSession(): Readonly<{
                     const ordinal = (roleCounts.get(role) ?? 0) + 1;
                     roleCounts.set(role, ordinal);
                     token = `[[MF_${role}${ordinal}_${nonce}]]`;
-                    tokensByValue.set(raw, token);
                     valuesByToken.set(token, Object.freeze({ role, value: raw }));
                 }
-                if (!values.has(token)) values.set(token, raw);
-                entityCounts[span.type] = (entityCounts[span.type] ?? 0) + 1;
-                metadata.push(Object.freeze({ start: span.start, end: span.end, type: span.type, replacement: token }));
-                redactedText += input.text.slice(cursor, span.start) + token;
-                cursor = span.end;
+                tokensByValue.set(raw, token);
+                values.set(token, raw);
+                entityCounts[type] = (entityCounts[type] ?? 0) + 1;
+                metadata.push(Object.freeze({ start, end, type, replacement: token }));
+                redactedText += text.slice(cursor, start) + token;
+                cursor = end;
             }
-            redactedText += input.text.slice(cursor);
+            redactedText += text.slice(cursor);
             preparations.add(values);
             return Object.freeze({
                 redactedText,
@@ -319,12 +253,8 @@ export function createRedactionSession(): Readonly<{
                 rehydrate(output: string): string {
                     assertOpen();
                     if (typeof output !== 'string') throw new Error('Invalid redaction output');
-                    return output.replace(PLACEHOLDER_PATTERN, token => {
-                        const own = values.get(token);
-                        if (own !== undefined) return own;
-                        if (!DATE_OFFSET_PLACEHOLDER.test(token)) return token;
-                        try { return resolve(token).value; } catch { return token; }
-                    });
+                    return output.replace(PLACEHOLDER_PATTERN, token => values.get(token)
+                        ?? (DATE_OFFSET_PLACEHOLDER.test(token) ? lookup(token)?.value : undefined) ?? token);
                 },
             });
         },
@@ -335,8 +265,7 @@ export function createRedactionSession(): Readonly<{
             tokensByValue.clear();
             valuesByToken.clear();
             rawByOffset.clear();
-            anchor = undefined;
-            reference = undefined;
+            timeline = undefined;
             for (const values of preparations) values.clear();
             preparations.clear();
         },

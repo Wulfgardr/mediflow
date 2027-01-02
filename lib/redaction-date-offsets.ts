@@ -16,13 +16,15 @@ function calendarDay(year: number, month: number, day: number): number | null {
         ? date.getTime() / DAY_MS : null;
 }
 
-/** Epoch day of a whole date in the Layer 1 grammar (day/month/year or year/month/day, with - / or .), or null. */
-export function clinicalDateDay(text: string): number | null {
-    const match = DAY_MONTH_YEAR.exec(text);
-    if (match) return calendarDay(Number(match[3]), Number(match[2]), Number(match[1]));
-    const yearFirst = YEAR_MONTH_DAY.exec(text);
-    return yearFirst ? calendarDay(Number(yearFirst[1]), Number(yearFirst[3]), Number(yearFirst[4])) : null;
+function matchedDay(text: string, patterns: readonly RegExp[]): number | null {
+    if (!patterns.some(pattern => pattern.test(text))) return null;
+    const parts = text.split(/[\s/.-]+/u);
+    const [day, month = '', year] = parts[0]?.length === 4 ? parts.reverse() : parts;
+    return calendarDay(Number(year), months.indexOf(month.toLowerCase()) + 1 || Number(month), Number(day));
 }
+
+/** Epoch day of a whole date in the Layer 1 grammar (day/month/year or year/month/day, with - / or .), or null. */
+export const clinicalDateDay = (text: string): number | null => matchedDay(text, [DAY_MONTH_YEAR, YEAR_MONTH_DAY]);
 
 const months = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
 const writtenDay = new RegExp(String.raw`^([0-3]?\d)\s+(${months.join('|')})\s+((?:19|20)\d{2})$`, 'iu');
@@ -33,14 +35,7 @@ const registryDate = String.raw`(?:19|20)\d{2}-\d{2}-\d{2}|[0-3]?\d[./-][01]?\d[
 const cuedDate = String.raw`(?<!apgar[^.;\r\n]{0,24})[0-3]?\d(?<separator>[./-])[0-3]?\d\k<separator>(?:(?:19|20)\d{2}|\d{2})|(?:[0-3]?\d|(?<!\p{L})${dayWord})(?:\.|st|nd|rd|th|º|°)?\s+(?:(?:de|di|of)\s+)?(?:${months.join('|')}|${foreignMonths})\s+(?:del?\s+)?(?:(?:19|20)\d{2}|['’]?\d{2}|(?:mille|duemila)\p{L}*)|(?<!\p{L})(?:${foreignMonths})\s+[0-3]?\d(?:st|nd|rd|th)?,?\s+(?:19|20)\d{2}`;
 const dateMention = new RegExp(String.raw`(?<!\d)(?:${registryDate}|${cuedDate})(?!\d)`, 'giu');
 
-export function writtenDateDay(text: string): number | null {
-    const iso = ISO_DATE.exec(text);
-    if (iso) return calendarDay(Number(iso[1]), Number(iso[2]), Number(iso[3]));
-    const numeric = numericDay.exec(text);
-    if (numeric) return calendarDay(Number(numeric[3]), Number(numeric[2]), Number(numeric[1]));
-    const written = writtenDay.exec(text);
-    return written ? calendarDay(Number(written[3]), months.indexOf(written[2].toLowerCase()) + 1, Number(written[1])) : null;
-}
+export const writtenDateDay = (text: string): number | null => matchedDay(text, [ISO_DATE, numericDay, writtenDay]);
 
 export function birthDateMentions(text: string, registry: ReadonlySet<number>) {
     return [...text.matchAll(dateMention)].filter(match => {
@@ -50,12 +45,7 @@ export function birthDateMentions(text: string, registry: ReadonlySet<number>) {
 }
 
 export function birthDateDays(values: readonly string[] | undefined): ReadonlySet<number> {
-    const days = new Set<number>();
-    for (const value of values ?? []) {
-        const day = writtenDateDay(value.trim());
-        if (day !== null) days.add(day);
-    }
-    return days;
+    return new Set((values ?? []).map(value => writtenDateDay(value.trim())).filter(day => day !== null));
 }
 
 export function followsBirthCue(textBefore: string): boolean {
@@ -63,8 +53,7 @@ export function followsBirthCue(textBefore: string): boolean {
     const current = lines.pop() ?? '';
     if (BIRTH_CUE.test(current)) return true;
     if (!LABEL_ONLY_LINE.test(current)) return false;
-    while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
-    return BIRTH_CUE.test(lines.pop() ?? '');
+    return BIRTH_CUE.test(lines.findLast(line => line.trim()) ?? '');
 }
 
 export function inClinicalWindow(day: number, reference: number): boolean {

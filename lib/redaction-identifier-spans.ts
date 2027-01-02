@@ -3,10 +3,7 @@ import { isValidItalianTaxCode } from './patient-identity';
 
 type IdentifierSpan = Readonly<{ start: number; end: number; text: string; type: RedactionEntityType; confidence: number }>;
 export type TaxCodeCandidateSpan = Readonly<{ start: number; end: number; compact: string }>;
-export type NormalizedScanView = Readonly<{
-    text: string;
-    mapSpan(start: number, end: number): Readonly<{ start: number; end: number }>;
-}>;
+export type NormalizedScanView = Readonly<{ text: string; mapSpan(start: number, end: number): Readonly<{ start: number; end: number }> }>;
 
 const FORMAT_CHAR = /\p{Cf}/u;
 const SCAN_NORM_TRIGGER = /[\p{Cf}\u0370-\u04FFıİſłŁ]/u;
@@ -21,29 +18,16 @@ export function normalizeForIdentifierScan(input: string): NormalizedScanView {
     if (!SCAN_NORM_TRIGGER.test(input) && input.normalize('NFKC') === input) {
         return { text: input, mapSpan: (start, end) => ({ start, end }) };
     }
-    let text = '';
-    const starts: number[] = [];
-    const ends: number[] = [];
-    let index = 0;
+    let text = '', index = 0;
+    const origins: Readonly<{ start: number; end: number }>[] = [];
     for (const raw of input) {
-        const nextIndex = index + raw.length;
-        const folded = raw.replace(FORMAT_CHAR, '').normalize('NFKC');
-        for (const ch of folded) {
-            const mapped = CONFUSABLES[ch] ?? ch;
-            text += mapped;
-            for (let k = 0; k < mapped.length; k += 1) {
-                starts.push(index);
-                ends.push(nextIndex);
-            }
-        }
-        index = nextIndex;
+        const origin = { start: index, end: index + raw.length };
+        const folded = Array.from(raw.replace(FORMAT_CHAR, '').normalize('NFKC'), ch => CONFUSABLES[ch] ?? ch).join('');
+        text += folded;
+        origins.push(...Array.from({ length: folded.length }, () => origin));
+        index = origin.end;
     }
-    return {
-        text,
-        mapSpan(start: number, end: number) {
-            return { start: starts[start] ?? 0, end: ends[end - 1] ?? input.length };
-        },
-    };
+    return { text, mapSpan: (start, end) => ({ start: origins[start]?.start ?? 0, end: origins[end - 1]?.end ?? input.length }) };
 }
 
 const separator = '[ \\t\\r\\n._\\-\\p{Cf}]{0,2}';
@@ -117,11 +101,9 @@ export function taxCodeCandidateSpans(text: string, view: NormalizedScanView = n
     for (const match of view.text.matchAll(taxCode)) {
         const compact = match[0].replace(/[ \t\r\n._\-\p{Cf}]/gu, '').toUpperCase();
         if ((compact.match(/[0-9]/gu) ?? []).length < 2 && !isValidItalianTaxCode(compact)) continue;
-        const decodedDay = compact.slice(9, 11).replace(/[LMNPQRSTUVOI]/gu, c => decodedDigits[c] ?? c);
-        const day = Number(decodedDay);
+        const day = Number(compact.slice(9, 11).replace(/[LMNPQRSTUVOI]/gu, c => decodedDigits[c] ?? c));
         if (!((day >= 1 && day <= 31) || (day >= 41 && day <= 71)) || /\.\s/u.test(match[0])) continue;
-        const mapped = view.mapSpan(match.index, match.index + match[0].length);
-        spans.push({ start: mapped.start, end: mapped.end, compact });
+        spans.push({ ...view.mapSpan(match.index, match.index + match[0].length), compact });
     }
     return spans;
 }

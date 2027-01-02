@@ -1,9 +1,8 @@
 import 'server-only';
-import { createHash } from 'node:crypto';
 import { appendProviderEgressAudit } from '../ai-egress-audit';
 import { ANTHROPIC_MESSAGES_OFFICIAL_URL } from '../ai-providers/v2/anthropic-messages-official-transport';
 import { OPENAI_RESPONSES_OFFICIAL_URL } from '../ai-providers/v2/openai-responses-official-transport';
-import { evaluateRedactionRuntimeEvidence, parseRedactionRuntimeIdentity } from '../ai-redaction-evidence';
+import { evaluateRedactionRuntimeEvidence, evidenceHash as sha256, parseRedactionRuntimeIdentity } from '../ai-redaction-evidence';
 import { egressIdentifierSpans, type EvaluateEgressInput } from '../ai-egress-gate';
 import { createContentPreparation, isPreparedContentCurrent, readPreparedContent, type PreparationRunnerConfiguration, type PreparedContent } from '../ai-preparation/preparation-core';
 import type { GenerativeCapabilityId } from '../ai-providers/fabric/contract';
@@ -49,8 +48,7 @@ export class ProviderEgressError extends Error {
 
 const OFF: ProviderEgressSettings = Object.freeze({ enabled: Object.freeze({ openai: false, anthropic: false }), declaration: null });
 const SETTINGS_KEY = Symbol.for('mediflow.provider-egress.settings.v1');
-const sha256 = (value: string) => createHash('sha256').update(value, 'utf8').digest('hex');
-const denied = (reason: ProviderEgressDenial): ProviderEgress => ({ kind: 'denied', reason });
+const denied = (reason: ProviderEgressDenial): Extract<ProviderEgress, { kind: 'denied' }> => ({ kind: 'denied', reason });
 
 function processSettings(): Map<'current', ProviderEgressSettings> {
     const existing: unknown = Reflect.get(globalThis, SETTINGS_KEY);

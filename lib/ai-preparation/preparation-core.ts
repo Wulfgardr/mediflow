@@ -1,11 +1,11 @@
 /** Local preparation only. Handles grant neither patient-context nor egress authority. */
 import 'server-only';
-import { createHash } from 'node:crypto';
 import { isDeepStrictEqual, types } from 'node:util';
 import { createGlinerRedactionRunner, readGlinerRuntimeObservation, type WarmGlinerPool } from '../gliner-redaction-runner';
 import type { RedactionEntityType } from '../redaction-contracts';
 import { clinicalExpressionRanges, insideClinicalExpression } from '../redaction-clinical-expressions';
 import { egressIdentifierSpans } from '../ai-egress-gate';
+import { evidenceHash } from '../ai-redaction-evidence';
 import { createRedactionSession, hasPlaceholderSyntax, PLACEHOLDER_PATTERN, RESERVED_PLACEHOLDER_NAMESPACE, type PlaceholderRole, type RedactionSessionInput } from '../ai-redaction-session';
 import type { RedactionRuntimeIdentity } from '../redaction-runtime-identity';
 import { renderEmissionPlan, type EmissionUnit, type EmissionPlan } from './emission-plan';
@@ -14,20 +14,18 @@ export type PreparationRunnerConfiguration = Parameters<typeof createGlinerRedac
 export type PreparedContent = object;
 export type PlaceholderFieldPolicy = Readonly<{ roles: ReadonlySet<PlaceholderRole>; singleValue: boolean }>;
 export type PreparedContentRead = Readonly<{
-    payloadSha256: string; payloadBytes: number; payload: string;
-    content: Readonly<Record<string, unknown>>;
-    entityCounts: Readonly<Record<string, number>>;
-    redactionIdentity: RedactionRuntimeIdentity | null;
-    assertNoClearIdentifiers(text: string): void;
-    restoreText(text: string, policy?: PlaceholderFieldPolicy): string;
+    payloadSha256: string; payloadBytes: number; payload: string; content: Readonly<Record<string, unknown>>;
+    entityCounts: Readonly<Record<string, number>>; redactionIdentity: RedactionRuntimeIdentity | null;
+    assertNoClearIdentifiers(text: string): void; restoreText(text: string, policy?: PlaceholderFieldPolicy): string;
 }>;
 type Slot = { unit: EmissionUnit; start: number; end: number; redactedLength: number; sequence: string };
 type Batch = { text: string; slots: Slot[] };
 const records = new WeakMap<object, { read: PreparedContentRead; close(): Promise<void> }>();
-const RESERVED = RESERVED_PLACEHOLDER_NAMESPACE;
 const SEPARATOR = '\n\u241e\n';
 const fail = (): never => { throw new Error('ai_preparation_invalid'); };
-const sha256 = (value: string) => createHash('sha256').update(value, 'utf8').digest('hex');
+const isHandle = (token: unknown): token is object => typeof token === 'object' && token !== null && !types.isProxy(token);
+const isPlainText = (value: unknown, maximum = Infinity): value is string => typeof value === 'string' && value.length <= maximum
+    && value.isWellFormed() && !RESERVED_PLACEHOLDER_NAMESPACE.test(value);
 
 function pooledRunner(pool: WarmGlinerPool, configuration: PreparationRunnerConfiguration) {
     const cancellation = new AbortController();
@@ -45,36 +43,38 @@ function pooledRunner(pool: WarmGlinerPool, configuration: PreparationRunnerConf
         identity: () => identities.every(value => isDeepStrictEqual(value, identities.at(0))) ? identities.at(0) ?? null : null,
     };
 }
+function ownValues(source: unknown, prototype: object): ReadonlyMap<PropertyKey, unknown> {
+    if (!isHandle(source) || Object.getPrototypeOf(source) !== prototype) return fail();
+    return new Map(Reflect.ownKeys(source).map((key): [PropertyKey, unknown] => {
+        const descriptor = Object.getOwnPropertyDescriptor(source, key);
+        return descriptor && 'value' in descriptor ? [key, descriptor.value] : fail();
+    }));
+}
 function snapshotKnown(input: RedactionSessionInput['knownIdentifiers']): RedactionSessionInput['knownIdentifiers'] {
     if (input === undefined) return undefined;
-    if (!input || types.isProxy(input) || Object.getPrototypeOf(input) !== Object.prototype) return fail();
     const output: { names?: readonly string[]; birthDates?: readonly string[]; identifiers?: readonly string[] } = {};
-    for (const key of Reflect.ownKeys(input)) {
+    for (const [key, list] of ownValues(input, Object.prototype)) {
         if (key !== 'names' && key !== 'birthDates' && key !== 'identifiers') return fail();
-        const descriptor = Object.getOwnPropertyDescriptor(input, key);
-        if (!descriptor || !('value' in descriptor)) return fail();
-        const list: unknown = descriptor.value;
         if (list === undefined) continue;
-        if (!Array.isArray(list) || types.isProxy(list) || Object.getPrototypeOf(list) !== Array.prototype || list.length > 64 || Reflect.ownKeys(list).length !== list.length + 1) return fail();
-        const values: string[] = [];
-        for (let index = 0; index < list.length; index++) {
-            const item = Object.getOwnPropertyDescriptor(list, String(index));
-            if (!item || !('value' in item) || typeof item.value !== 'string' || item.value.length > 256 || !item.value.isWellFormed() || item.value.match(RESERVED)) return fail();
-            values.push(item.value);
-        }
-        output[key] = Object.freeze(values);
+        if (!isHandle(list) || !Array.isArray(list) || list.length > 64) return fail();
+        const items = ownValues(list, Array.prototype);
+        if (items.size !== list.length + 1) return fail();
+        output[key] = Object.freeze(Array.from({ length: list.length }, (_, index) => {
+            const item = items.get(String(index));
+            return isPlainText(item, 256) ? item : fail();
+        }));
     }
     return Object.freeze(output);
 }
 function batches(units: readonly EmissionUnit[]): Batch[] {
     const output: Batch[] = [];
     for (const unit of units) {
-        if (typeof unit.value !== 'string' || unit.value.length > 12_000 || !unit.value.isWellFormed() || unit.value.match(RESERVED)) return fail();
+        if (!isPlainText(unit.value, 12_000)) return fail();
         if (!unit.value.length) continue;
-        let batch = output[output.length - 1];
+        let batch = output.at(-1);
         if (!batch || batch.text.length + SEPARATOR.length + unit.value.length > 12_000) {
-            if (output.length >= 64) return fail();
-            batch = { text: '', slots: [] }; output.push(batch);
+            batch = { text: '', slots: [] };
+            if (output.push(batch) > 64) return fail();
         }
         if (batch.slots.length) batch.text += SEPARATOR;
         const start = batch.text.length;
@@ -86,7 +86,7 @@ function batches(units: readonly EmissionUnit[]): Batch[] {
 function slotForSpan(batch: Batch, span: { start: number; end: number }): Slot {
     if (!Number.isInteger(span.start) || !Number.isInteger(span.end) || span.start >= span.end) return fail();
     const slot = batch.slots.find(value => span.start >= value.start && span.end <= value.end);
-    if (!slot || !batch.text.slice(0, span.start).isWellFormed() || !batch.text.slice(span.start, span.end).isWellFormed() || !batch.text.slice(span.end).isWellFormed()) return fail();
+    if (!slot || [[0, span.start], [span.start, span.end], [span.end]].some(range => !batch.text.slice(...range).isWellFormed())) return fail();
     return slot;
 }
 function freezeContent(value: Record<string, unknown>): Readonly<Record<string, unknown>> {
@@ -101,7 +101,7 @@ export function createContentPreparation(plan: EmissionPlan, configuration: Prep
     const known = snapshotKnown(knownIdentifiers);
     const units = [...new Set(plan.flatMap(part => typeof part === 'string' ? [] : [part.kind === 'data' ? part : part.unit]))];
     const original = renderEmissionPlan(plan);
-    if (original.match(RESERVED) || !original.isWellFormed()) return fail();
+    if (!isPlainText(original)) return fail();
     const work = batches(units);
     const pooled = configuration.pool && pooledRunner(configuration.pool, configuration);
     const runner = pooled ?? createGlinerRedactionRunner(configuration);
@@ -190,7 +190,7 @@ export function createContentPreparation(plan: EmissionPlan, configuration: Prep
                 if (typeof value === 'string') assertNoClearIdentifiers(value);
                 return value;
             }));
-            const metadata = Object.freeze({ payloadSha256: sha256(payload), payloadBytes: Buffer.byteLength(payload, 'utf8'),
+            const metadata = Object.freeze({ payloadSha256: evidenceHash(payload), payloadBytes: Buffer.byteLength(payload, 'utf8'),
                 payload, content, entityCounts: Object.freeze(entityCounts), redactionIdentity: pooled ? pooled.identity() : readGlinerRuntimeObservation(runner), assertNoClearIdentifiers, restoreText });
             await runner.close();
             guard();
@@ -205,16 +205,14 @@ export function createContentPreparation(plan: EmissionPlan, configuration: Prep
     return Object.freeze({ ready, close });
 }
 export function readPreparedContent(token: unknown): PreparedContentRead {
-    if (!token || typeof token !== 'object' || types.isProxy(token)) return fail();
-    const record = records.get(token);
-    if (!record || JSON.stringify(record.read.content) !== record.read.payload || sha256(record.read.payload) !== record.read.payloadSha256) return fail();
+    const record = isHandle(token) ? records.get(token) : undefined;
+    if (!record || JSON.stringify(record.read.content) !== record.read.payload || evidenceHash(record.read.payload) !== record.read.payloadSha256) return fail();
     return record.read;
 }
 export function isPreparedContentCurrent(token: unknown): boolean {
-    return !!token && typeof token === 'object' && !types.isProxy(token) && records.has(token);
+    return isHandle(token) && records.has(token);
 }
 export function closePreparedContent(token: unknown): Promise<void> {
-    if (!token || typeof token !== 'object' || types.isProxy(token)) return Promise.reject(new Error('ai_preparation_invalid'));
-    const record = records.get(token);
-    return record ? record.close() : Promise.resolve();
+    if (!isHandle(token)) return Promise.reject(new Error('ai_preparation_invalid'));
+    return records.get(token)?.close() ?? Promise.resolve();
 }

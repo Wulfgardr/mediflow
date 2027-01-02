@@ -5,6 +5,7 @@ import { REDACTION_RUNTIME_ADAPTER, REDACTION_RUNTIME_FILES, REDACTION_RUNTIME_M
     REDACTION_RUNTIME_REVISION, REDACTION_RUNTIME_SCHEMA, REDACTION_WORKER_SHA256, type RedactionRuntimeIdentity } from './redaction-runtime-identity';
 
 const SHA = /^[a-f0-9]{64}$/u;
+const ENTITY_TYPES = ['person', 'date', 'phone', 'address', 'tax_id', 'email', 'organization', 'identifier', 'other'];
 const STATES = ['shadow-ready', 'shadow-active', 'active-with-fallback'];
 export const evidenceHash = (text: string): string => createHash('sha256').update(text, 'utf8').digest('hex');
 function object(value: unknown): Record<string, unknown> {
@@ -19,20 +20,20 @@ function object(value: unknown): Record<string, unknown> {
     }
     return result;
 }
+const matches = (got: Record<string, unknown>, expected: Readonly<Record<string, unknown>>): boolean => Object.entries(expected).every(([k, v]) => got[k] === v);
 function exact(value: unknown, expected: Readonly<Record<string, string>>): boolean {
     const got = object(value);
-    return Object.keys(got).length === Object.keys(expected).length && Object.entries(expected).every(([k, v]) => got[k] === v);
+    return Object.keys(got).length === Object.keys(expected).length && matches(got, expected);
 }
+const isEmptyList = (value: unknown): boolean => Array.isArray(value) && value.length === 0;
+const PINNED_IDENTITY = Object.freeze({ schema: REDACTION_RUNTIME_SCHEMA, adapter: REDACTION_RUNTIME_ADAPTER, model: REDACTION_RUNTIME_MODEL,
+    revision: REDACTION_RUNTIME_REVISION, workerSha256: REDACTION_WORKER_SHA256 });
 export function parseRedactionRuntimeIdentity(value: unknown): RedactionRuntimeIdentity | null {
     try {
         const v = object(value);
-        if (Object.keys(v).length !== 8 || v.schema !== REDACTION_RUNTIME_SCHEMA || v.adapter !== REDACTION_RUNTIME_ADAPTER
-            || v.model !== REDACTION_RUNTIME_MODEL || v.revision !== REDACTION_RUNTIME_REVISION
-            || v.workerSha256 !== REDACTION_WORKER_SHA256 || typeof v.pythonSha256 !== 'string' || !SHA.test(v.pythonSha256)
+        if (Object.keys(v).length !== 8 || !matches(v, PINNED_IDENTITY) || typeof v.pythonSha256 !== 'string' || !SHA.test(v.pythonSha256)
             || !exact(v.files, REDACTION_RUNTIME_FILES) || !exact(v.packages, REDACTION_RUNTIME_PACKAGES)) return null;
-        return Object.freeze({ schema: REDACTION_RUNTIME_SCHEMA, adapter: REDACTION_RUNTIME_ADAPTER, model: REDACTION_RUNTIME_MODEL,
-            revision: REDACTION_RUNTIME_REVISION, workerSha256: REDACTION_WORKER_SHA256, pythonSha256: v.pythonSha256,
-            files: REDACTION_RUNTIME_FILES, packages: REDACTION_RUNTIME_PACKAGES });
+        return Object.freeze({ ...PINNED_IDENTITY, pythonSha256: v.pythonSha256, files: REDACTION_RUNTIME_FILES, packages: REDACTION_RUNTIME_PACKAGES });
     } catch { return null; }
 }
 export function redactionIdentityDigest(identity: RedactionRuntimeIdentity): string {
@@ -56,32 +57,26 @@ export function evaluateRedactionRuntimeEvidence(input: Readonly<{
         const boundIdentity = parseRedactionRuntimeIdentity(binding.identity);
         if (!observed || !boundIdentity || redactionIdentityDigest(observed) !== redactionIdentityDigest(boundIdentity)) deny('runtime_identity');
         else identityDigest = redactionIdentityDigest(observed);
-        if (!SHA.test(input.validationSha256) || !SHA.test(input.corpusSha256) || binding.corpusSha256 !== input.corpusSha256) deny('corpus_digest');
+        if (![input.validationSha256, input.corpusSha256].every(sha => SHA.test(sha)) || binding.corpusSha256 !== input.corpusSha256) deny('corpus_digest');
         const readyBinding = object(rollout.runtimeBinding);
-        if (readyBinding.validationSha256 !== input.validationSha256 || readyBinding.identityDigest !== identityDigest) deny('readiness_binding');
-        if (rollout.lane !== 'redaction' || rollout.status !== 'shadow-ready' || !STATES.includes(String(rollout.currentState))
-            || rollout.selectedModel !== REDACTION_RUNTIME_MODEL || !Array.isArray(rollout.blockers) || rollout.blockers.length) deny('lane_state');
+        if (!matches(readyBinding, { validationSha256: input.validationSha256, identityDigest })) deny('readiness_binding');
+        if (!matches(rollout, { lane: 'redaction', status: 'shadow-ready', selectedModel: REDACTION_RUNTIME_MODEL })
+            || !STATES.includes(String(rollout.currentState)) || !isEmptyList(rollout.blockers)) deny('lane_state');
         const governance = object(rollout.evidence);
-        if (governance.fallbackWritten !== true || governance.licenseClear !== true || typeof governance.owner !== 'string'
-            || governance.owner.trim().length === 0 || governance.owner.length > 256) deny('existing_governance_prerequisites');
+        if (!matches(governance, { fallbackWritten: true, licenseClear: true }) || typeof governance.owner !== 'string'
+            || !governance.owner.trim() || governance.owner.length > 256) deny('existing_governance_prerequisites');
         const maxAge = governance.maxAgeDays;
-        const generated = Date.parse(String(report.generatedAt));
-        const evaluated = Date.parse(String(rollout.generatedAt));
-        if (typeof maxAge !== 'number' || !Number.isFinite(maxAge) || maxAge <= 0
-            || !Number.isFinite(input.now) || !Number.isFinite(generated) || !Number.isFinite(evaluated)
-            || generated > evaluated || evaluated > input.now || governance.reportGeneratedAt !== report.generatedAt) deny('evidence_time');
+        const generated = Date.parse(String(report.generatedAt)), evaluated = Date.parse(String(rollout.generatedAt));
+        if (typeof maxAge !== 'number' || ![maxAge, input.now, generated, evaluated].every(Number.isFinite) || maxAge <= 0 || generated > evaluated || evaluated > input.now || governance.reportGeneratedAt !== report.generatedAt) deny('evidence_time');
         else { expiresAt = generated + maxAge * 86400000; if (input.now >= expiresAt) deny('evidence_expired'); }
         const benchmark = object(report.benchmark), metrics = object(benchmark.metrics);
-        const corpusRoot = Array.isArray(input.corpus) ? {} : object(input.corpus);
-        const corpus = Array.isArray(corpusRoot.cases) ? corpusRoot.cases : Array.isArray(corpusRoot.entries) ? corpusRoot.entries : null;
-        // The benchmark corpus is a JSON array in the original tooling as well.
-        const corpusCases = Array.isArray(input.corpus) ? input.corpus : corpus;
-        if (!corpusCases || corpusCases.length === 0 || corpusCases.length > 2048 || !Array.isArray(benchmark.cases)
-            || benchmark.cases.length !== corpusCases.length || benchmark.corpusSize !== corpusCases.length) throw new Error('corpus_cases');
-        if (report.schemaVersion !== 'mediflow.redaction-runtime-validation.v1' || report.shadowReady !== true || !Array.isArray(report.failures) || report.failures.length !== 0
-            || report.adapterModule !== REDACTION_RUNTIME_ADAPTER || benchmark.adapter !== REDACTION_RUNTIME_ADAPTER
-            || benchmark.schemaVersion !== 'mediflow.redaction.v1' || binding.benchmarkSha256 !== evidenceHash(JSON.stringify(benchmark))) deny('validation_contract');
-        if (metrics.contractValidRate !== 1 || metrics.offsetIntegrityRate !== 1 || metrics.criticalRecall !== 1 || metrics.forbiddenLeakRate !== 0) deny('required_metrics');
+        const corpusRoot = Array.isArray(input.corpus) ? { cases: input.corpus } : object(input.corpus);
+        const corpusCases = [corpusRoot.cases, corpusRoot.entries].find(Array.isArray);
+        if (!corpusCases?.length || corpusCases.length > 2048 || !Array.isArray(benchmark.cases)
+            || [benchmark.cases.length, benchmark.corpusSize].some(size => size !== corpusCases.length)) throw new Error('corpus_cases');
+        if (!matches(report, { schemaVersion: 'mediflow.redaction-runtime-validation.v1', shadowReady: true, adapterModule: REDACTION_RUNTIME_ADAPTER })
+            || !isEmptyList(report.failures) || !matches(benchmark, { adapter: REDACTION_RUNTIME_ADAPTER, schemaVersion: 'mediflow.redaction.v1' }) || binding.benchmarkSha256 !== evidenceHash(JSON.stringify(benchmark))) deny('validation_contract');
+        if (!matches(metrics, { contractValidRate: 1, offsetIntegrityRate: 1, criticalRecall: 1, forbiddenLeakRate: 0 })) deny('required_metrics');
         const ids = new Set<string>(); let critical = 0;
         const expectedCritical: Record<string, number> = Object.create(null);
         for (let i = 0; i < corpusCases.length; i++) {
@@ -91,25 +86,23 @@ export function evaluateRedactionRuntimeEvidence(input: Readonly<{
             if (!Array.isArray(gold.entities) || !Array.isArray(gold.forbiddenTokens) || typeof c.inputText !== 'string') throw new Error('corpus_shape');
             for (const raw of gold.entities) {
                 const e = object(raw);
-                if (typeof e.type !== 'string' || !['person','date','phone','address','tax_id','email','organization','identifier','other'].includes(e.type) || typeof e.text !== 'string' || !e.text || (e.critical !== undefined && typeof e.critical !== 'boolean')) throw new Error('gold_shape');
+                if (typeof e.type !== 'string' || !ENTITY_TYPES.includes(e.type) || typeof e.text !== 'string' || !e.text
+                    || ![undefined, true, false].some(critical => critical === e.critical)) throw new Error('gold_shape');
                 if (e.critical === true) { critical++; expectedCritical[e.type] = (expectedCritical[e.type] ?? 0) + 1; }
             }
-            if (test.contractValid !== true || test.criticalRecall !== 1 || test.offsetIntegrityRate !== 1 || test.forbiddenLeakCount !== 0
-                || !Array.isArray(test.leakedForbiddenTokens) || test.leakedForbiddenTokens.length !== 0 || !Array.isArray(test.missingEntities)
+            if (!matches(test, { contractValid: true, criticalRecall: 1, offsetIntegrityRate: 1, forbiddenLeakCount: 0 })
+                || !isEmptyList(test.leakedForbiddenTokens) || !Array.isArray(test.missingEntities)
                 || test.missingEntities.some(e => object(e).critical === true) || Object.hasOwn(test, 'error')) deny('case_failed');
         }
         if (!critical) deny('no_critical_observations');
-        // Recompute the critical totals instead of accepting a standalone 1.0.
-        const typesMetrics = object(metrics.recallByType);
         let criticalGold = 0, criticalMatched = 0;
-        for (const [type, entry] of Object.entries(typesMetrics)) {
+        for (const [type, entry] of Object.entries(object(metrics.recallByType))) {
             const m = object(entry);
-            if (!Number.isSafeInteger(m.criticalGoldCount) || !Number.isSafeInteger(m.criticalMatchedCount)
-                || Number(m.criticalGoldCount) < 0 || m.criticalMatchedCount !== m.criticalGoldCount
-                || m.criticalRecall !== 1 || m.criticalGoldCount !== (expectedCritical[type] ?? 0)) deny('critical_counts');
+            const expected = expectedCritical[type] ?? 0;
+            if (!matches(m, { criticalGoldCount: expected, criticalMatchedCount: expected, criticalRecall: 1 })) deny('critical_counts');
             criticalGold += Number(m.criticalGoldCount); criticalMatched += Number(m.criticalMatchedCount);
         }
-        if (criticalGold !== critical || criticalMatched !== critical) deny('critical_totals');
+        if ([criticalGold, criticalMatched].some(total => total !== critical)) deny('critical_totals');
     } catch { deny('evidence_shape'); }
     return Object.freeze({ status: reasons.length ? 'denied' : 'valid', reasons: Object.freeze([...new Set(reasons)]), identityDigest, expiresAt });
 }
