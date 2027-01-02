@@ -85,8 +85,9 @@ export function transitionProviderLifecycle(state: ProviderLifecycleState, event
  * endpoints, prompts, and payloads cannot cross this contract boundary.
  */
 export function snapshotProviderLifecycle(value: unknown): ProviderLifecycleState {
-    const keys = isRecord(value) ? Object.keys(value) : null;
-    if (!keys || keys.length !== 4 || keys.sort().join() !== LIFECYCLE_KEYS) throw new ProviderLifecycleError('snapshot_invalid');
+    if (!isRecord(value)) throw new ProviderLifecycleError('snapshot_invalid');
+    const keys = Object.keys(value);
+    if (keys.length !== 4 || keys.sort().join() !== LIFECYCLE_KEYS) throw new ProviderLifecycleError('snapshot_invalid');
     const { schemaVersion, provider, credentialClass, status: rawStatus } = value;
     const status = PROVIDER_LIFECYCLE_STATES.find(item => item === rawStatus);
     if (schemaVersion !== PROVIDER_LIFECYCLE_SCHEMA_VERSION || !isProvider(provider) || !isCredentialClass(credentialClass) || !status) {

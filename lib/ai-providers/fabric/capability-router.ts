@@ -69,7 +69,7 @@ export function createCapabilityRouteRegistry({ adapters = [], cloudEgress = nul
     routes?: Readonly<Partial<Record<GenerativeCapabilityId, CapabilityRoute>>>;
 }> = {}): CapabilityRouteRegistry {
     const locals = new Map(adapters.map(adapter => [refKey(adapter), adapter]));
-    const routeEntries = Object.entries(routes).filter(([, route]) => route !== undefined);
+    const routeEntries = Object.entries(routes).filter((entry): entry is [string, CapabilityRoute] => entry[1] !== undefined);
     if (!routeEntries.every(([, route]) => isRecord(route))) throw new FabricPolicyError('policy_invalid');
     const table = new Map<string, CapabilityRoute>(routeEntries.map(([id, route]) => [id, Object.freeze({ ...route })]));
     const validAdapter = ({ provider, venue }: LocalProviderAdapter) => all(
@@ -245,7 +245,7 @@ export function createCapabilityRouter({ registry, gates, readiness = createRead
             const { route, verdict, access, model } = assess(registry, gates(), descriptor, trial);
             const code = access ?? model;
             if (code || !route) throw new CapabilityDenial(code ?? 'capability_unavailable');
-            return { route, verdict };
+            return { descriptor, route, verdict };
         };
         const invokeCloud = async (route: CapabilityRoute, activeBudget: AbortSignal): Promise<Invocation> => {
             if (!cloud || !registry.cloudEgress || (dataClass !== 'synthetic_fixture' && cloud.payloadKind === 'synthetic_trial')) throw new CapabilityDenial('egress_denied', 'redaction_unproven');
@@ -273,7 +273,7 @@ export function createCapabilityRouter({ registry, gates, readiness = createRead
             }
             budget = AbortSignal.any([AbortSignal.timeout(effectiveTimeout), ...(signal ? [signal] : [])]);
             if (trial && dataClass !== 'synthetic_fixture') throw new CapabilityDenial('trial_data_forbidden');
-            const { route, verdict } = admit();
+            const { descriptor: admittedDescriptor, route, verdict } = admit();
             const activeBudget = budget;
             const run = () => {
                 if (route.venue === 'cloud') return invokeCloud(route, activeBudget);
@@ -291,7 +291,7 @@ export function createCapabilityRouter({ registry, gates, readiness = createRead
                     egress: egressOf(route.venue), fallbackCount: 0,
                 }),
                 provenance: Object.freeze({
-                    operation: descriptor.operation, dataClass, contractSchema: descriptor.contractSchema,
+                    operation: admittedDescriptor.operation, dataClass, contractSchema: admittedDescriptor.contractSchema,
                     measureRef: qualified ? verdict.measureRef : null, egressSha256,
                 }),
                 reviewRequired: true, apply: 'none', clinicalWrites: 0, latencyMs: executions.record(startedAt),

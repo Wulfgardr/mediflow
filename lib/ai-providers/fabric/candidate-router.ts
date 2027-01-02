@@ -120,7 +120,7 @@ function routeWithAdmission<R extends AnyFabricRequest>(
     const descriptor = typeof capability === 'string' && Object.hasOwn(FABRIC_CAPABILITY_DESCRIPTORS, capability)
         ? FABRIC_CAPABILITY_DESCRIPTORS[capability]
         : undefined;
-    if (![validRequestId, VENUE_VALUES.has(requestedVenue), Boolean(descriptor), isRecord(request.descriptor), request.descriptor === descriptor].every(Boolean)) {
+    if (!descriptor || ![validRequestId, VENUE_VALUES.has(requestedVenue), isRecord(request.descriptor), request.descriptor === descriptor].every(Boolean)) {
         throw new FabricPolicyError('policy_invalid');
     }
 
