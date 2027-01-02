@@ -243,3 +243,28 @@ test('buildDocumentEvidencePack records suppressed candidates without rendering 
     assert.doesNotMatch(context, /Carcinoma mammario/i);
     assert.doesNotMatch(context, /Embolia polmonare/i);
 });
+
+test('buildDocumentEvidencePack riconosce forme flesse e rispetta il budget sulla prima sezione', () => {
+    const pack = buildDocumentEvidencePack({
+        documentInsightId: 'doc-7',
+        fileName: 'storico-domiciliare.pdf',
+        documentDate: '2025-03-10T12:00:00.000Z',
+        summary: 'Quadro storico con supporto domiciliare.',
+        rawMarkdown: [
+            'Supporto domiciliare infermieristico attivo.',
+            'Deficit della deambulazione con rischio cadute e carrozzina.',
+            'Rivalutazione programmata e riabilitazione motoria.',
+        ].join('\n'),
+        diagnoses: [
+            { code: 'I10', description: 'Ipertensione pregressa', system: 'ICD-9', evidence: 'Ipertensione pregressa documentata' },
+        ],
+        medications: ['Ramipril 5 mg sospesa per tosse'],
+    });
+    assert.equal(pack.facts.find(fact => fact.kind === 'problem')?.temporality, 'historical');
+    assert.equal(pack.facts.find(fact => fact.kind === 'medication')?.status, 'suspended');
+    assert.ok(pack.facts.some(fact => fact.kind === 'care_setting'));
+    assert.ok(pack.facts.some(fact => fact.kind === 'functional_status'));
+    const tight = renderDocumentEvidencePackContext(pack, 45);
+    assert.ok(tight.length <= 45);
+    assert.match(tight, /^Problemi documentati:/);
+});
