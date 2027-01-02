@@ -86,7 +86,7 @@ struct HomeBasePatientCacheStore {
     // Reuse the existing encrypted location. An unbound v1 envelope is not readable.
     private static let cacheFileName = "home-base-patient-list-cache.v1"
     private let fileManager: FileManager
-    private let cacheDirectory: URL
+    let cacheDirectory: URL
     private let keyProvider: () throws -> SymmetricKey
     private let now: () -> Date
     private let maxCacheAge: TimeInterval

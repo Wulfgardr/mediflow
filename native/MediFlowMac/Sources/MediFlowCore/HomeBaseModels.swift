@@ -1549,6 +1549,7 @@ public struct HomeBaseCheckupUpdatePayload: Encodable, Sendable {
 }
 
 public struct HomeBaseObservationCreatePayload: Encodable, Sendable {
+    public let id: String?
     public let codeSystem: String
     public let code: String
     public let display: String
@@ -1560,6 +1561,7 @@ public struct HomeBaseObservationCreatePayload: Encodable, Sendable {
     public let source: String
 
     public init(
+        id: String? = nil,
         codeSystem: String = "LOINC",
         code: String,
         display: String,
@@ -1570,6 +1572,7 @@ public struct HomeBaseObservationCreatePayload: Encodable, Sendable {
         notes: String? = nil,
         source: String = "manual"
     ) {
+        self.id = id
         self.codeSystem = codeSystem
         self.code = code
         self.display = display
