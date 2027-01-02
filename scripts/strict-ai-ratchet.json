@@ -3544,7 +3544,7 @@
   },
   "lib/hooks/use-ai-settings-controller.ts": {
     "catch-discards-error": 1,
-    "type-assertion": 3
+    "type-assertion": 2
   },
   "lib/hooks/use-ai-settings-read-integrity.test.ts": {
     "type-assertion": 1
