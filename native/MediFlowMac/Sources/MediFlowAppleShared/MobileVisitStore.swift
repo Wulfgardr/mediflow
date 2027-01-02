@@ -74,15 +74,23 @@ struct MobileVisitStore {
     func draftURL(for context: MobileVisitContext, masterKey: SymmetricKey) throws -> URL {
         let fields = ["MediFlow.diary.v1", context.tlsPin, context.pairedClientID, context.pairedTokenDigest.base64EncodedString(),
                       context.archiveGeneration, context.operatorID, context.scopeID, context.patientID]
+        return try sealedURL(prefix: "diary", fields: fields, masterKey: masterKey)
+    }
+
+    func sealedURL(prefix: String, fields: [String?], masterKey: SymmetricKey) throws -> URL {
         let tag = HMAC<SHA256>.authenticationCode(for: try JSONEncoder().encode(fields), using: masterKey)
         let name = tag.map { String(format: "%02x", $0) }.joined()
-        return directory.appendingPathComponent("diary-\(name).v1")
+        return directory.appendingPathComponent("\(prefix)-\(name).v1")
     }
 
     func readDraft(at url: URL, key: SymmetricKey) throws -> LocalDiaryDraft {
+        try readSealed(LocalDiaryDraft.self, at: url, key: key)
+    }
+
+    func readSealed<Value: Decodable>(_ type: Value.Type, at url: URL, key: SymmetricKey) throws -> Value {
         let box = try AES.GCM.SealedBox(combined: Data(contentsOf: url))
         let data = try AES.GCM.open(box, using: key, authenticating: Data(url.lastPathComponent.utf8))
-        return try JSONDecoder().decode(LocalDiaryDraft.self, from: data)
+        return try JSONDecoder().decode(type, from: data)
     }
 
     func saveDraft(_ draft: LocalDiaryDraft, at url: URL, key: SymmetricKey) throws {
@@ -90,9 +98,18 @@ struct MobileVisitStore {
             let previous = try readDraft(at: url, key: key)
             guard previous.id == draft.id, previous.context == draft.context else { throw MobileVisitError.occupied }
         }
+        try replaceSealed(draft, at: url, key: key)
+    }
+
+    func removeSealed(at url: URL) throws {
+        guard fileManager.fileExists(atPath: url.path) else { return }
+        try fileManager.removeItem(at: url)
+    }
+
+    func replaceSealed(_ value: some Encodable, at url: URL, key: SymmetricKey) throws {
         let staged = directory.appendingPathComponent(UUID().uuidString)
         defer { try? fileManager.removeItem(at: staged) }
-        try writeEncrypted(draft, to: staged, key: key, aad: Data(url.lastPathComponent.utf8))
+        try writeEncrypted(value, to: staged, key: key, aad: Data(url.lastPathComponent.utf8))
         if fileManager.fileExists(atPath: url.path) {
             _ = try fileManager.replaceItemAt(url, withItemAt: staged, options: .usingNewMetadataOnly)
         } else {

@@ -6,17 +6,19 @@ struct ObservationDecisionNotice: View {
     @ObservedObject var model: PairedPatientsWorkspaceModel
 
     var body: some View {
-        if let decision = model.observationDecision {
+        if let decision = model.observationDecision ?? model.restoredObservationDecision {
             Text(decision.notice)
                 .lumeRole(.recordMeta, mac: .caption)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("homebase-create-observation-decision-notice")
-            Button("Salva come nuova misura") {
-                Task { await model.createObservationForSelectedPatient(asNew: true) }
+            if model.observationDecision != nil {
+                Button("Salva come nuova misura") {
+                    Task { await model.createObservationForSelectedPatient(asNew: true) }
+                }
+                .lumeRole(.recordData, mac: .caption)
+                .disabled(!model.canCreateObservation)
+                .accessibilityIdentifier("homebase-create-observation-as-new-button")
             }
-            .lumeRole(.recordData, mac: .caption)
-            .disabled(!model.canCreateObservation)
-            .accessibilityIdentifier("homebase-create-observation-as-new-button")
         }
     }
 }

@@ -79,6 +79,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             } else if selectedPatientID == previousID {
                 selectedPatientID = nil
             }
+            restoreObservationSends()
             guard previousID != currentID else { return }
             if chartExit != nil { chartExit = nil }
             patientCSVImport?.invalidate()
@@ -396,7 +397,9 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     @Published private(set) var errorMessage: String? {
         didSet { showingVisitDraftRefusal = false }
     }
-    @Published private(set) var connectionState: PairedPatientsConnectionState = .notLoaded
+    @Published private(set) var connectionState: PairedPatientsConnectionState = .notLoaded {
+        didSet { restoreObservationSends() }
+    }
     @Published private(set) var reconciliationLine = "Scritture online dopo accesso operatore. Nessuna coda offline."
 
     /// The active typed 409 conflict, if a write was rejected because the record
@@ -3047,17 +3050,6 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         let motivation: String?
     }
 
-    private struct ObservationCreateIntent: Equatable {
-        let patientId: String
-        let ambulatoryId: String?
-        let code: String
-        let display: String
-        let unitCode: String
-        let value: String
-        let observedAt: Date
-        let notes: String?
-    }
-
     private struct ObservationCreateFailure: LocalizedError {
         let errorDescription: String?
     }
@@ -3085,31 +3077,31 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
 
     private struct ObservationDraftContext: Equatable {
         let workspace: PatientDataRevisionKey
-        let operatorID: String?
-        let archiveGeneration: String?
-    }
-
-    private struct ObservationSend {
-        enum Outcome { case notRegistered, uncertain, conflict, confirmed }
-        let intent: ObservationCreateIntent
-        let id: String
-        let payload: HomeBaseObservationCreatePayload
-        var outcome = Outcome.notRegistered
-        var precedesThisForm = false
-
-        var isUnresolved: Bool { outcome == .uncertain || outcome == .conflict }
-        var canBeResent: Bool { outcome == .notRegistered || outcome == .uncertain }
+        let file: URL?
     }
 
     private struct ObservationDraft {
         let id = UUID()
         var context: ObservationDraftContext?
         var sends: [ObservationSend] = []
+        var hasUnreadableSends = false
+        var isRestored = false
         var lastSentID: String?
         var reviewedIntent: ObservationCreateIntent?
 
+        var record: ObservationSendRecord {
+            ObservationSendRecord(sends: sends.filter(\.isUnresolved), hasUnreadableSends: hasUnreadableSends)
+        }
+
+        var restoredDecision: ObservationDecision? {
+            guard isRestored else { return nil }
+            let outcomes = sends.filter(\.precedesThisForm).map(\.outcome)
+            if hasUnreadableSends || outcomes.contains(.uncertain) { return .uncertain }
+            return outcomes.contains(.conflict) ? .conflict : nil
+        }
+
         var earlierNotice: String {
-            sends.contains(where: \.isUnresolved) ? " Un invio precedente resta senza conferma: controlla l’elenco." : ""
+            !record.isEmpty ? " Un invio precedente resta senza conferma: controlla l’elenco." : ""
         }
 
         func isConfirmed(_ intent: ObservationCreateIntent) -> Bool {
@@ -3125,7 +3117,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             if let resent, resent == lastSentID { return nil }
             if isConfirmed(intent) { return .confirmed }
             let outcomes = sends.filter { $0.id != resent || $0.precedesThisForm }.map(\.outcome)
-            if outcomes.contains(.uncertain) { return .uncertain }
+            if hasUnreadableSends || outcomes.contains(.uncertain) { return .uncertain }
             if outcomes.contains(.conflict) { return .conflict }
             return outcomes.contains(.confirmed) ? .confirmed : nil
         }
@@ -3137,18 +3129,54 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
 
         func afterClosingForm(confirming intent: ObservationCreateIntent) -> ObservationDraft {
             let pending = sends.filter { $0.isUnresolved && !$0.precedesThisForm && $0.intent != intent }
-            return ObservationDraft(context: context, sends: pending.map {
-                var send = $0
-                send.precedesThisForm = true
-                return send
-            })
+            return ObservationDraft(context: context, sends: pending.map(\.fromEarlierForm))
         }
     }
 
     private var observationDraftContext: ObservationDraftContext? {
-        patientDataRevisionKey.map {
-            ObservationDraftContext(workspace: $0, operatorID: operatorIdentity?.userId, archiveGeneration: diaryArchiveGeneration)
+        patientDataRevisionKey.map { ObservationDraftContext(workspace: $0, file: observationSendFile) }
+    }
+
+    private var observationSendStore: ObservationSendStore {
+        ObservationSendStore(directory: patientCacheStorageEnabled ? cacheStore.cacheDirectory
+            : FileManager.default.temporaryDirectory.appendingPathComponent("MediFlow", isDirectory: true))
+    }
+
+    private var observationSendFile: URL? {
+        guard let masterKey, let credentials = pairedCredentials,
+              let context = ObservationSendContext(
+                configuration: HomeBaseConnectionConfiguration(serverURLString: serverURL, tlsPin: tlsPin),
+                credentials: credentials, archiveGeneration: diaryArchiveGeneration, operatorID: operatorIdentity?.userId,
+                ambulatoryID: ambulatoryId.trimmedOrNil, patientID: selectedPatient?.id) else { return nil }
+        return try? observationSendStore.fileURL(for: context, masterKey: masterKey)
+    }
+
+    private func restoreObservationSends() {
+        guard selectedPatient != nil, let context = observationDraftContext, observationDraft.context != context else { return }
+        guard let file = context.file, let masterKey else {
+            observationDraft = ObservationDraft(context: context)
+            return
         }
+        let stored = observationSendStore.read(at: file, key: masterKey)
+        observationDraft = ObservationDraft(context: context, sends: stored.sends.map(\.fromEarlierForm),
+                                            hasUnreadableSends: stored.hasUnreadableSends, isRestored: true)
+    }
+
+    private func storeObservationSends(of next: ObservationDraft) throws {
+        guard let file = next.context?.file, let masterKey else { throw MobileVisitError.storage }
+        try observationSendStore.replace(observationDraft.record, with: next.record, at: file, key: masterKey)
+    }
+
+    private func recordObservation(_ outcome: ObservationSend.Outcome, for id: String) {
+        var next = observationDraft
+        next.record(outcome, for: id)
+        try? storeObservationSends(of: next)
+        observationDraft = next
+    }
+
+    var restoredObservationDecision: ObservationDecision? {
+        guard observationDraft.context == observationDraftContext else { return nil }
+        return observationDraft.restoredDecision
     }
 
     private func newObservationIntent(patientId: String, scope: String?) -> ObservationCreateIntent {
@@ -3193,14 +3221,15 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         let reason: String
         switch error {
         case HomeBaseClientError.httpStatus(409, _):
-            observationDraft.record(.conflict, for: send.id)
+            recordObservation(.conflict, for: send.id)
             return ObservationCreateFailure(errorDescription: "Questo invio non ha aggiunto nulla e non conferma che la misura sia registrata. Aggiorna l’elenco e controlla prima di riscriverla.")
         case HomeBaseClientError.httpStatus(401, _):
+            recordObservation(send.outcome, for: send.id)
             return error
         case HomeBaseClientError.httpStatus(400, _), HomeBaseClientError.httpStatus(403, _), HomeBaseClientError.httpStatus(404, _),
              HomeBaseClientError.httpStatus(413, _), HomeBaseClientError.httpStatus(422, _), HomeBaseClientError.territorialPackDisabled,
              HomeBaseClientError.invalidServerURL, HomeBaseClientError.insecureTransport:
-            observationDraft.record(send.outcome, for: send.id)
+            recordObservation(send.outcome, for: send.id)
             let earlier = observationDraft.earlierNotice
             return earlier.isEmpty ? error : ObservationCreateFailure(errorDescription: error.localizedDescription + earlier)
         case HomeBaseClientError.transport:
@@ -3953,7 +3982,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         let scope = ambulatoryId.trimmedOrNil
         let intent = newObservationIntent(patientId: patientId, scope: scope)
         let context = observationDraftContext
-        if observationDraft.context != context { observationDraft = ObservationDraft(context: context) }
+        restoreObservationSends()
         var draftID = observationDraft.id
         let isCurrent = { self.observationDraft.id == draftID && self.observationDraftContext == context }
         await runTask({
@@ -3980,15 +4009,19 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             if let previous = self.observationDraft.resendable(intent) {
                 send = previous
             } else {
-                let id = UUID().uuidString
-                send = ObservationSend(intent: intent, id: id, payload: HomeBaseObservationCreatePayload(
-                    id: id, code: intent.code, display: intent.display, unitCode: intent.unitCode,
-                    value: intent.value, observedAt: intent.observedAt, notes: try self.sealField(intent.notes)))
-                self.observationDraft.sends.append(send)
+                send = ObservationSend(intent: intent, id: UUID().uuidString, sealedNotes: try self.sealField(intent.notes))
             }
             let client = self.makeClient()
-            self.observationDraft.lastSentID = send.id
-            self.observationDraft.record(.uncertain, for: send.id)
+            var sending = self.observationDraft
+            if !sending.sends.contains(where: { $0.id == send.id }) { sending.sends.append(send) }
+            sending.lastSentID = send.id
+            sending.record(.uncertain, for: send.id)
+            do {
+                try self.storeObservationSends(of: sending)
+            } catch {
+                throw ObservationCreateFailure(errorDescription: "Misura non inviata: impossibile annotare l’invio su questo dispositivo. Controlla lo spazio libero o accedi di nuovo, poi riprova.")
+            }
+            self.observationDraft = sending
             do {
                 _ = try await client.createObservation(patientId: patientId, payload: send.payload,
                     credentials: credentials, sessionCookie: sessionCookie, ambulatoryId: scope)
@@ -3997,11 +4030,12 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                 throw self.observationCreateFailure(error, send: send)
             }
             guard isCurrent() else { return }
-            self.observationDraft.record(.confirmed, for: send.id)
+            self.recordObservation(.confirmed, for: send.id)
             let earlier = self.observationDraft.earlierNotice
             let unchanged = self.newObservationIntent(patientId: patientId, scope: scope) == intent
             if unchanged, self.workspaceGeneration == generation {
                 let next = self.observationDraft.afterClosingForm(confirming: intent)
+                try? self.storeObservationSends(of: next)
                 self.resetNewObservationForm()
                 self.observationDraft = next
                 draftID = next.id

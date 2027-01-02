@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import SwiftUI
 import XCTest
@@ -502,7 +503,7 @@ import XCTest
                 XCTAssertNil(model.observationDecision, "\(index)")
             }
         }
-        for change in changes.prefix(3) {
+        for change in changes.prefix(2) {
             let (model, wire) = try form(.storedButLost, .server)
             await model.createObservationForSelectedPatient()
             model.newObservationValue = "111"
@@ -687,9 +688,12 @@ import XCTest
 
     private static let contextChanges: [(PairedPatientsWorkspaceModel) -> Void] = [
         { connect($0, operatorId: "operator-b") }, { connect($0, archive: "archive-b") },
-        { connect($0, cookie: "sid=other") }, { connect($0, patientId: "p2") },
-        { $0.ambulatoryId = "scope-b"; connect($0) },
-        { let server = $0.serverURL; $0.serverURL = server + "/"; $0.serverURL = server; connect($0) }]
+        { connect($0, patientId: "p2") }, { $0.ambulatoryId = "scope-b"; connect($0) }]
+
+    private static let returns: [(PairedPatientsWorkspaceModel) -> Void] = [
+        { connect($0, patientId: "p2"); connect($0) }, { connect($0, cookie: "sid=other") },
+        { _ = $0.lockForOfflineVisits(); connect($0, cookie: "sid=later") },
+        { $0.serverURL = $0.serverURL.hasSuffix("/") ? String($0.serverURL.dropLast()) : $0.serverURL + "/"; connect($0) }]
 
     func testTheFormShowsTheReasonAndItsButtonSavesTheNewMeasure() async throws {
         let replies: [(MeasureWire.Reply, PairedPatientsWorkspaceModel.ObservationDecision)] = [
@@ -714,6 +718,320 @@ import XCTest
         }
     }
 
+    func testAnUnresolvedSendComesBackWithItsPatient() async throws {
+        let replies: [(MeasureWire.Reply, PairedPatientsWorkspaceModel.ObservationDecision)] = [
+            (.storedButLost, .uncertain), (.lost, .uncertain), (.http(409, ""), .conflict)]
+        for (index, leaveAndReturn) in Self.returns.enumerated() {
+            for (reply, decision) in replies {
+                let (harness, wire) = try bench([reply, .server])
+                let model = harness.model
+                await model.createObservationForSelectedPatient()
+                XCTAssertNil(model.restoredObservationDecision)
+                leaveAndReturn(model)
+                XCTAssertEqual(model.restoredObservationDecision, decision, "\(index)")
+                XCTAssertNil(model.observationDecision)
+                XCTAssertEqual(try texts(model).filter { $0.contains(" ") }, [decision.notice])
+                fill(model)
+                await model.createObservationForSelectedPatient(asNew: true)
+                XCTAssertEqual(wire.calls, ["POST"], "\(index)")
+                await model.createObservationForSelectedPatient()
+                XCTAssertEqual(wire.calls, ["POST", "GET"], "\(index)")
+                XCTAssertEqual(model.observationDecision, decision, "\(index)")
+                XCTAssertEqual(model.statusMessage, Self.review)
+                XCTAssertEqual(try texts(model).filter { $0.contains(" ") }, [decision.notice, "Salva come nuova misura"])
+                await model.createObservationForSelectedPatient(asNew: true)
+                XCTAssertEqual(wire.sent.count, 2)
+                if decision == .uncertain {
+                    XCTAssertEqual(try wire.content(1), try wire.content(0))
+                } else {
+                    XCTAssertNotEqual(try wire.content(1)["id"], try wire.content(0)["id"])
+                }
+                if case .storedButLost = reply {
+                    XCTAssertEqual(wire.statuses, [201, 409])
+                    XCTAssertEqual(model.errorMessage, Self.conflict)
+                    leaveAndReturn(model)
+                    XCTAssertEqual(model.restoredObservationDecision, .conflict)
+                } else {
+                    XCTAssertEqual(wire.statuses, [201])
+                    XCTAssertEqual(try sealedFiles(harness), [])
+                    leaveAndReturn(model)
+                    XCTAssertNil(model.restoredObservationDecision)
+                }
+            }
+        }
+    }
+
+    func testAnUnresolvedSendSurvivesClosingTheAppWithoutReadableTraces() async throws {
+        for reply in [MeasureWire.Reply.lost, .http(409, "")] {
+            let (harness, wire) = try bench([reply, .server])
+            Self.connect(harness.model, patientId: "synthetic-patient")
+            fill(harness.model)
+            harness.model.newObservationValue = "123456,75"
+            harness.model.newObservationNotes = "Nota inventata"
+            await harness.model.createObservationForSelectedPatient()
+            try harness.cache.clear()
+
+            let file = try XCTUnwrap(sealedFiles(harness).first)
+            XCTAssertEqual(try sealedFiles(harness).count, 1)
+            let bytes = try Data(contentsOf: file)
+            for secret in ["synthetic-patient", "operator-fixture", "scope-a", "archive-a", "paired-fixture", "paired-token-fixture",
+                           "123456,75", "2345-7", "Glucosio", "mg/dL", "Nota inventata", "uncertain", "conflict", try XCTUnwrap(wire.content(0)["id"])] {
+                XCTAssertNil(bytes.range(of: Data(secret.utf8)), secret)
+                XCTAssertFalse(file.lastPathComponent.contains(secret), secret)
+            }
+            let folder = file.deletingLastPathComponent()
+            for (url, mode) in [(file, 0o600), (folder, 0o700)] {
+                XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int, mode)
+                XCTAssertEqual(try url.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+            }
+
+            let reopened = reopen(harness, cookie: "sid=next", patientId: "synthetic-patient")
+            XCTAssertNotNil(reopened.restoredObservationDecision)
+            XCTAssertEqual(reopened.newObservationValue, "")
+            fill(reopened)
+            reopened.newObservationValue = "123456,75"
+            reopened.newObservationNotes = "Nota inventata"
+            await reopened.createObservationForSelectedPatient()
+            XCTAssertEqual(wire.calls, ["POST", "GET"])
+            await reopened.createObservationForSelectedPatient(asNew: true)
+            XCTAssertEqual(wire.statuses, [201])
+            if case .lost = reply { XCTAssertEqual(try wire.content(1), try wire.content(0)) }
+            XCTAssertEqual(reopened.statusMessage, Self.saved + (try wire.content(1)["id"] == wire.content(0)["id"] ? "" : Self.earlier))
+            XCTAssertEqual(try sealedFiles(harness), [])
+            XCTAssertNil(reopen(harness, patientId: "synthetic-patient").restoredObservationDecision)
+        }
+    }
+
+    func testSigningInAndOpeningTheChartsAgainBringsTheDoubtBack() async throws {
+        let (harness, wire) = try bench([.storedButLost, .server])
+        let salt = Data(repeating: 5, count: 16)
+        let wrapped = try XCTUnwrap(CryptoService.wrapMasterKeyVersioned(OfflineCacheFixture.key, pin: LockReadFixture.pin, salt: salt, version: 1))
+        let login = try JSONSerialization.data(withJSONObject: ["success": true, "id": "operator-fixture", "archiveGeneration": "archive-a",
+            "encryptedMasterKey": wrapped, "salt": salt.base64EncodedString()])
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let people = try encoder.encode(["p1", "p2"].map { OfflineCacheFixture.summary(id: $0) })
+        let other = try encoder.encode(OfflineCacheFixture.detail(id: "p2"))
+        let second = LockReadFixture.patients + "/p2"
+        harness.transport.intercept = {
+            switch $0.route {
+            case "/api/auth/native/login": $0.respond(data: login, status: 200)
+            case LockReadFixture.patients: $0.respond(data: people, status: 200)
+            case second: $0.respond(data: other, status: 200)
+            case let route where route.hasPrefix(second): $0.respond(data: Data("[]".utf8), status: 200)
+            default: return wire.answer($0)
+            }
+            return true
+        }
+        await harness.model.createObservationForSelectedPatient()
+        let model = reopen(harness, connected: false)
+        model.pairedClientId = "paired-fixture"
+        model.pairedClientToken = "paired-token-fixture"
+        for _ in 1...2 {
+            model.password = LockReadFixture.pin
+            await model.login()
+            await model.loadPatients()
+            await model.loadPatient(OfflineCacheFixture.summary(id: "p2"))
+            XCTAssertEqual(model.selectedPatient?.id, "p2")
+            XCTAssertNil(model.restoredObservationDecision)
+            await model.loadPatient(OfflineCacheFixture.summary())
+            XCTAssertEqual(model.selectedPatient?.id, "p1")
+            XCTAssertEqual(model.restoredObservationDecision, .uncertain)
+            await model.lockSessionNow()
+            XCTAssertNil(model.restoredObservationDecision)
+        }
+        XCTAssertEqual(wire.sent.count, 1)
+    }
+
+    func testAnIdenticalMeasureInTheListNeitherSettlesADoubtNorRaisesOne() async throws {
+        let (calm, calmWire) = try form(.server, list: Self.stored)
+        await calm.loadSelectedPatientObservations()
+        XCTAssertEqual(calm.observations.map(\.value), ["110"])
+        await calm.createObservationForSelectedPatient()
+        XCTAssertEqual(calmWire.statuses, [201])
+        XCTAssertEqual(calm.statusMessage, Self.saved)
+
+        for (reply, decision) in [(MeasureWire.Reply.lost, PairedPatientsWorkspaceModel.ObservationDecision.uncertain), (.http(409, ""), .conflict)] {
+            let (harness, wire) = try bench([reply, .server], list: Self.stored)
+            await harness.model.createObservationForSelectedPatient()
+            let model = reopen(harness)
+            await model.loadSelectedPatientObservations()
+            XCTAssertEqual(model.restoredObservationDecision, decision)
+            fill(model)
+            for _ in 1...2 { await model.createObservationForSelectedPatient() }
+            XCTAssertEqual(model.observations.map(\.value), ["110"])
+            XCTAssertEqual(model.observationDecision, decision)
+            XCTAssertEqual(wire.sent.count, 1)
+            XCTAssertEqual(reopen(harness).restoredObservationDecision, decision)
+            XCTAssertEqual(try sealedFiles(harness).count, 1)
+        }
+    }
+
+    func testAStoredDoubtStaysInItsOwnContext() async throws {
+        let others: [(PairedPatientsWorkspaceModel) -> Void] = [
+            { Self.connect($0, operatorId: "operator-b") }, { Self.connect($0, archive: "archive-b") }, { Self.connect($0, patientId: "p2") },
+            { $0.ambulatoryId = "scope-b"; Self.connect($0) }, { $0.ambulatoryId = ""; Self.connect($0) },
+            { $0.serverURL = "https://127.0.0.1/other"; Self.connect($0) },
+            { $0.tlsPin = String(repeating: "b", count: 64); Self.connect($0) },
+            { Self.connect($0, client: "paired-other") }, { Self.connect($0, token: "other-token") },
+            { Self.connect($0, key: SymmetricKey(data: Data(repeating: 8, count: 32))) }]
+        for (index, change) in others.enumerated() {
+            for reopens in [false, true] {
+                let (harness, wire) = try bench([.storedButLost, .server])
+                await harness.model.createObservationForSelectedPatient()
+                let model = reopens ? reopen(harness) : harness.model
+                change(model)
+                XCTAssertNil(model.restoredObservationDecision, "\(index)")
+                fill(model)
+                await model.createObservationForSelectedPatient()
+                XCTAssertEqual(wire.calls, ["POST", "POST", "GET"], "\(index)")
+                XCTAssertEqual(wire.statuses, [201, 201], "\(index)")
+                XCTAssertEqual(model.statusMessage, Self.saved, "\(index)")
+                XCTAssertEqual(reopen(harness).restoredObservationDecision, .uncertain, "\(index)")
+            }
+        }
+    }
+
+    func testAnUnreadableStoredSendHoldsTheFirstSendUntilItIsDecided() async throws {
+        let damages: [(URL) throws -> Void] = [
+            { try Data("danneggiato".utf8).write(to: $0) }, { try Data().write(to: $0) },
+            { var bytes = try Data(contentsOf: $0); bytes[bytes.count - 1] ^= 1; try bytes.write(to: $0) },
+            { try AES.GCM.seal(Data("{}".utf8), using: OfflineCacheFixture.key, authenticating: Data($0.lastPathComponent.utf8)).combined?.write(to: $0) }]
+        for (index, damage) in damages.enumerated() {
+            for (reply, remains) in [(MeasureWire.Reply.server, false), (.lost, true), (.http(400, ""), true)] {
+                let (harness, wire) = try bench([.storedButLost, reply])
+                await harness.model.createObservationForSelectedPatient()
+                try damage(XCTUnwrap(sealedFiles(harness).first))
+                let model = reopen(harness)
+                XCTAssertEqual(model.restoredObservationDecision, .uncertain, "\(index)")
+                fill(model)
+                for _ in 1...2 { await model.createObservationForSelectedPatient() }
+                XCTAssertEqual(wire.calls, ["POST", "GET", "GET"], "\(index)")
+                XCTAssertEqual(model.observationDecision, .uncertain, "\(index)")
+                await model.createObservationForSelectedPatient(asNew: true)
+                XCTAssertEqual(wire.sent.count, 2, "\(index)")
+                XCTAssertNotEqual(try wire.content(1)["id"], try wire.content(0)["id"], "\(index)")
+                XCTAssertEqual(try sealedFiles(harness).isEmpty, !remains, "\(index)")
+                XCTAssertEqual(reopen(harness).restoredObservationDecision, remains ? .uncertain : nil, "\(index)")
+            }
+        }
+    }
+
+    func testAStoredSendMovedToAnotherPatientIsNotRead() async throws {
+        let (harness, _) = try bench([.lost, .http(409, "")])
+        await harness.model.createObservationForSelectedPatient()
+        let first = try XCTUnwrap(sealedFiles(harness).first)
+        Self.connect(harness.model, patientId: "p2")
+        fill(harness.model)
+        await harness.model.createObservationForSelectedPatient()
+        let second = try XCTUnwrap(sealedFiles(harness).first { $0 != first })
+        XCTAssertEqual(reopen(harness).restoredObservationDecision, .uncertain)
+        try Data(contentsOf: second).write(to: first)
+        let model = reopen(harness)
+        XCTAssertEqual(model.restoredObservationDecision, .uncertain)
+    }
+
+    func testAMeasureThatCannotBeNotedOnTheDeviceIsNotSent() async throws {
+        let (harness, wire) = try bench([.server])
+        let folder = harness.cache.cacheDirectory.appendingPathComponent("ObservationSends", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+        let model = harness.model
+        let locked = "Cifratura non disponibile: riaccedi con il PIN operatore prima di salvare."
+        let changes: [(() -> Void, String)] = [
+            ({ }, Self.notNoted), ({ Self.connect(model, key: nil) }, locked),
+            ({ Self.connect(model, operatorId: nil) }, Self.notNoted), ({ Self.connect(model, archive: nil) }, Self.notNoted)]
+        for (change, message) in changes {
+            change()
+            fill(model)
+            await model.createObservationForSelectedPatient()
+            XCTAssertEqual(wire.calls, [])
+            XCTAssertEqual(model.errorMessage, message)
+            XCTAssertNil(model.statusMessage)
+            XCTAssertEqual(model.newObservationValue, "110")
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        }
+        Self.connect(model)
+        await model.createObservationForSelectedPatient()
+        XCTAssertEqual(wire.calls, ["POST", "GET"])
+        XCTAssertEqual(model.statusMessage, Self.saved)
+    }
+
+    func testARefusalBeforeWritingLeavesOnlyTheEarlierDoubt() async throws {
+        for status in [400, 401, 403, 404, 413, 422] {
+            let refusal = MeasureWire.Reply.http(status, "")
+            let (harness, _) = try bench([refusal])
+            await harness.model.createObservationForSelectedPatient()
+            XCTAssertEqual(try sealedFiles(harness), [], "\(status)")
+            XCTAssertNil(reopen(harness).restoredObservationDecision, "\(status)")
+            let (doubtful, _) = try bench([.lost, refusal])
+            for _ in 1...2 { await doubtful.model.createObservationForSelectedPatient() }
+            XCTAssertEqual(reopen(doubtful).restoredObservationDecision, .uncertain, "\(status)")
+        }
+    }
+
+    func testTheSendIsNotedBeforeItLeavesAndALateReplyDoesNotSettleIt() async throws {
+        let replies: [MeasureWire.Reply] = [.server, .http(409, ""), .http(400, ""), .http(401, ""), .lost]
+        for (index, leave) in (Self.contextChanges + Self.returns).enumerated() {
+            for reply in replies {
+                let (harness, wire) = try bench([])
+                let model = harness.model
+                try await send(model, wire, answeredWith: reply) {
+                    XCTAssertEqual(reopen(harness).restoredObservationDecision, .uncertain)
+                    leave(model)
+                }
+                XCTAssertEqual(wire.calls, ["POST"], "\(index)")
+                XCTAssertNil(model.errorMessage, "\(index)")
+                XCTAssertEqual(reopen(harness).restoredObservationDecision, .uncertain, "\(index)")
+            }
+        }
+    }
+
+    func testAnotherOpenWindowDoesNotEraseAStoredDoubt() async throws {
+        let (harness, wire) = try bench([.lost, .server])
+        let other = reopen(harness)
+        await harness.model.createObservationForSelectedPatient()
+        fill(other)
+        other.newObservationValue = "111"
+        await other.createObservationForSelectedPatient()
+        XCTAssertEqual(wire.statuses, [201])
+        XCTAssertEqual(reopen(harness).restoredObservationDecision, .uncertain)
+    }
+
+    func testARetypedMeasureIsTheSameWithinTheMinuteTheFormShows() async throws {
+        for (seconds, same) in [(20.0, true), (-20, true), (60, false)] {
+            let (harness, wire) = try bench([.storedButLost, .server])
+            await harness.model.createObservationForSelectedPatient()
+            let model = reopen(harness)
+            fill(model)
+            model.newObservationObservedAt = Self.observedAt.addingTimeInterval(seconds)
+            await reviewThenSaveAsNew(model)
+            XCTAssertEqual(try wire.content(1) == wire.content(0), same)
+            XCTAssertEqual(wire.statuses, [201, same ? 409 : 201])
+        }
+    }
+
+    private static let notNoted = "Misura non inviata: impossibile annotare l’invio su questo dispositivo. Controlla lo spazio libero o accedi di nuovo, poi riprova."
+
+    private func sealedFiles(_ harness: LockReadHarness) throws -> [URL] {
+        let folder = harness.cache.cacheDirectory.appendingPathComponent("ObservationSends", isDirectory: true)
+        return try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+    }
+
+    private func reopen(_ harness: LockReadHarness, cookie: String = "sid=reopened", patientId: String = "p1",
+                        connected: Bool = true) -> PairedPatientsWorkspaceModel {
+        let source = harness.model.mobileVisitClientFactory?()
+        let model = PairedPatientsWorkspaceModel(
+            pairedStore: HomeBasePairedStore(userDefaults: InMemoryUserDefaults.make(), keychainReader: { _, _ in .success(nil) },
+                keychainWriter: { _, _, _ in .success(()) }, keychainDeleter: { _, _ in .success(()) }),
+            cacheStore: harness.cache, dataSourceFactory: source.map { client in { _ in client } })
+        model.serverURL = harness.context.serverURL
+        model.tlsPin = harness.context.tlsPin
+        model.ambulatoryId = "scope-a"
+        if connected { Self.connect(model, cookie: cookie, patientId: patientId) }
+        return model
+    }
+
     private func notice(in model: PairedPatientsWorkspaceModel) throws -> ObservationDecisionNotice {
         let sections = PairedPatientClinicalSections(model: model, checkupStatusFilter: .constant(.all), confirmsDeletingCheckup: .constant(false),
             checkupDeletionCandidateId: .constant(nil), confirmsDeletingObservation: .constant(false), observationDeletionCandidateId: .constant(nil))
@@ -735,11 +1053,12 @@ import XCTest
         path: "", summarySnapshot: nil, parseEvidenceArtifactSnapshot: nil, ocrQueueState: nil, ocrQueueReason: nil,
         ocrQueueUpdatedAt: nil, ocrReplayArtifactSnapshot: nil, createdAt: nil)
 
-    private static func connect(_ model: PairedPatientsWorkspaceModel, operatorId: String = "operator-fixture", archive: String = "archive-a",
-                                cookie: String = "sid=fixture", patientId: String = "p1") {
+    private static func connect(_ model: PairedPatientsWorkspaceModel, operatorId: String? = "operator-fixture", archive: String? = "archive-a",
+                                cookie: String = "sid=fixture", patientId: String = "p1", client: String = "paired-fixture",
+                                token: String = "paired-token-fixture", key: SymmetricKey? = OfflineCacheFixture.key) {
         model.configurePairedOnlineForTests(
-            credentials: HomeBasePairedCredentials(clientId: "paired-fixture", clientToken: "paired-token-fixture"),
-            sessionCookie: cookie, operatorId: operatorId, archiveGeneration: archive, masterKey: OfflineCacheFixture.key,
+            credentials: HomeBasePairedCredentials(clientId: client, clientToken: token),
+            sessionCookie: cookie, operatorId: operatorId, archiveGeneration: archive, masterKey: key,
             patients: [OfflineCacheFixture.summary(id: patientId)], selectedPatient: OfflineCacheFixture.detail(id: patientId, notes: "Nota sintetica"))
     }
 
@@ -772,6 +1091,12 @@ import XCTest
 
     private func form(_ replies: MeasureWire.Reply..., list: String = "[]", listStatus: Int = 200,
                       documentStatus: Int = 200) throws -> (PairedPatientsWorkspaceModel, MeasureWire) {
+        let (harness, wire) = try bench(replies, list: list, listStatus: listStatus, documentStatus: documentStatus)
+        return (harness.model, wire)
+    }
+
+    private func bench(_ replies: [MeasureWire.Reply], list: String = "[]", listStatus: Int = 200,
+                       documentStatus: Int = 200) throws -> (LockReadHarness, MeasureWire) {
         let harness = try LockReadHarness(test: self)
         let wire = MeasureWire(replies, list: list, listStatus: listStatus)
         harness.transport.intercept = {
@@ -782,7 +1107,7 @@ import XCTest
         }
         fill(harness.model)
         XCTAssertTrue(harness.model.canCreateObservation)
-        return (harness.model, wire)
+        return (harness, wire)
     }
 
     private func fill(_ model: PairedPatientsWorkspaceModel) {
@@ -830,7 +1155,7 @@ final class MeasureWire: @unchecked Sendable {
     }
 
     func answer(_ request: LockReadURLProtocol) -> Bool {
-        guard request.route == LockReadFixture.patient + "/observations" else { return false }
+        guard request.route.hasPrefix(LockReadFixture.patients + "/"), request.route.hasSuffix("/observations") else { return false }
         let method = request.request.httpMethod ?? ""
         let next = lock.withLock { () -> Reply in
             methods.append(method)
