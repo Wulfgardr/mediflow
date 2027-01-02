@@ -608,11 +608,12 @@ test('la porta non scambia testo clinico, riferimenti e tipi di contenuto', asyn
     try {
         const prepared = await job.ready;
         assert.equal(port({ preparedHandle: prepared }, measured).kind, 'admitted');
-        assert.deepEqual(port({ payloadKind: 'synthetic_trial', preparedHandle: prepared }, measured), DENIED('raw_media_forbidden'));
+        assert.deepEqual(port({ payloadKind: 'synthetic_trial', preparedHandle: prepared }, measured), DENIED('input_invalid'));
+        assert.deepEqual(port({ payloadKind: 'synthetic_trial', preparedHandle: new Uint8Array([1, 2, 3]) }, measured), DENIED('raw_media_forbidden'));
         assert.deepEqual(port({ payloadKind: 'synthetic_trial', preparedHandle: prepared, syntheticInput: 'Febbre.' }, measured), DENIED('redaction_unproven'));
         for (const preparedHandle of [synthetic(), { ...prepared }, null, undefined, 7]) assert.deepEqual(port({ preparedHandle }, measured), DENIED('redaction_unproven'));
         assert.deepEqual(Reflect.apply(measured.prepareProviderEgress, undefined, [{ provider: 'anthropic', prepared: {}, input: synthetic() }]), DENIED('redaction_unproven'));
-        assert.equal(port({ payloadKind: 'altro', preparedHandle: prepared }, measured).kind, 'denied');
+        assert.deepEqual(port({ payloadKind: 'altro', preparedHandle: prepared }, measured), DENIED('input_invalid'));
         changeProviderEgressSettings({ kind: 'provider', provider: 'anthropic', enabled: false });
         assert.deepEqual(port({ preparedHandle: prepared }, measured), DENIED('provider_disabled'));
     } finally { await job.close(); }
