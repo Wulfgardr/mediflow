@@ -152,21 +152,22 @@ test('un riferimento uguale all’identificativo di una visita resta da verifica
 });
 
 test('senza la prova completa della propria scrittura il riferimento non eredita lo stato della visita', async () => {
-    const f = await visit(), { reference, receipt } = f.confirm();
+    const f = await visit(), stranger = await connect(), { reference, receipt } = f.confirm();
     const metadata = JSON.parse(database.prepare<[string], string>('SELECT redacted_metadata FROM audit_events WHERE event_id=?').pluck().get(receipt.eventId) ?? assert.fail('missing receipt'));
     const without = (flag: string): string[] => metadata.flags.filter((value: string) => !value.startsWith(flag));
     const altered = (change: Record<string, unknown>) => ({ redacted_metadata: JSON.stringify({ ...metadata, ...change }) });
-    const ask = async (change: Record<string, unknown>) => {
+    const ask = async (change: Record<string, unknown>, token = f.token) => {
         const copy = randomUUID();
         insertAltered(receipt.eventId, { ...change, request_id: copy });
-        return outcome(f.token, copy);
+        return outcome(token, copy);
     };
     assert.deepEqual(await ask({}), registered);
     for (const change of [
         ...['confirmation:', 'cassette_complete', 'revision:'].map(flag => altered({ flags: without(flag) })), altered({ flags: [...without('revision:'), 'revision:1'] }),
         ...[0, undefined, true, '2'].map(resourceVersion => altered({ resourceVersion })),
-        { outcome: 'denied' }, { mandate_ref: randomUUID() }, { actor_ref: 'synthetic-other' }, { proposer_ref: randomUUID() },
-    ]) assert.deepEqual(await ask(change), unverified, JSON.stringify(change));
+        { outcome: 'denied' }, { mandate_ref: randomUUID() }, { actor_ref: 'synthetic-other' }, { proposer_ref: randomUUID() }, { source_surface: 'web' },
+        ...['{x', '', null].map(redacted_metadata => ({ redacted_metadata })),
+    ]) for (const token of [f.token, stranger.token]) assert.deepEqual(await ask(change, token), unverified, JSON.stringify(change));
     for (const own of [reference, f.id]) assert.deepEqual(await outcome(f.token, own), registered);
 });
 

@@ -371,7 +371,7 @@ function visitDecisionState(cassette: AgentCassette): AgentVisitDecisionState {
 
 const visitOfConfirmation = (reference: string) => dbServer.$client.prepare<[object], { visitId: string | null; stato: string | null }>(`
     SELECT id AS visitId, NULL AS stato FROM agent_cassettes WHERE id=@reference
-    UNION ALL SELECT cassette.id, CASE WHEN event.event_type='agent.visit.confirmation.denied' THEN 'in_attesa' WHEN event.outcome='success' AND json_type(event.redacted_metadata,'$.resourceVersion')='integer' AND event.redacted_metadata->>'$.resourceVersion'>0
+    UNION ALL SELECT cassette.id, CASE WHEN event.event_type='agent.visit.confirmation.denied' THEN 'in_attesa' WHEN event.outcome='success' AND json_valid(event.redacted_metadata) AND json_type(event.redacted_metadata,'$.resourceVersion')='integer' AND event.redacted_metadata->>'$.resourceVersion'>0
         AND (SELECT count(DISTINCT value) FROM json_each(event.redacted_metadata,'$.flags') WHERE value IN (@confirmed,@complete,'revision:'||cassette.revision))=3 THEN 'registrata' ELSE 'da_verificare' END
     FROM audit_events AS event LEFT JOIN agent_cassettes AS cassette ON (cassette.id,cassette.mandate_ref,cassette.actor_ref,cassette.agent_ref)=(event.subject_ref,event.mandate_ref,event.actor_ref,event.proposer_ref)
     WHERE event.source_surface='agent' AND event.request_id=@reference AND event.event_type IN ('agent.visit.applied','agent.visit.confirmation.denied')`).all({ reference, confirmed: confirmationAuditFlag, complete: AGENT_CASSETTE_COMPLETE });
