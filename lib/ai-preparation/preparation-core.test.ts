@@ -4,6 +4,8 @@ import { test } from 'node:test';
 import { createHash } from 'node:crypto';
 import { mockOrdinaryModule } from '../chatgpt-execution/ordinary-module.test-support.ts';
 import { emissionPlan, emissionUnit } from './emission-plan';
+import type { WarmGlinerPool } from '../gliner-redaction-runner';
+import { REDACTION_RUNTIME_ADAPTER, REDACTION_RUNTIME_FILES, REDACTION_RUNTIME_MODEL, REDACTION_RUNTIME_PACKAGES, REDACTION_RUNTIME_REVISION, REDACTION_RUNTIME_SCHEMA, type RedactionRuntimeIdentity } from '../redaction-runtime-identity';
 mockOrdinaryModule(import.meta.url, '../gliner-redaction-runner', { namedExports: {
     readGlinerRuntimeObservation: () => null,
     createGlinerRedactionRunner: () => ({
@@ -64,5 +66,54 @@ test('a clinical eponym loses its exception when another occurrence identifies a
             if (text === 'Parkinson Parkinson') assert.doesNotThrow(check);
             else assert.throws(check, /ai_preparation_invalid/u);
         } finally { await job.close(); }
+    }
+});
+
+const identity = (workerSha256: string): RedactionRuntimeIdentity => ({ schema: REDACTION_RUNTIME_SCHEMA, adapter: REDACTION_RUNTIME_ADAPTER,
+    model: REDACTION_RUNTIME_MODEL, revision: REDACTION_RUNTIME_REVISION, workerSha256, pythonSha256: 'b'.repeat(64),
+    files: REDACTION_RUNTIME_FILES, packages: REDACTION_RUNTIME_PACKAGES });
+function syntheticPool(extract: WarmGlinerPool['extract']): WarmGlinerPool {
+    return { extract, size: () => 1, closeAll: async () => assert.fail('a preparation must not close the pool') };
+}
+
+test('a pooled preparation exposes the runtime identity only when every batch observed the same one', async () => {
+    const same = identity('a'.repeat(64));
+    for (const [observed, expected] of [
+        [[same, identity('a'.repeat(64))], same], [[same, identity('c'.repeat(64))], null],
+        [[same, null], null], [[null, same], null], [[null, null], null],
+    ] as const) {
+        const pending = [...observed];
+        const pool = syntheticPool(async () => ({ spans: [], runtimeIdentity: pending.shift() ?? null }));
+        const plan = emissionPlan([emissionUnit('a '.repeat(4_000)), emissionUnit('b '.repeat(4_000))]);
+        const job = createContentPreparation(plan, { ...configuration, pool }, text => ({ text }));
+        try {
+            assert.deepEqual(readPreparedContent(await job.ready).redactionIdentity, expected);
+            assert.equal(pending.length, 0);
+        } finally { await job.close(); }
+    }
+});
+
+test('closing or aborting a pooled preparation cancels its extraction and waits for the pool', async () => {
+    for (const retirement of ['close', 'abort'] as const) {
+        const controller = new AbortController();
+        const started = Promise.withResolvers<void>();
+        let settled = false;
+        const pool = syntheticPool(async (_configuration, _text, signal) => {
+            assert.ok(signal);
+            const cancelled = Promise.withResolvers<void>();
+            signal.addEventListener('abort', () => cancelled.resolve());
+            started.resolve();
+            await cancelled.promise;
+            await new Promise(resolve => setTimeout(resolve, 20));
+            settled = true;
+            throw new Error('local_redaction_unavailable');
+        });
+        const job = createContentPreparation(emissionPlan([emissionUnit('Qay Zkey')]), { ...configuration, pool }, text => ({ text }), controller.signal);
+        const rejected = assert.rejects(job.ready, /ai_preparation_invalid/u);
+        await started.promise;
+        if (retirement === 'abort') controller.abort();
+        await job.close();
+        assert.equal(settled, true);
+        await rejected;
     }
 });

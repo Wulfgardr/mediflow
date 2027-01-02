@@ -5,26 +5,26 @@ import path from 'node:path';
 import test from 'node:test';
 import { createHash } from 'node:crypto';
 
-import { appendChatGptEgressAudit, evaluateAndAuditEgress, getEgressGateAuditPath } from './ai-egress-audit';
+import { appendChatGptEgressAudit, appendProviderEgressAudit, getEgressGateAuditPath } from './ai-egress-audit';
 
-test('appends a local hash-only egress audit record', () => {
+test('l’audit dei provider conserva capacità e impronta, mai il testo', () => {
     const previousDataDir = process.env.MEDIFLOW_DATA_DIR;
     const dataDir = mkdtempSync(path.join(os.tmpdir(), 'mediflow-egress-audit-'));
     process.env.MEDIFLOW_DATA_DIR = dataDir;
-    const text = 'Xdemo Zcase xdemo@example.invalid';
-
+    const payload = 'Xdemo Zcase xdemo@example.it';
     try {
-        const result = evaluateAndAuditEgress({
-            text,
-            lane: 'clinical',
-            knownIdentifiers: { names: ['Xdemo Zcase'] },
-        });
+        appendProviderEgressAudit({ payload, provider: 'anthropic', capability: 'dossier_step_entries', model: 'modello-sintetico', dataClass: 'pseudonymized' });
         const audit = readFileSync(getEgressGateAuditPath(), 'utf8');
-
-        assert.equal(result.status, 'closed_pending_redaction_lane');
         assert.doesNotMatch(audit, /Xdemo Zcase|xdemo@example\.it/);
-        assert.match(audit, /"payloadSha256":"[a-f0-9]{64}"/);
-        assert.match(audit, /"lane":"clinical"/);
+        const { timestamp, ...record } = JSON.parse(audit);
+        assert.equal(Number.isNaN(Date.parse(timestamp)), false);
+        assert.deepEqual(record, { payloadSha256: createHash('sha256').update(payload, 'utf8').digest('hex'), lane: 'dossier_step_entries',
+            provider: 'anthropic', model: 'modello-sintetico', dataClass: 'pseudonymized', status: 'sent' });
+        for (const capability of ['ocr', 'treatment_reasoning', 'unknown_cap', 'constructor', '', null, ['dossier_step_entries']]) {
+            assert.throws(() => Reflect.apply(appendProviderEgressAudit, undefined, [{ payload, provider: 'anthropic', capability, model: 'modello-sintetico', dataClass: 'synthetic' }]),
+                /Invalid egress audit/u);
+        }
+        assert.equal(readFileSync(getEgressGateAuditPath(), 'utf8'), audit);
     } finally {
         if (previousDataDir === undefined) delete process.env.MEDIFLOW_DATA_DIR;
         else process.env.MEDIFLOW_DATA_DIR = previousDataDir;

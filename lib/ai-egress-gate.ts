@@ -7,21 +7,10 @@ export type EgressGateStatus = 'allowed' | 'closed_pending_redaction_lane' | 'bl
 
 export type EgressEntityCounts = Record<string, number>;
 
-export interface EgressGateResult {
-    status: EgressGateStatus;
-    redactedText?: string;
-    entityCounts: EgressEntityCounts;
-    rehydrationMap?: Map<string, string>;
-}
-
 export interface EvaluateEgressInput {
     text: string;
     lane: string;
-    knownIdentifiers?: {
-        names?: readonly string[];
-        birthDates?: readonly string[];
-        identifiers?: readonly string[];
-    };
+    knownIdentifiers?: { names?: readonly string[] | undefined; birthDates?: readonly string[] | undefined; identifiers?: readonly string[] | undefined };
 }
 
 /** ADR 0033 e ADR 0077: nessun payload clinico narrativo lascia il dispositivo finche la lane neurale non e promossa. */
@@ -45,9 +34,10 @@ const DATE_REGEX = /\b(?:0[1-9]|[12]\d|3[01])\s*[/.\-]\s*(?:0[1-9]|1[0-2])\s*[/.
 const YEAR_FIRST_DATE_REGEX = /(?<!\d)(?:19|20)\d{2}([/.-])(?:0[1-9]|1[0-2])\1(?:0[1-9]|[12]\d|3[01])(?!\d)/g;
 const LOCAL_ENTITY_MAP: Readonly<Record<RedactionEntityType, string>> = {
     person: 'known_name', organization: 'organization', address: 'address', date: 'birth_date',
-    email: 'email', phone: 'phone', tax_id: 'codice_fiscale_candidate', identifier: 'document_name', other: 'patient_identifier',
+    email: 'email', phone: 'phone', tax_id: 'codice_fiscale_candidate', identifier: 'patient_identifier', other: 'patient_identifier',
 };
 const KNOWN_VALUE_SEPARATOR = '[\\s,.\\-\'’\\p{Cf}]{0,3}';
+const LINE_HYPHENATION = '(?:[-‐¬][ \\t]*\\r?\\n\\s*)?';
 const ACCENT_CLASSES: Readonly<Record<string, string>> = {
     a: '[aàáâãä]', e: '[eèéêë]', i: '[iìíîï]', o: '[oòóôõö]', u: '[uùúûü]', c: '[cç]', n: '[nñ]',
 };
@@ -60,22 +50,26 @@ export function egressIdentifierSpans(input: Pick<EvaluateEgressInput, 'text' | 
     const view = normalizeForIdentifierScan(input.text);
     const scanText = view.text;
     const matches: IdentifierMatch[] = [];
+    const add = (entity: string, start: number, end: number) => { matches.push({ ...view.mapSpan(start, end), entity }); };
     const redact = (entity: string, pattern: RegExp, predicate: (value: string, start: number, end: number) => boolean = () => true) => {
         for (const match of scanText.matchAll(pattern)) {
             const start = match.index, end = start + match[0].length;
-            if (predicate(match[0], start, end)) {
-                const mapped = view.mapSpan(start, end);
-                matches.push({ start: mapped.start, end: mapped.end, entity });
-            }
+            if (predicate(match[0], start, end)) add(entity, start, end);
         }
     };
     const uncovered = (entity: string, start: number, end: number) => {
         const mapped = view.mapSpan(start, end);
         return !matches.some((match) => match.entity === entity && mapped.start < match.end && match.start < mapped.end);
     };
+    const redactKnown = (entity: string, values: readonly string[] | undefined) => {
+        for (const [written, inverted] of (values ?? []).map((value) => knownValuePatterns(value))) {
+            if (written) redact(entity, written);
+            if (inverted && entity === 'known_name') redact(entity, inverted, (_value, start, end) => uncovered(entity, start, end));
+        }
+    };
 
     redact('patient_identifier', STP_ENI_REGEX);
-    for (const value of input.knownIdentifiers?.identifiers ?? []) redactKnownValue('patient_identifier', value, redact, uncovered);
+    redactKnown('patient_identifier', input.knownIdentifiers?.identifiers);
     redact('team', ITALIAN_TEAM_REGEX);
     redact('nre', NRE_REGEX, (value) => NRE_REGION_CODES.has(value.slice(0, 3)));
     redact('nosologico', NOSOLOGICO_REGEX);
@@ -91,19 +85,11 @@ export function egressIdentifierSpans(input: Pick<EvaluateEgressInput, 'text' | 
     redact('birth_date', YEAR_FIRST_DATE_REGEX);
 
     for (const match of birthDateMentions(scanText, birthDateDays(input.knownIdentifiers?.birthDates))) {
-        const mapped = view.mapSpan(match.index, match.index + match[0].length);
-        matches.push({ start: mapped.start, end: mapped.end, entity: 'birth_date' });
+        add('birth_date', match.index, match.index + match[0].length);
     }
-    for (const date of input.knownIdentifiers?.birthDates ?? []) {
-        redactKnownValue('birth_date', date, redact, uncovered);
-    }
-    for (const name of input.knownIdentifiers?.names ?? []) {
-        redactKnownValue('known_name', name, redact, uncovered);
-    }
-    for (const span of localIdentifierSpans(input.text, view)) {
-        if (matches.some((match) => span.start < match.end && match.start < span.end)) continue;
-        matches.push({ start: span.start, end: span.end, entity: LOCAL_ENTITY_MAP[span.type] });
-    }
+    redactKnown('birth_date', input.knownIdentifiers?.birthDates);
+    redactKnown('known_name', input.knownIdentifiers?.names);
+    for (const { start, end, type } of localIdentifierSpans(input.text, view)) matches.push({ start, end, entity: LOCAL_ENTITY_MAP[type] });
 
     const spans: IdentifierMatch[] = [];
     for (const match of matches.sort((a, b) => a.start - b.start || b.end - a.end)) {
@@ -117,37 +103,6 @@ export function egressIdentifierSpans(input: Pick<EvaluateEgressInput, 'text' | 
     return spans;
 }
 
-export function evaluateEgress(input: EvaluateEgressInput): EgressGateResult {
-    const entityCounts: EgressEntityCounts = {};
-    const rehydrationMap = new Map<string, string>();
-    const tokensByEntity = new Map<string, Map<string, string>>();
-    let redactedText = '', cursor = 0;
-    for (const { start, end, entity } of egressIdentifierSpans(input)) {
-        const value = input.text.slice(start, end);
-        let tokens = tokensByEntity.get(entity);
-        if (!tokens) {
-            tokens = new Map<string, string>();
-            tokensByEntity.set(entity, tokens);
-        }
-        let token = tokens.get(value);
-        if (!token) {
-            token = `{{${tokenLabel(entity)}_${tokens.size + 1}}}`;
-            tokens.set(value, token);
-            rehydrationMap.set(token, value);
-        }
-        entityCounts[entity] = (entityCounts[entity] ?? 0) + 1;
-        redactedText += input.text.slice(cursor, start) + token;
-        cursor = end;
-    }
-    redactedText += input.text.slice(cursor);
-    return {
-        status: 'closed_pending_redaction_lane',
-        redactedText,
-        entityCounts,
-        rehydrationMap,
-    };
-}
-
 export function rehydrate(text: string, rehydrationMap: ReadonlyMap<string, string>): string {
     return text.replace(/\{\{[A-Z_]+_[0-9]+\}\}/gu, token => rehydrationMap.get(token) ?? token);
 }
@@ -156,21 +111,12 @@ export function rehydrate(text: string, rehydrationMap: ReadonlyMap<string, stri
  * Un valore noto (nome, data, identificativo) viene cercato parola per parola, tollerando separatori,
  * apostrofi dritti o tipografici e accenti scritti o omessi; un nome di piu parole vale anche invertito.
  */
-function redactKnownValue(
-    entity: string,
-    value: string,
-    redact: (entity: string, pattern: RegExp, predicate?: (value: string, start: number, end: number) => boolean) => void,
-    uncovered: (entity: string, start: number, end: number) => boolean,
-): void {
-    const tokens = value.split(/[\s,]+/u).filter(Boolean)
+function knownValuePatterns(value: string): RegExp[] {
+    const tokens = normalizeForIdentifierScan(value).text.split(/[\s,]+/u).filter(Boolean)
         .map((token) => token.split(/[.\-'’\p{Cf}]+/u).filter(Boolean).map(foldWord).join(KNOWN_VALUE_SEPARATOR))
         .filter(Boolean);
-    if (!tokens.length) return;
-    const pattern = (order: readonly string[]) => new RegExp(`(?<![\\p{L}\\p{N}])${order.join(KNOWN_VALUE_SEPARATOR)}(?![\\p{L}\\p{N}])`, 'giu');
-    redact(entity, pattern(tokens));
-    if (tokens.length > 1 && entity === 'known_name') {
-        redact(entity, pattern([...tokens].reverse()), (_value, start, end) => uncovered(entity, start, end));
-    }
+    return [tokens, [...tokens].reverse()].slice(0, tokens.length)
+        .map((order) => new RegExp(`(?<![\\p{L}\\p{N}])${order.join(KNOWN_VALUE_SEPARATOR)}(?![\\p{L}\\p{N}])`, 'giu'));
 }
 
 function foldWord(word: string): string {
@@ -178,24 +124,7 @@ function foldWord(word: string): string {
         if (/\p{M}/u.test(character)) return [];
         const accentClass = ACCENT_CLASSES[character.toLowerCase()];
         return [accentClass ? `${accentClass}\\p{M}?` : escapeRegExp(character)];
-    }).join('');
-}
-
-function tokenLabel(entity: string): string {
-    return {
-        address: 'INDIRIZZO',
-        birth_date: 'DATA_NASCITA',
-        codice_fiscale: 'CF',
-        codice_fiscale_candidate: 'CF_CANDIDATO',
-        document_name: 'DOCUMENTO',
-        email: 'EMAIL',
-        known_name: 'PERSONA',
-        nosologico: 'NOSOLOGICO',
-        nre: 'NRE',
-        organization: 'STRUTTURA',
-        phone: 'TELEFONO',
-        team: 'TEAM',
-    }[entity] ?? entity.toUpperCase();
+    }).join(LINE_HYPHENATION);
 }
 
 function escapeRegExp(value: string): string {
