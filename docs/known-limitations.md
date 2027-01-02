@@ -259,8 +259,8 @@ La 0.8.5 collega quattro percorsi generativi al Fabric:
 Tutti producono proposte con disposition `proposal_only`. Le anteprime
 mostrano ricevuta, provenienza e validità del contesto al momento dell'uso,
 ma queste informazioni non concedono autorità. Nessuno dei percorsi applica
-diagnosi, terapie o altri dati clinici. Ollama e ATHENA/MLX sono provider locali
-assegnati a funzioni specifiche: non vi sono un provider generico o un ripiego
+diagnosi, terapie o altri dati clinici. Ollama è il provider locale
+assegnato a funzioni specifiche: non vi sono un provider generico o un ripiego
 silenzioso, e trovare un processo disponibile non equivale a dimostrarne la
 prontezza per l'uso clinico.
 

@@ -500,9 +500,12 @@ canale ha una guardia propria:
 - ChatGPT ordinario richiede permesso, consenso ed evidenza valida
   dell’oscuramento. Senza questa evidenza l’invio viene negato
   (`lib/chatgpt-execution/ordinary-egress-chokepoint.ts`).
-- OpenAI e Anthropic sono spenti a ogni avvio. Accettano solo tre documenti
-  sintetici, con conferma per ogni invio, finché il modello non ha una misura
+- In Impostazioni, OpenAI e Anthropic sono spenti a ogni avvio. Accettano solo tre
+  documenti sintetici, con conferma per ogni invio, finché il modello non ha una misura
   clinica ([ADR 0213](docs/adr/0213-lettura-sintesi-e-contesto-dei-documenti.md)).
+- La prova amministrativa `app/api/system/cloud-provider-probe` è separata: si
+  abilita dall'ambiente dell'host, chiede un intento per ogni chiamata e invia
+  solo un testo fisso non clinico.
 - Gli agenti collegati operano entro il mandato del medico
   ([ADR 0190](docs/adr/0190-mandato-agenti-e-cassetta-della-visita.md)).
 

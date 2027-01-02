@@ -58,7 +58,9 @@ Se il medico chiede «Apri conferma visita», chiama
 Comunica che il piano si legge e si conferma nel riquadro MediFlow. Conserva
 il riferimento restituito. A «Esito conferma», chiama
 `mediflow_esito_conferma_visita` con lo stesso visitId e il riferimento.
-Leggi `outcome.stato`. Con `registrata` comunica l'applicazione e i conteggi;
+Leggi `outcome.stato`. Con `registrata` comunica l'applicazione e i conteggi, con
+`giaInScheda` a parte; se i conteggi mancano, di' che la visita risulta
+registrata e di controllare la scheda;
 se ci sono correzioni, vale ciò che è in scheda. Con `in_attesa` o `parziale`
 il medico conclude in «Da decidere». Con `scartata` dillo e fermati. Con
 `sostituita` indica la visita che la sostituisce. Con `incompleta` usa

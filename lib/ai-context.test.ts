@@ -746,7 +746,8 @@ test('buildPatientInsightContext dichiara la fonte in contrasto rimasta fuori pe
         const snapshot = await buildPatientInsightContext('patient-1');
 
         assert.ok(!snapshot.prompt.includes('profilo-cronico.pdf'));
-        assert.match(snapshot.limitations.join('\n'), /in possibile contrasto con fonti piu recenti restano fuori dal contesto AI per il budget/);
+        assert.match(snapshot.limitations.join('\n'), /in possibile contrasto con altre fonti restano fuori dal contesto AI per il budget/);
+        assert.doesNotMatch(snapshot.limitations.join('\n'), /sono stati mantenuti/);
     } finally {
         restore();
     }

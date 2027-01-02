@@ -8,6 +8,7 @@ import {
 } from '@/lib/ai-providers/base-url';
 import {
     buildObservabilitySnapshot,
+    enabledFunctionModels,
     observeHomeBaseConfiguration,
     observeLocalOllamaTags,
     observeVenue,
@@ -22,11 +23,10 @@ import {
 import { logServerWarning } from '@/lib/server-error-log';
 import { requireSessionOrLocalToken, unauthorizedResponse } from '@/lib/security/server-auth';
 
-function enabledModels(): string[] {
+function enabledModels(): string[] | null {
     try {
-        return functionModelPreferencesService.read().functions.filter(({ id, enabled }) => enabled && id !== 'treatment_reasoning')
-            .map(({ options, defaultModelOptionId }) => options.find(({ modelOptionId }) => modelOptionId === defaultModelOptionId)?.label ?? '');
-    } catch (error) { logServerWarning('Fabric observability: function models', error); return ['']; }
+        return enabledFunctionModels(functionModelPreferencesService.read().functions);
+    } catch (error) { logServerWarning('Fabric observability: function models', error); return null; }
 }
 
 async function observeLocalProcess(rawBaseUrl: string): Promise<VenueObservation> {

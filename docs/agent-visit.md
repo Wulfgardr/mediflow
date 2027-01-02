@@ -2,7 +2,7 @@
 
 Il client deposita una visita cifrata nella cassetta di MediFlow. La ricevuta
 conferma il deposito. La scheda Web sbloccata verifica l’identità nei PDF e
-mostra la visita in «In arrivo». Nota, trascrizione, PDF, terapie,
+mostra la visita in «Da decidere». Nota, trascrizione, PDF, terapie,
 prestazioni, diagnosi, esenzioni ed osservazioni entrano in cartella solo con
 il gesto del medico ([ADR 0195](./adr/0195-materiale-dell-agente-dopo-il-gesto-del-medico.md)).
 
@@ -94,7 +94,7 @@ cifrata. Quando la scheda è sbloccata, MediFlow controlla le visite in attesa
 e verifica che il codice fiscale dei PDF coincida con un’unica scheda.
 Nei depositi con codice, CF discordanti, mancanti o ambigui bloccano la visita.
 
-In «In arrivo» puoi leggere nota e trascrizione, aprire i PDF, confrontare i
+In «Da decidere» puoi leggere nota e trascrizione, aprire i PDF, confrontare i
 dati della scheda con le proposte e applicare una visita o tutte quelle senza
 dubbi. Nulla della visita entra in cartella prima di questo gesto o della
 conferma nativa.

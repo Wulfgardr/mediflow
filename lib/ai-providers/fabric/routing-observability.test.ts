@@ -4,6 +4,7 @@ import { FabricPolicyError } from './contract.ts';
 import {
     buildObservabilitySnapshot,
     observeHomeBaseConfiguration,
+    enabledFunctionModels,
     observeLocalOllamaTags,
     observeRequestedVenue,
     observeVenue,
@@ -116,6 +117,17 @@ test('un servizio che risponde senza modelli locali non è disponibile', () => {
         }
     }
     assert.equal(observeLocalOllamaTags({ models: [localTag('synthetic-local'), remote] }, ['synthetic-remote:cloud']).reason, 'configured_model_missing');
+});
+
+test('preferenze illeggibili lasciano lo stato non verificato, senza accusare un modello', () => {
+    assert.deepEqual(observeLocalOllamaTags({ models: [localTag('synthetic-local')] }, null), { venue: 'local_process', state: 'unknown', reason: 'not_probed' });
+});
+
+test('contano solo i modelli scelti nelle funzioni accese', () => {
+    const row = { id: 'patient_insight', enabled: true, defaultModelOptionId: 'scelto', defaultSource: 'saved_preference', bindingState: 'current',
+        options: [{ modelOptionId: 'altro', label: 'synthetic-other', provider: 'ollama', state: 'unavailable' }, { modelOptionId: 'scelto', label: 'synthetic-local', provider: 'ollama', state: 'available_unqualified' }] } as const;
+    assert.deepEqual(enabledFunctionModels([row, { ...row, id: 'smart_import', enabled: false }, { ...row, id: 'treatment_reasoning' }]), ['synthetic-local']);
+    assert.deepEqual(enabledFunctionModels([{ ...row, defaultModelOptionId: 'assente' }]), ['']);
 });
 
 test('la disponibilità richiede installato ogni modello delle funzioni accese', () => {

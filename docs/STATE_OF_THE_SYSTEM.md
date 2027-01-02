@@ -244,8 +244,8 @@ ingressi applicativi distinti. Treatment Reasoning non è disponibile dalla
 coordina, l’Intelligence Fabric, permette scelte per funzione entro il catalogo
 e l’autorità dell’host; non rende intercambiabile qualunque modello. Ogni
 risultato è una proposta con ricevuta, provenienza e validità del contesto
-visibili, senza applicazione di dati clinici. Ollama e ATHENA/MLX hanno ambiti
-locali specifici e nessun fallback silenzioso. Il selettore guidato copre
+visibili, senza applicazione di dati clinici. Ollama ha un ambito
+locale specifico e nessun fallback silenzioso. Il selettore guidato copre
 cinque capability, filtra i profili, esegue prove sintetiche e attiva i binding
 in modo atomico con CAS e rollback, senza persistere segreti o qualificare da
 solo il runtime. I numeri dello smoke ATHENA e gli esiti F6/F7 sono conservati

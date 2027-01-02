@@ -168,6 +168,7 @@ test('la coda cerca i fatti della visita e non scorre il registro del medico', a
         const plans = await auditReadPlans(() => {
             readAgentCassetteIndex(f.database, f.actorRef, null); pendingAgentVisitCount(f.database, f.actorRef, f.generation, f.principal.agentRef);
             agentCassetteReviewStatus(f.database, readAgentCassette(f.database, f.visitId, f.actorRef)!);
+            f.run(() => f.store.open(f.principal, randomUUID(), f.anchor, f.visitId));
         });
         assert.ok(plans.length >= 6);
         for (const plan of plans) assert.match(plan, /^SEARCH .*audit_events_(?:subject|type)_idx/u);

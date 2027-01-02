@@ -57,7 +57,7 @@ export function sameDay(left: unknown, right: unknown): boolean { return clinica
 /** Posologia: «5mg» e «5 mg» coincidono, «5 mg» e «10 mg» no; ogni altra parola resta. */
 export function normalizeDosage(value: string | undefined | null): string {
     return collapse(value).toLocaleLowerCase('it-IT')
-        .replace(/(\d),(\d)/gu, '$1.$2')
+        .replace(/(?<![\d.,])[1-9]\d{0,2}(?:\.\d{3})+(?!\d|\.\d)/gu, withoutThousands).replace(/(\d),(\d)/gu, '$1.$2')
         .replace(/(\d)\s+(?=[a-zµμ%])/gu, '$1').replace(/(?<=\d)[µμ]g(?![\p{L}\d])/gu, 'mcg')
         .replace(/\s*\/\s*/gu, '/');
 }

@@ -83,14 +83,14 @@ export default function AiRolloutGuardNotice({
                             <span className="text-sm font-semibold text-slate-900 dark:text-white">{guard.model}</span>
                             <span className={cn('max-w-full rounded-full px-2 py-1 text-sm font-semibold',
                                 guard.status === 'rollback-required' ? 'bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-200' : 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-200',
-                            )}>{guard.status === 'rollback-required' ? 'Blocco richiesto' : 'In attesa di verifica'}</span>
+                            )}>{guard.status === 'rollback-required' ? 'Problemi segnalati' : 'In attesa di verifica'}</span>
                         </div>
                         <p className="mt-1 text-sm leading-6 text-slate-600 dark:text-slate-300">
                             Attività interessate: <span className="font-medium text-slate-800 dark:text-slate-100">{guard.lanes.map((lane) => ACTIVITY_LABELS[lane] ?? lane).join(', ')}</span>
                         </p>
                         {guard.blockerMessages.length > 0 ? (
                             <div className="mt-2 space-y-1 text-sm leading-6 text-slate-700 dark:text-slate-200">
-                                <p className="font-semibold">Motivi che impediscono di procedere, come riportati dalla verifica:</p>
+                                <p className="font-semibold">Motivi riportati dalla verifica:</p>
                                 {guard.blockerMessages.map((message, index) => <p key={`${index}-${message}`}>{message}</p>)}
                             </div>
                         ) : null}

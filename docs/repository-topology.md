@@ -38,8 +38,8 @@ topologia della 0.8.5, gli strumenti intelligenti rimangono perciò componenti
 facoltativi, governati localmente dall'host, con responsabilità distribuite
 tra queste aree:
 
-- `app/api/ai/{patient-insight,smart-import,document-synthesis,treatment-reasoning}/`
-  contiene gli adapter HTTP autenticati dei quattro smart path generativi;
+- `app/api/ai/{fabric,local-provider,models,smart-import}/` contiene gli adapter
+  HTTP autenticati delle funzioni intelligenti;
 - `lib/ai-providers/fabric/` contiene resolver, production root, lifecycle,
   receipt, selector guidato e binding atomici governati dall'host;
 - `lib/ai-providers/v2/` contiene contratto provider, secret broker, adapter

@@ -163,16 +163,15 @@ export function analyzeReviewedVisitSource(
     let otherNamed = false;
     let asked = false;
     let acknowledged = false;
-    const visitDoubt = says('wrongPatient', fold(text)) ? 'ambiguous_subject' : undefined;
+    const visitDoubt = turns.filter(({ turn }) => turn.speakerRole !== 'patient').some(({ turn }) => says('wrongPatient', fold(turn.text))) ? 'ambiguous_subject' : undefined;
     const readings = turns.flatMap(({ labelDoubt, turn: { text: said, turnIndex, speakerRole } }) => {
         const turnDoubt = labelDoubt ?? visitDoubt ?? (says('phoneCall', fold(said)) ? 'phone_call' : undefined);
         const asks = said.endsWith('?');
-        const acknowledges = says('acknowledgement', fold(said));
-        const keepsSubject = speakerRole === 'unknown' || asked || asks || acknowledges || (acknowledged && speakerRole === 'patient');
+        acknowledged = says('acknowledgement', fold(said)) || (acknowledged && speakerRole === 'patient');
+        const keepsSubject = speakerRole === 'unknown' || asked || asks || acknowledged;
         otherPerson &&= keepsSubject;
         otherNamed &&= keepsSubject;
         asked = asks;
-        acknowledged = acknowledges || (acknowledged && speakerRole === 'patient');
         return said.split(SENTENCE_BREAK).map(part => part.trim()).filter(Boolean).map((quote) => {
             const sentence = fold(quote).replace(/\s+/gu, ' ');
             const returns = otherNamed && says('returnsToOtherPerson', sentence);
