@@ -166,6 +166,18 @@ test('i segnaposto contraffatti nel testo di origine vengono rifiutati', () => {
     }
 });
 
+test('numero dettato nel parlato e durata inglese in follow-up sono gestiti correttamente', () => {
+    const spoken = 'chiamo per il numero tre quattro sette otto uno due tre quattro cinque sei';
+    const session = createRedactionSession();
+    try {
+        const prepared = session.prepare({ text: spoken, entities: [] });
+        assert.doesNotMatch(prepared.redactedText, /tre quattro sette/u);
+        assert.equal(prepared.rehydrate(prepared.redactedText), spoken);
+    } finally { session.close(); }
+    assert.equal(prepare('Crohn’s disease in remission, follow-up in 3 months.', [['3 months', 'date']]),
+        'Crohn’s disease in remission, follow-up in 3 months.');
+});
+
 test('testi lunghi e ripetitivi restano in tempo utile', () => {
     const start = performance.now();
     for (const unit of ['Vive a casa senza ', 'senza ', 'Via Prova ', 'IT60 ', '/home/', 'malattia di ', 'detto Il ', 'nato il due ', 'casa e a ', 'A1 ']) {

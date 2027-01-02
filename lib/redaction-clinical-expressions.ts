@@ -20,7 +20,7 @@ const scaleMaximum: Readonly<Record<string, number>> = { katz: 6, tinetti: 28, b
 const eponymDiagnosis = String.raw`(?:diagnosi di|affett[oa] da) (?:Parkinson|Alzheimer|Crohn)${modifier}`;
 const medication = /(?:vitamina D3|metformina|ramipril|paracetamolo|levodopa) [0-9]{1,4}(?:[.,][0-9]{1,2})? (?:mg|mcg|UI)(?: (?:una volta|due volte|tre volte) al giorno)?/iu;
 const amount = String.raw`(?:\d{1,3}|un[oa']?|due|tre|quattro|cinque|sei|sette|otto|nove|dieci|dodici|quindici|venti|trenta|alcun[ie]|poch[ie]|qualche|divers[ie]|a|one|two|three|four|five|six|seven|eight|nine|ten|twelve|several|few)`;
-const relative = new RegExp(String.raw`(?<![\p{L}\p{N}])(?<!(?:\bborn|nat[oaie])\s+)((?:da|per|tra|fra|ogni|entro|dopo|for|since|every|within|nell[ei]\s+ultim[ei]|negli\s+ultimi)\s+(?:(?:circa|almeno|oltre|about)\s+)?${amount}(?:\s*(?:[-–]|o|a|or|to)\s*${amount})?\s+(?:or[ae]|giorn[oi]|settiman[ae]|mes[ei]|ann[oi]|hours?|days?|weeks?|months?|years?))(?![\p{L}\p{N}]|\s+(?:di\s+(?:vita|età)|of\s+(?:age|life)|old))`, 'giu');
+const relative = new RegExp(String.raw`(?<![\p{L}\p{N}])(?<!(?:\bborn|nat[oaie])\s+)((?:da|per|tra|fra|ogni|entro|dopo|for|since|every|within|in|after|nell[ei]\s+ultim[ei]|negli\s+ultimi)\s+(?:(?:circa|almeno|oltre|about)\s+)?${amount}(?:\s*(?:[-–]|o|a|or|to)\s*${amount})?\s+(?:or[ae]|giorn[oi]|settiman[ae]|mes[ei]|ann[oi]|hours?|days?|weeks?|months?|years?))(?![\p{L}\p{N}]|\s+(?:di\s+(?:vita|età)|of\s+(?:age|life)|old))`, 'giu');
 const clauseStart = String.raw`(?:^|[;,.!?\n])[ \t]*`;
 const clauseEnd = String.raw`(?=[ \t]*(?:[;,.!?\n]|$))`;
 const clinicalLead = String.raw`(?:${clauseStart}|(?<=\b(?:affett[oa] da|soffre di|in terapia con|diagnosi di|diagnosi:|paziente con|valutat[oa] con))[ \t]+)`;
