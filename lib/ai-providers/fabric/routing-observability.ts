@@ -1,7 +1,9 @@
 import { z } from 'zod';
 import { isInstalledOllamaModel } from '../../installed-ollama-models';
 import { isLocalOllamaModelDescriptor } from '../ollama-locality';
-import { FABRIC_VENUES, FabricPolicyError, type FabricVenue } from './contract';
+import { FABRIC_VENUES, FabricPolicyError, VENUE_OBSERVATION_STATES, type FabricVenue, type VenueObservationState } from './contract';
+
+export { VENUE_OBSERVATION_STATES, type VenueObservationState } from './contract';
 
 export const VENUE_OBSERVATION_REASONS = Object.freeze([
     'target_invalid',
@@ -15,8 +17,6 @@ export const VENUE_OBSERVATION_REASONS = Object.freeze([
 ] as const);
 
 export type VenueObservationReason = typeof VENUE_OBSERVATION_REASONS[number];
-export const VENUE_OBSERVATION_STATES = ['available', 'degraded', 'offline', 'unknown'] as const;
-export type VenueObservationState = typeof VENUE_OBSERVATION_STATES[number];
 
 export type VenueObservation = Readonly<{
     venue: FabricVenue;

@@ -1684,10 +1684,6 @@
   "lib/ai-providers/fabric/candidate-router.test.ts": {
     "type-assertion": 7
   },
-  "lib/ai-providers/fabric/candidate-router.ts": {
-    "exact-optional-property-types": 1,
-    "type-assertion": 4
-  },
   "lib/ai-providers/fabric/catalog.ts": {
     "type-assertion": 1
   },
@@ -1698,9 +1694,6 @@
   "lib/ai-providers/fabric/clinical-interaction.test.ts": {
     "no-unchecked-indexed-access": 1,
     "type-assertion": 4
-  },
-  "lib/ai-providers/fabric/clinical-interaction.ts": {
-    "type-assertion": 7
   },
   "lib/ai-providers/fabric/contract.ts": {
     "type-assertion": 2
@@ -1904,9 +1897,6 @@
   "lib/ai-providers/fabric/onboarding.test.ts": {
     "type-assertion": 3
   },
-  "lib/ai-providers/fabric/onboarding.ts": {
-    "type-assertion": 3
-  },
   "lib/ai-providers/fabric/patient-insight-atomic-lease.test.ts": {
     "type-assertion": 2
   },
@@ -1995,14 +1985,11 @@
     "type-assertion": 1
   },
   "lib/ai-providers/fabric/provider-lifecycle-store.ts": {
-    "catch-discards-error": 5,
-    "type-assertion": 12
+    "catch-discards-error": 4,
+    "type-assertion": 1
   },
   "lib/ai-providers/fabric/provider-lifecycle.test.ts": {
     "type-assertion": 2
-  },
-  "lib/ai-providers/fabric/provider-lifecycle.ts": {
-    "type-assertion": 5
   },
   "lib/ai-providers/fabric/release-register-qualification.test.ts": {
     "no-unchecked-indexed-access": 37,
@@ -2018,7 +2005,7 @@
   },
   "lib/ai-providers/fabric/resolver.ts": {
     "catch-discards-error": 3,
-    "type-assertion": 7
+    "type-assertion": 2
   },
   "lib/ai-providers/fabric/routing-observability.test.ts": {
     "type-assertion": 2

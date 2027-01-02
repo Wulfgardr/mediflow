@@ -1,8 +1,5 @@
-import {
-    DETERMINISTIC_CAPABILITY_IDS,
-    GENERATIVE_CAPABILITY_IDS,
-    type FabricCapabilityId,
-} from './contract';
+import { isRecord } from '../../is-record';
+import { DETERMINISTIC_CAPABILITY_IDS, GENERATIVE_CAPABILITY_IDS, type FabricCapabilityId } from './contract';
 
 export const CLINICAL_INTERACTION_SCHEMA_VERSION = 'mediflow.ai.clinical-interaction.v1' as const;
 
@@ -76,24 +73,23 @@ export type ClinicalProposalInput = Readonly<{
     review?: unknown;
 }>;
 
-const CAPABILITY_IDS = new Set<string>([
-    ...GENERATIVE_CAPABILITY_IDS,
-    ...DETERMINISTIC_CAPABILITY_IDS,
-]);
-const UNCERTAINTY_LEVELS = new Set(['high', 'medium', 'low']);
-const PENDING_WORK_KINDS = new Set([
-    'results_pending',
-    'series_stalled',
-    'ocr_pending',
-    'manual_review',
+const CAPABILITY_IDS = Object.freeze([...GENERATIVE_CAPABILITY_IDS, ...DETERMINISTIC_CAPABILITY_IDS]);
+const UNCERTAINTY_LEVELS = Object.freeze(['high', 'medium', 'low'] as const);
+const PENDING_WORK_KINDS = Object.freeze(['results_pending', 'series_stalled', 'ocr_pending', 'manual_review'] as const);
+const OPEN_STATES: readonly ClinicalReviewState[] = Object.freeze(['pending', 'clarification_requested', 'previewed'] as const);
+const ACTORS: readonly ClinicalReviewEvent['actor'][] = Object.freeze(['physician', 'application'] as const);
+const TRANSITIONS: ReadonlyMap<unknown, Readonly<{
+    from: readonly ClinicalReviewState[]; review: ClinicalReviewState; actors: readonly ClinicalReviewEvent['actor'][];
+}>> = new Map([
+    ['request_clarification', { from: ['pending'], review: 'clarification_requested', actors: ACTORS }],
+    ['preview', { from: ['pending', 'clarification_requested'], review: 'previewed', actors: ['physician'] }],
+    ['accept', { from: ['previewed'], review: 'accepted', actors: ['physician'] }],
+    ['reject', { from: OPEN_STATES, review: 'rejected', actors: ['physician'] }],
+    ['supersede', { from: OPEN_STATES, review: 'superseded', actors: ['application'] }],
 ]);
 
 function reject(code: ClinicalInteractionErrorCode): never {
     throw new ClinicalInteractionError(code);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null;
 }
 
 function isNonEmptyString(value: unknown): value is string {
@@ -101,158 +97,68 @@ function isNonEmptyString(value: unknown): value is string {
 }
 
 export function declareUncertainty(value: unknown): ClinicalUncertainty {
-    const level = typeof value === 'string' ? value.trim().toLowerCase() : '';
-    if (UNCERTAINTY_LEVELS.has(level)) {
-        return Object.freeze({ level: level as ClinicalUncertainty['level'], source: 'declared' });
-    }
-    return Object.freeze({ level: 'low', source: 'degraded_default' });
+    const declared = typeof value === 'string' ? value.trim().toLowerCase() : '';
+    const level = UNCERTAINTY_LEVELS.find(item => item === declared);
+    return Object.freeze(level ? { level, source: 'declared' } : { level: 'low', source: 'degraded_default' });
+}
+
+function fieldNames(raw: unknown): readonly string[] {
+    if (!Array.isArray(raw)) return reject('completeness_invalid');
+    return Object.freeze(Array.from<unknown, string>(raw, field => isNonEmptyString(field) ? field.trim() : reject('completeness_invalid')));
 }
 
 export function buildInputCompleteness(input: unknown): InputCompleteness {
-    if (!isRecord(input)
-        || !Array.isArray(input.unreadableFields)
-        || !Array.isArray(input.missingFields)) {
-        return reject('completeness_invalid');
-    }
-
-    // Normalizzazione trim prima di dedup e overlap: lo stesso campo logico
-    // circondato da spazi non puo' comparire in entrambe le liste.
-    const normalize = (raw: readonly unknown[]): string[] => {
-        const normalized: string[] = [];
-        for (const field of Array.from(raw)) {
-            if (!isNonEmptyString(field)) reject('completeness_invalid');
-            const trimmed = (field as string).trim();
-            if (trimmed.length === 0) reject('completeness_invalid');
-            normalized.push(trimmed);
-        }
-        return normalized;
-    };
-    const unreadableFields = normalize(input.unreadableFields);
-    const missingFields = normalize(input.missingFields);
-    const unreadable = new Set<string>();
-    const missing = new Set<string>();
-
-    for (const field of unreadableFields) {
-        if (unreadable.has(field)) reject('completeness_invalid');
-        unreadable.add(field);
-    }
-    for (const field of missingFields) {
-        if (missing.has(field) || unreadable.has(field)) {
-            reject('completeness_invalid');
-        }
-        missing.add(field);
-    }
-
-    return Object.freeze({
-        unreadableFields: Object.freeze(unreadableFields),
-        missingFields: Object.freeze(missingFields),
-    });
+    if (!isRecord(input)) return reject('completeness_invalid');
+    const unreadableFields = fieldNames(input.unreadableFields);
+    const missingFields = fieldNames(input.missingFields);
+    const distinct = new Set([...unreadableFields, ...missingFields]);
+    if (distinct.size !== unreadableFields.length + missingFields.length) return reject('completeness_invalid');
+    return Object.freeze({ unreadableFields, missingFields });
 }
 
 function freezeUncertainty(value: unknown): ClinicalUncertainty {
-    if (!isRecord(value)
-        || !UNCERTAINTY_LEVELS.has(value.level as string)
-        || (value.source !== 'declared' && value.source !== 'degraded_default')
-        || (value.source === 'degraded_default' && value.level !== 'low')) {
-        return reject('proposal_invalid');
-    }
-    return Object.freeze({
-        level: value.level as ClinicalUncertainty['level'],
-        source: value.source,
-    });
+    if (!isRecord(value)) return reject('proposal_invalid');
+    const level = UNCERTAINTY_LEVELS.find(item => item === value.level);
+    if (level && value.source === 'declared') return Object.freeze({ level, source: 'declared' });
+    if (level === 'low' && value.source === 'degraded_default') return Object.freeze({ level, source: 'degraded_default' });
+    return reject('proposal_invalid');
 }
 
 function freezePendingWork(value: unknown): readonly PendingWorkRef[] {
     if (!Array.isArray(value)) return reject('proposal_invalid');
-    const snapshot = Array.from(value);
-    const pendingWork: PendingWorkRef[] = [];
-
-    for (let index = 0; index < snapshot.length; index += 1) {
-        const item = snapshot[index];
-        if (!isRecord(item) || !PENDING_WORK_KINDS.has(item.kind as string) || !isRecord(item.sourceRef)) {
-            return reject('proposal_invalid');
-        }
+    return Object.freeze(Array.from<unknown, PendingWorkRef>(value, item => {
+        if (!isRecord(item) || !isRecord(item.sourceRef)) return reject('proposal_invalid');
+        const kind = PENDING_WORK_KINDS.find(known => known === item.kind);
         const { type, id } = item.sourceRef;
-        if (!isNonEmptyString(type) || (id !== null && typeof id !== 'string')) {
-            return reject('proposal_invalid');
-        }
-        pendingWork.push(Object.freeze({
-            kind: item.kind as PendingWorkRef['kind'],
-            sourceRef: Object.freeze({ type, id }),
-        }));
-    }
-    return Object.freeze(pendingWork);
+        if (!kind || !isNonEmptyString(type) || (id !== null && typeof id !== 'string')) return reject('proposal_invalid');
+        return Object.freeze({ kind, sourceRef: Object.freeze({ type, id }) });
+    }));
 }
 
 export function createClinicalProposal(input: ClinicalProposalInput): ClinicalProposal {
-    if (!isRecord(input)
-        || (input.schemaVersion !== undefined && input.schemaVersion !== CLINICAL_INTERACTION_SCHEMA_VERSION)
-        || typeof input.capability !== 'string'
-        || !CAPABILITY_IDS.has(input.capability)
-        // Un riferimento di provenienza e' null oppure una stringa reale:
-        // la stringa vuota non e' un riferimento.
-        || (input.provenanceRef !== null
-            && (typeof input.provenanceRef !== 'string' || input.provenanceRef.trim().length === 0))
-        || (input.review !== undefined && input.review !== 'pending')) {
-        return reject('proposal_invalid');
-    }
-
+    if (!isRecord(input)) return reject('proposal_invalid');
+    const { schemaVersion = CLINICAL_INTERACTION_SCHEMA_VERSION, provenanceRef, review = 'pending' } = input;
+    const capability = CAPABILITY_IDS.find(id => id === input.capability);
+    if (!capability || schemaVersion !== CLINICAL_INTERACTION_SCHEMA_VERSION || review !== 'pending'
+        || (provenanceRef !== null && !isNonEmptyString(provenanceRef))) return reject('proposal_invalid');
     return Object.freeze({
-        schemaVersion: CLINICAL_INTERACTION_SCHEMA_VERSION,
-        capability: input.capability as FabricCapabilityId,
-        provenanceRef: input.provenanceRef,
+        schemaVersion,
+        capability,
+        provenanceRef,
         uncertainty: freezeUncertainty(input.uncertainty),
         completeness: buildInputCompleteness(input.completeness),
         pendingWork: freezePendingWork(input.pendingWork),
-        review: 'pending',
+        review,
     });
 }
 
-function definedTransition(
-    state: ClinicalReviewState,
-    event: ClinicalReviewEvent['type'],
-): { readonly review: ClinicalReviewState; readonly actor: ClinicalReviewEvent['actor'] | null } | null {
-    if (state === 'pending' && event === 'request_clarification') {
-        return { review: 'clarification_requested', actor: null };
-    }
-    if ((state === 'pending' || state === 'clarification_requested') && event === 'preview') {
-        return { review: 'previewed', actor: 'physician' };
-    }
-    if (state === 'previewed' && event === 'accept') {
-        return { review: 'accepted', actor: 'physician' };
-    }
-    if ((state === 'pending' || state === 'clarification_requested' || state === 'previewed')
-        && event === 'reject') {
-        return { review: 'rejected', actor: 'physician' };
-    }
-    if ((state === 'pending' || state === 'clarification_requested' || state === 'previewed')
-        && event === 'supersede') {
-        return { review: 'superseded', actor: 'application' };
-    }
-    return null;
-}
-
-export function advanceClinicalReview(
-    proposal: ClinicalProposal,
-    event: ClinicalReviewEvent,
-): ClinicalProposal {
-    const transition = definedTransition(proposal.review, event.type);
-    if (!transition) return reject('transition_invalid');
-    // L'attore deve appartenere al vocabolario anche dove la transizione non
-    // lo vincola: i tipi non sono enforcement runtime.
-    if (event.actor !== 'physician' && event.actor !== 'application') {
-        return reject('actor_forbidden');
-    }
-    if (transition.actor !== null && event.actor !== transition.actor) {
-        return reject('actor_forbidden');
-    }
-    if (event.type === 'accept') {
-        if (event.uncertaintyAcknowledged !== true) {
-            return reject('uncertainty_not_acknowledged');
-        }
-        if (proposal.provenanceRef === null || proposal.provenanceRef.trim().length === 0) {
-            return reject('provenance_missing');
-        }
+export function advanceClinicalReview(proposal: ClinicalProposal, event: ClinicalReviewEvent): ClinicalProposal {
+    const transition = TRANSITIONS.get(event.type);
+    if (!transition?.from.includes(proposal.review)) return reject('transition_invalid');
+    if (!transition.actors.includes(event.actor)) return reject('actor_forbidden');
+    if (transition.review === 'accepted') {
+        if (event.uncertaintyAcknowledged !== true) return reject('uncertainty_not_acknowledged');
+        if (!isNonEmptyString(proposal.provenanceRef)) return reject('provenance_missing');
     }
     return Object.freeze({ ...proposal, review: transition.review });
 }

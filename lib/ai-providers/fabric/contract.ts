@@ -68,6 +68,9 @@ export type FabricAvailabilityDisposition =
 export const FABRIC_VENUES = Object.freeze(['local_process', 'home_base', 'on_device', 'cloud'] as const);
 export type FabricVenue = typeof FABRIC_VENUES[number];
 
+export const VENUE_OBSERVATION_STATES = ['available', 'degraded', 'offline', 'unknown'] as const;
+export type VenueObservationState = typeof VENUE_OBSERVATION_STATES[number];
+
 export const EGRESS_PROFILE_VERSION = 'mediflow.ai.egress-profile.v1' as const;
 
 export type EgressProfileId = 'local_only' | 'cloud_authorized_redacted';
