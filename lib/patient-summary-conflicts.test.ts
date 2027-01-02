@@ -3,19 +3,18 @@ import test from 'node:test';
 import { AGENT_DOSAGE_NOT_STATED, THERAPY_NOT_RECENT } from './agent-visit-review-labels';
 import type { Therapy } from './db';
 import { documentProvenance } from './patient-summary-provenance';
-import { sameDosage } from './domain/documents/dossier-clinical-equality';
 import { documentConflicts } from './patient-summary-conflicts';
 import type { DocumentFactView, DocumentProvenance, SummaryDocumentSource } from './patient-summary-provenance';
 
 const day = new Date('2026-11-01T12:00:00Z');
 const stored: Therapy = { id: 'terapia', patientId: 'paziente-sintetico', drugName: 'Ramipril', atc: 'C09AA05', dosage: '5 mg 1 cp al mattino', status: 'active', startDate: day, createdAt: day, version: 1 };
-function disagreement(values: Record<string, string>) {
+function disagreement(values: Record<string, string>, dosage = stored.dosage) {
     const source: SummaryDocumentSource = { kind: 'document', attachmentId: 'documento', name: 'sintetico.pdf', page: 1, step: null };
     const fact: DocumentFactView = { factId: 'fatto', kind: 'therapy', decision: 'pending', negated: false, recordId: null, source,
         values: { atc: 'C09AA05', status: 'active', dosage: '5 mg 1 cp al mattino', ...values } };
     const document: DocumentProvenance = { attachmentId: 'documento', name: source.name, arrivedAt: day, documentDate: day, classification: null,
         readable: true, dossier: true, derived: [], facts: [fact], pendingFacts: 1 };
-    return documentConflicts({ ...documentProvenance('paziente-sintetico', []), documents: new Map([['documento', document]]) }, [stored], []).map(({ documentText }) => documentText);
+    return documentConflicts({ ...documentProvenance('paziente-sintetico', []), documents: new Map([['documento', document]]) }, [{ ...stored, dosage }], []).map(({ documentText }) => documentText);
 }
 
 test('la stessa dose scritta in modo diverso, o non indicata, non è un disaccordo', () => {
@@ -24,8 +23,8 @@ test('la stessa dose scritta in modo diverso, o non indicata, non è un disaccor
 });
 
 test('il punto delle migliaia e la virgola decimale non si confondono', () => {
-    for (const [left, right] of [['1.000 mg', '1000 mg'], ['2.500 mg', '2500mg'], ['2,5 mg', '2.5 mg'], ['0,125 mg', '0.125 mg']] as const) assert.ok(sameDosage(left, right), left);
-    for (const [left, right] of [['2.500 mg', '2,500 mg'], ['1.000 mg', '1,000 mg'], ['1.250 mg', '1,25 mg']] as const) assert.ok(!sameDosage(left, right), left);
+    for (const [left, right] of [['1.000 mg', '1000 mg'], ['2.500 mg', '2500mg'], ['2,5 mg', '2.5 mg'], ['0,125 mg', '0.125 mg']] as const) assert.deepEqual(disagreement({ dosage: left }, right), [], left);
+    for (const [left, right] of [['2.500 mg', '2,500 mg'], ['1.000 mg', '1,000 mg'], ['1.250 mg', '1,25 mg']] as const) assert.deepEqual(disagreement({ dosage: left }, right), [left]);
 });
 
 test('uno stato dedotto dall’età del documento non viene attribuito al documento', () => {

@@ -772,7 +772,7 @@ test('frasi che cambiano dose, persona o intenzione non diventano terapie o misu
         'Un signore del mio palazzo prende ramipril 5 mg', 'Un mio amico prende ramipril 5 mg', 'Prende ramipril 5 mg. Ho sbagliato paziente', 'Metformina duecentocinquanta mg',
         'Ramipril 5 mg al giorno, anzi 10.', 'Ramipril 5 mg al giorno, mi correggo, 10', 'Ramipril 5 mg, o meglio 10', 'Metformina 500 mg la mattina e 1.000 la sera',
         'Metformina 1 compressa da 1.000', 'Ramipril 5 mg, controindicato', 'Ramipril 5 mg, da evitare', 'Evitare assolutamente ramipril 5 mg', 'Se sale la pressione diamo ramipril 5 mg',
-        'Ramipril 5 mg la mattina e 10 la sera', 'Ramipril 5 mg, intendevo 10', 'Pressione 130 su 80, anzi 150 su 90', 'Temperatura 38 virgola 5', 'Leviamo ramipril 5 mg', 'Lasciamo perdere ramipril 5 mg',
+        'Ramipril 5 mg la mattina e 10 la sera', 'Ramipril 5 mg la mattina e 2 la sera', 'Ramipril 5 mg, intendevo 10', 'Pressione 130 su 80, anzi 150 su 90', 'Temperatura 38 virgola 5', 'Leviamo ramipril 5 mg', 'Lasciamo perdere ramipril 5 mg',
         'Mia moglie ha la pressione alta. Le prendo la pressione ogni sera, pressione 150 su 90', 'Mia madre ha la febbre. Le prendo la temperatura, temperatura 38,5',
         'Accompagno mia madre. Prendo per lei ramipril 5 mg', 'Ramipril 5 mg è assolutamente controindicato', 'Iniziamo ramipril 5 mg solo se peggiora', 'Ramipril 5 mg. Scheda sbagliata', 'Potrebbe prendere ramipril 5 mg',
         'Ramipril 5 mg fino a ieri', 'In passato ramipril 5 mg', 'Ho confuso paziente, ramipril 5 mg', 'Paziente: Mio marito ha la pressione alta.\nMedico: Già.\nPaziente: Prende ramipril 5 mg.',

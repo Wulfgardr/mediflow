@@ -20,7 +20,7 @@ export function parseClinicalQuantity(raw: string | undefined | null): ClinicalQ
 }
 
 export const DOSE_AMOUNT = String.raw`[1-9]\d{0,2}(?:[.\s]\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?`;
-export const withoutThousands = (amount: string) => amount.replace(/(?<=^[1-9][\d.\s]*)[.\s](?=\d{3}(?!\d))/gu, '');
+export const withoutThousands = (dosage: string) => dosage.replace(/(?<![\d.,])[1-9]\d{0,2}(?:[.\s]\d{3})+(?!\d|\.\d)/gu, amount => amount.replace(/\D/gu, ''));
 const GRAMS = new RegExp(String.raw`(?<![\d.,])(${DOSE_AMOUNT})\s*(?:gr?|gramm[oi])(?![\p{L}\d])`, 'giu');
 export const hasUnusualGrams = (dose: string) => [...dose.matchAll(GRAMS)].some(([, amount = '']) =>
     Number(parseClinicalQuantity(withoutThousands(amount))?.value) > 100);
@@ -57,7 +57,7 @@ export function sameDay(left: unknown, right: unknown): boolean { return clinica
 /** Posologia: «5mg» e «5 mg» coincidono, «5 mg» e «10 mg» no; ogni altra parola resta. */
 export function normalizeDosage(value: string | undefined | null): string {
     return collapse(value).toLocaleLowerCase('it-IT')
-        .replace(/(?<![\d.,])[1-9]\d{0,2}(?:\.\d{3})+(?!\d|\.\d)/gu, withoutThousands).replace(/(\d),(\d)/gu, '$1.$2')
+        .replace(/(\d),(\d)/gu, '$1.$2')
         .replace(/(\d)\s+(?=[a-zµμ%])/gu, '$1').replace(/(?<=\d)[µμ]g(?![\p{L}\d])/gu, 'mcg')
         .replace(/\s*\/\s*/gu, '/');
 }

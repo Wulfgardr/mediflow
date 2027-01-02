@@ -1,6 +1,6 @@
 import type { Diagnosis, Therapy } from '@/lib/db';
 import { AGENT_DOSAGE_NOT_STATED, THERAPY_NOT_RECENT } from './agent-visit-review-labels';
-import { sameDosage } from './domain/documents/dossier-clinical-equality';
+import { sameDosage, withoutThousands } from './domain/documents/dossier-clinical-equality';
 import type { DocumentFactView, DocumentProvenance, ProvenanceIndex, SummaryDocumentSource } from './patient-summary-provenance';
 
 export type SummaryConflict = Readonly<{
@@ -30,7 +30,7 @@ function therapyDisagreement(fact: DocumentFactView, therapy: Therapy): string |
     const factDose = fact.values.dosage?.trim();
     const factStatus = fact.values.temporality?.endsWith(THERAPY_NOT_RECENT) ? undefined : THERAPY_STATUS[fact.values.status ?? ''];
     const parts: string[] = [];
-    if (factDose && factDose !== AGENT_DOSAGE_NOT_STATED && !sameDosage(factDose, therapy.dosage)) parts.push(factDose);
+    if (factDose && factDose !== AGENT_DOSAGE_NOT_STATED && !sameDosage(withoutThousands(factDose), withoutThousands(therapy.dosage))) parts.push(factDose);
     if (factStatus && factStatus !== therapy.status) parts.push(STATUS_TEXT[factStatus]);
     return parts.length ? parts.join(', ') : null;
 }
