@@ -61,6 +61,8 @@ const RETRACTIONS: readonly (readonly [Cue, Doubt, Recall])[] = [
     ['neverOrNoMore', 'negation_or_refusal', 'recentTherapies'],
     ['noLongerTaken', 'negation_or_refusal', 'therapies'],
 ];
+const VISIT_DOUBTS: readonly (readonly [Cue, Doubt])[] = [['wrongPatient', 'ambiguous_subject']];
+const TURN_DOUBTS: readonly (readonly [Cue, Doubt])[] = [['phoneCall', 'phone_call']];
 const REPORTERS: readonly (readonly [Cue, ReporterRole])[] = [['caregiverReport', 'caregiver'], ['patientReport', 'patient']];
 
 const fold = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
@@ -95,8 +97,7 @@ function drugPattern(atc: string, names: readonly string[]): DrugPattern {
 }
 
 function turnsOf(text: string, drugs: readonly DrugPattern[]) {
-    const drugName = alternatives(['(?!)', ...drugs.map(({ pattern }) => pattern.source)]);
-    const label = anyOf(['<turnLabel>']).replace('DRUG', () => drugName);
+    const label = anyOf(['<turnLabel>']).replace('DRUG', () => alternatives(['(?!)', ...drugs.map(({ pattern }) => pattern.source)]));
     const turnStart = new RegExp(String.raw`\n|(?<=[.!?;])(?!(?<=\b\p{L}\.)\p{L}\.)(?=${label})`, 'iu');
     const opening = new RegExp(`^${label}`, 'iu');
     const turns: Readonly<{ turn: SpokenTurn; labelDoubt: Doubt | undefined }>[] = [];
@@ -163,9 +164,9 @@ export function analyzeReviewedVisitSource(
     let otherNamed = false;
     let asked = false;
     let acknowledged = false;
-    const visitDoubt = turns.filter(({ turn }) => turn.speakerRole !== 'patient').some(({ turn }) => says('wrongPatient', fold(turn.text))) ? 'ambiguous_subject' : undefined;
+    const visitDoubts = turns.filter(({ turn }) => turn.speakerRole !== 'patient').flatMap(({ turn }) => matching(VISIT_DOUBTS, fold(turn.text)));
     const readings = turns.flatMap(({ labelDoubt, turn: { text: said, turnIndex, speakerRole } }) => {
-        const turnDoubt = labelDoubt ?? visitDoubt ?? (says('phoneCall', fold(said)) ? 'phone_call' : undefined);
+        const turnDoubt = labelDoubt ?? [...visitDoubts, ...matching(TURN_DOUBTS, fold(said))][0]?.[1];
         const asks = said.endsWith('?');
         acknowledged = says('acknowledgement', fold(said)) || (acknowledged && speakerRole === 'patient');
         const keepsSubject = speakerRole === 'unknown' || asked || asks || acknowledged;
