@@ -109,7 +109,7 @@ test('un elenco illeggibile non equivale a un servizio senza modelli', () => {
 });
 
 test('un servizio che risponde senza modelli locali non è disponibile', () => {
-    const remote = { ...localTag('synthetic-remote:cloud'), remote_host: 'https://synthetic.invalid', remote_model: 'synthetic-remote' };
+    const remote = { ...localTag('synthetic-remote:cloud'), remote_host: 'synthetic.invalid', remote_model: 'synthetic-remote' };
     for (const models of [[], [remote], [null, 'synthetic', { name: 'senza-digest', size: 42 }, { ...localTag('vuoto'), size: 0 }]]) {
         for (const configured of ['', 'synthetic-local']) {
             assert.deepEqual(observeLocalOllamaTags({ models }, configured), { venue: 'local_process', state: 'degraded', reason: 'no_local_models' });
@@ -119,7 +119,7 @@ test('un servizio che risponde senza modelli locali non è disponibile', () => {
 });
 
 test('la disponibilità richiede il modello scelto fra quelli installati', () => {
-    const payload = { models: [localTag('synthetic-local:latest'), { ...localTag('synthetic-other:8b'), model: '' }] };
+    const payload = { models: [localTag('synthetic-local:latest'), { ...localTag('synthetic-other:8b'), model: undefined }] };
     for (const configured of ['', '   ', 'synthetic-local', 'synthetic-local:latest', 'synthetic-other:8b']) {
         assert.deepEqual(observeLocalOllamaTags(payload, configured), { venue: 'local_process', state: 'available', reason: null });
     }
