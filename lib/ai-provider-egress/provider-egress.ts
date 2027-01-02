@@ -29,7 +29,7 @@ export type ProviderEgressSettingsChange =
     | Readonly<{ kind: 'withdraw' }>;
 
 type KnownIdentifiers = NonNullable<EvaluateEgressInput['knownIdentifiers']>;
-type RedactionEvidence = Parameters<typeof evaluateRedactionRuntimeEvidence>[0];
+type RedactionEvidence = Omit<Parameters<typeof evaluateRedactionRuntimeEvidence>[0], 'observed' | 'now'>;
 type RedactionProof = Readonly<{ engineId: string; promotionEvidenceRef: string | null }>;
 type Outgoing = Readonly<{ capability: ProviderEgressCapability; provider: ProviderEgressProvider; model: string; body: string; redactionProof: RedactionProof }>;
 export type ProviderEgressDenial = 'input_invalid' | 'provider_disabled' | 'identifiers_in_clear' | 'redaction_unproven'
@@ -117,7 +117,7 @@ const plain = (text: string) => text.normalize('NFKC').replace(/\p{Cf}/gu, '');
 const isRawMedia = (value: unknown) => typeof value === 'string' ? RAW_MEDIA.test(plain(value))
     : ArrayBuffer.isView(value) || [ArrayBuffer, SharedArrayBuffer, Blob].some((type) => value instanceof type);
 
-const NO_EVIDENCE: RedactionEvidence = Object.freeze({ validation: null, validationSha256: '', corpus: null, corpusSha256: '', rollout: null, observed: null, now: 0 });
+const NO_EVIDENCE: RedactionEvidence = Object.freeze({ validation: null, validationSha256: '', corpus: null, corpusSha256: '', rollout: null });
 type ProvenInput = Readonly<{ capability: ProviderEgressCapability; input: string; prepared: PreparedContent; redactionProof: RedactionProof; promotedUntil: number }>;
 const provenInputs = new WeakMap<PreparedContent, ProvenInput>();
 
@@ -135,7 +135,7 @@ export function createProviderEgressPreparation(task: Readonly<{ capability: Pro
         read.assertNoClearIdentifiers(input);
         const identity = parseRedactionRuntimeIdentity(read.redactionIdentity);
         if (!identity) return prepared;
-        const { status, identityDigest, expiresAt } = evaluateRedactionRuntimeEvidence({ ...redactionEvidence, observed: identity });
+        const { status, identityDigest, expiresAt } = evaluateRedactionRuntimeEvidence({ ...redactionEvidence, observed: identity, now: Date.now() });
         const [promotionEvidenceRef, promotedUntil] = status === 'valid' ? [identityDigest, Number(expiresAt)] : [null, 0];
         provenInputs.set(prepared, { capability, input, prepared, redactionProof: Object.freeze({ engineId: identity.adapter, promotionEvidenceRef }), promotedUntil });
         return prepared;

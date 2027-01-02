@@ -39,7 +39,7 @@ function inferenceWindows(text: string): readonly (readonly [number, number])[] 
         const cut = blank ? floor + blank[0].length : wholeCharacter(limit);
         windows.push([start, cut]);
         const overlap = Math.max(wholeCharacter(cut - 160), text.lastIndexOf(UNIT_SEPARATOR, cut - 1) + UNIT_SEPARATOR.length);
-        start = Math.max(overlap, overlap + text.slice(overlap - 1, cut).search(/\s/u));
+        start = Math.max(overlap, overlap + text.slice(overlap - 1, overlap + 80).search(/\s/u));
     }
     if (start < text.length) windows.push([start, text.length]);
     return windows;
@@ -209,8 +209,10 @@ export function createGlinerRedactionRunner(config: Readonly<{ pythonExecutable:
 }
 
 export type WarmGlinerPool = ReturnType<typeof createWarmGlinerPool>;
-export function createWarmGlinerPool({ idleTimeoutMs = 120_000 }: Readonly<{ idleTimeoutMs?: number }> = {}) {
-    type Worker = { key: string; runner: ReturnType<typeof createGlinerRedactionRunner>; idle?: ReturnType<typeof setTimeout> };
+export function createWarmGlinerPool({ idleTimeoutMs = 30_000, maxWorkerAgeMs = 600_000, maxRequestsPerWorker = 64 }: Readonly<{ idleTimeoutMs?: number; maxWorkerAgeMs?: number; maxRequestsPerWorker?: number }> = {}) {
+    const limits = [[idleTimeoutMs, 120_000], [maxWorkerAgeMs, 600_000], [maxRequestsPerWorker, 128]];
+    if (!Number.isInteger(maxRequestsPerWorker) || limits.some(([value, maximum]) => !isWithin(value, 1, maximum))) throw failure();
+    type Worker = { key: string; createdAt: number; requests: number; runner: ReturnType<typeof createGlinerRedactionRunner>; idle?: ReturnType<typeof setTimeout> };
     const warm = new Map<string, Worker>();
     const unclosed = new Set<Worker>();
     const turns = new Map<string, Promise<void>>();
@@ -243,13 +245,16 @@ export function createWarmGlinerPool({ idleTimeoutMs = 120_000 }: Readonly<{ idl
             try {
                 await Promise.race([previous, detached.promise]);
                 guard();
-                const worker = warm.get(key) ?? { key, runner: createGlinerRedactionRunner({ pythonExecutable, workerPath, modelDirectory }) };
+                const worker = warm.get(key) ?? { key, createdAt: Date.now(), requests: 0, runner: createGlinerRedactionRunner({ pythonExecutable, workerPath, modelDirectory }) };
                 warm.set(key, worker); unclosed.add(worker);
-                clearTimeout(worker.idle);
+                clearTimeout(worker.idle); worker.requests++;
                 try {
                     const spans = await worker.runner.extract(text, signal);
                     guard();
-                    worker.idle = setTimeout(() => { void retire(worker); }, idleTimeoutMs).unref();
+                    const remaining = worker.createdAt + maxWorkerAgeMs - Date.now();
+                    if (worker.requests >= maxRequestsPerWorker || remaining <= 0) await retire(worker);
+                    else worker.idle = setTimeout(() => { void retire(worker); }, Math.min(idleTimeoutMs, remaining)).unref();
+                    guard();
                     return Object.freeze({ spans, runtimeIdentity: readGlinerRuntimeObservation(worker.runner) });
                 } catch (cause) {
                     await retire(worker);

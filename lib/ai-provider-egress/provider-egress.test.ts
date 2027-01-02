@@ -161,8 +161,8 @@ test('minaccia 1: fetch riceve i byte riclassificati anche se il corpo del chiam
 const RUNNER = { pythonExecutable: '/synthetic/python', workerPath: '/synthetic/worker', modelDirectory: '/synthetic/model' };
 const clinicalRequest = (text: string, documentType: string | null = null): DossierStepEntriesRequest => ({
     schemaVersion: 'mediflow.dossier.step-entries.request.v1', sourceSha256: '0'.repeat(64), documentType, documentDate: null, steps: [{ ref: '1.1', text }] });
-type Evidence = Parameters<typeof evaluateRedactionRuntimeEvidence>[0];
-function evidence(generated = Date.now() - 1000, now = Date.now()): Evidence {
+type Evidence = Omit<Parameters<typeof evaluateRedactionRuntimeEvidence>[0], 'observed' | 'now'>;
+function evidence(generated = Date.now() - 1000): Evidence {
     const generatedAt = new Date(generated).toISOString();
     const corpus = [{ id: 'sintetico-1', inputText: 'Email: fixture@example.invalid', gold: { entities: [{ type: 'email', text: 'fixture@example.invalid', critical: true }],
         forbiddenTokens: ['fixture@example.invalid'] } }];
@@ -177,7 +177,7 @@ function evidence(generated = Date.now() - 1000, now = Date.now()): Evidence {
     const rollout = { generatedAt, lane: 'redaction', status: 'shadow-ready', currentState: 'shadow-ready', selectedModel: REDACTION_RUNTIME_MODEL, blockers: [],
         evidence: { fallbackWritten: true, licenseClear: true, owner: 'revisore-sintetico', maxAgeDays: 30, reportGeneratedAt: generatedAt },
         runtimeBinding: { validationSha256, identityDigest: redactionIdentityDigest(OBSERVED_IDENTITY) } };
-    return { validation, validationSha256, corpus, corpusSha256, rollout, observed: null, now };
+    return { validation, validationSha256, corpus, corpusSha256, rollout };
 }
 const preparation = (text: string, documentType: string | null = null, redactionEvidence: Evidence | undefined = evidence(), module = { createProviderEgressPreparation }) =>
     module.createProviderEgressPreparation({ capability: 'dossier_step_entries', request: clinicalRequest(text, documentType) }, RUNNER, undefined, undefined, redactionEvidence);
@@ -503,6 +503,22 @@ test('un corpo sintetico vale solo per il provider che lo ha registrato', async 
     assert.equal(calls.length, 0);
 });
 
+test('nessuno scambio fra documenti e provider sintetici raggiunge fetch', async () => {
+    enable('openai');
+    enable('anthropic');
+    const bodies = new Set<string>();
+    for (const document of SYNTHETIC_TRIAL_DOCUMENTS) for (const [from, to] of [['anthropic', 'openai'], ['openai', 'anthropic']] as const) {
+        const { input } = syntheticTrialInput(document);
+        const egress = sendable(prepareProviderEgress({ provider: from, input }));
+        const target = sendable(prepareProviderEgress({ provider: to, input }));
+        bodies.add(egress.body);
+        await assert.rejects(sendToProvider({ ...egress, provider: to }, sha256(egress.body)), { code: 'egress_changed' });
+        await assert.rejects(sendToProvider({ ...target, body: egress.body }, sha256(egress.body)), { code: 'egress_changed' });
+    }
+    assert.equal(bodies.size, 6);
+    assert.equal(calls.length, 0);
+});
+
 test('una capacità senza rotta viene negata per nome e non raggiunge mai fetch', async () => {
     enable();
     const egress = sendable(prepareProviderEgress({ provider: 'anthropic', input: synthetic() }));
@@ -582,7 +598,8 @@ test('identità GLiNER, evidenza di promozione, dichiarazione e misura si negano
     neural.mode = 'observed';
     const day = 86_400_000;
     const old = Date.now() - 31 * day;
-    const rejected: readonly Evidence[] = [{ ...evidence(), validationSha256: '0'.repeat(64) }, { ...evidence(), rollout: null }, evidence(old), evidence(old, old + day)];
+    const rejected: readonly Evidence[] = [{ ...evidence(), validationSha256: '0'.repeat(64) }, { ...evidence(), rollout: null }, evidence(old),
+        ...[old, Date.now() + 3 * 365 * day].map((generated) => ({ ...evidence(generated), observed: OBSERVED_IDENTITY, now: generated + day }))];
     assert.equal(await reason(unpromoted('Febbre.', measured), measured), 'redaction_not_promoted');
     for (const item of rejected) assert.equal(await reason(preparation('Febbre.', null, item, measured), measured), 'redaction_not_promoted');
     assert.equal(await reason(preparation('Febbre.')), 'declaration_missing');

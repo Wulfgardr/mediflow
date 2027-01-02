@@ -441,6 +441,14 @@ test('Mac runner finds an identifier whole at every position around a window bou
     } finally { await runner.close(); }
 });
 
+test('Mac runner keeps a name whole after a long run without blanks at the window boundary', onMac, async t => {
+    for (const run of [150, 155, 159, 200, 700]) for (const shift of [0, 5, 6, 11]) {
+        const text = 'a '.repeat(800).slice(0, 1_500 - run - shift - 1) + ' ' + '_'.repeat(run) + 'Xdema Zcase' + '_'.repeat(1_600);
+        const { offsets } = await windowed(t, text);
+        assert.deepEqual(offsets, found(text, 'Xdema Zcase'), `${run}/${shift}`);
+    }
+});
+
 test('Mac runner merges the same entity seen by two windows, keeping the higher confidence', onMac, async t => {
     const text = 'a '.repeat(700) + 'Yteno ' + 'a '.repeat(700);
     const { windows, spans } = await windowed(t, text);
@@ -595,6 +603,43 @@ test('Mac warm pool retires an idle worker and removes its private directory', o
     await pool.extract(worker.configuration, 'secondo');
     assert.equal(worker.directories().length, 2);
     await pool.closeAll();
+});
+
+test('warm pool rejects lifetime limits that are not finite, positive and capped', () => {
+    for (const value of [0, -1, Number.NaN, Infinity, 2_147_483_647]) for (const name of ['idleTimeoutMs', 'maxWorkerAgeMs', 'maxRequestsPerWorker']) {
+        assert.throws(() => createWarmGlinerPool({ [name]: value }), unavailable, `${name}=${value}`);
+    }
+    for (const options of [{ idleTimeoutMs: 120_001 }, { maxWorkerAgeMs: 600_001 }, { maxRequestsPerWorker: 129 }, { maxRequestsPerWorker: 1.5 }]) {
+        assert.throws(() => createWarmGlinerPool(options), unavailable);
+    }
+    createWarmGlinerPool({ idleTimeoutMs: 120_000, maxWorkerAgeMs: 600_000, maxRequestsPerWorker: 128 });
+});
+
+test('Mac warm pool recycles a worker after its last allowed request, even with a queue', onMac, async t => {
+    const worker = recordingWorker(t, "people[0]['confidence'] = os.getpid() / 10_000_000");
+    const pool = warmPool(t, { maxRequestsPerWorker: 2 });
+    const results = await Promise.all([1, 2, 3].map(() => pool.extract(worker.configuration, 'Yteno')));
+    const [first, second, third] = results.map(result => result.spans[0]?.confidence);
+    assert.ok(first && third);
+    assert.equal(first, second);
+    assert.notEqual(second, third);
+    assert.deepEqual(worker.directories().map(directory => existsSync(directory)), [false, true]);
+    await pool.closeAll();
+});
+
+test('Mac warm pool recycles a worker that outlives its maximum age, idle or busy', onMac, async t => {
+    const worker = recordingWorker(t, "time.sleep(0.1 if 'lento' in text else 0)");
+    const idle = warmPool(t, { maxWorkerAgeMs: 2_000 });
+    await idle.extract(worker.configuration, 'primo');
+    const pids = worker.requests().map(request => request.pid);
+    await until(() => idle.size() === 0 && worker.directories().every(directory => !existsSync(directory)));
+    await idle.extract(worker.configuration, 'secondo');
+    assert.equal(new Set([...pids, ...worker.requests().map(request => request.pid)]).size, 2);
+    await idle.closeAll();
+    const busy = warmPool(t, { maxWorkerAgeMs: 50 });
+    await busy.extract(worker.configuration, 'lento');
+    assert.equal(busy.size(), 0);
+    assert.ok(worker.directories().every(directory => !existsSync(directory)));
 });
 
 test('Mac warm pool closeAll stops running and queued work, then allows a fresh start', onMac, async t => {

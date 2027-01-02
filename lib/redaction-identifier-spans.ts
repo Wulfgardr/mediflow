@@ -43,8 +43,9 @@ const spokenEmail = new RegExp(`(?<![\\p{L}\\p{N}])${localPart}\\s+chiocciola\\s
 const spokenDigit = '(?:zero|uno|due|tre|quattro|cinque|sei|sette|otto|nove)';
 const spokenPhone = new RegExp(`(?<!\\p{L})(?:(?:più|piu)\\s+(?:trentanove|tre\\s+nove)\\s+)?(?:${spokenDigit}[\\s,.-]+){6,31}${spokenDigit}(?!\\p{L})`, 'giu');
 const unitAfter = /^\s*(?:mmhg|mg|mcg|µg|μg|g|kg|ml|dl|mmol|ui|bpm|%)(?!\p{L})/iu;
-const phoneContext = /\b(?:telefono|telefonico|cellulare|recapito|chiam(?:are|o)|numero|contatto)\b[^.;\r\n]{0,40}$/iu;
-export const documentFileName = /(?<![^\s"'<>()[\]{};,:])[^\s"'<>()[\]{};,:]+\.(?:pdf|docx?|xlsx?|csv|jpe?g|png|tiff?|dcm|xml|json|txt|rtf|od[tpfgsm]|hei[cf]|webp|bmp|gif|mp[34]|m4a|wav|ogg|opus|aac|mov|p7m|eml|msg)\b/giu;
+const phoneContext = /\b(?:telefono|telefonico|cellulare|recapito|chiam(?:are|o)|numero(?!\s+(?:di\s+(?!telefono|cellulare|fisso|casa|rete)|scariche|episodi|evacuazioni))|contatto)\b[^.;\r\n]{0,40}$/iu;
+const fileExtension = '\\.(?:pdf|docx?|xlsx?|csv|jpe?g|png|tiff?|dcm|xml|json|txt|rtf|od[tpfgsm]|hei[cf]|webp|bmp|gif|mp[34]|m4a|wav|ogg|opus|aac|mov|p7m|eml|msg)';
+export const documentFileName = new RegExp(String.raw`(?<![^\s"'<>()[\]{};,:])[^\s"'<>()[\]{};,:]+${fileExtension}\b`, 'giu');
 const placeCue = '(?:(?:trasferit[oa]|trasferisc(?:e|ono|o))\\s+(?:da|a|in)\\s+|(?:domiciliat[oaie]|resident[ei]|risied(?:e|ono)|abit(?:a|ano)|viv(?:e|ono))\\s+(?:a\\s+|nel\\s+comune\\s+di\\s+|in\\s+(?=(?:via|viale|piazza|corso|comune|città)\\b))|(?:luogo(?:\\s+di\\s+nascita)?|indirizzo|residenza|domicilio|comune(?:\\s+di\\s+nascita)?)\\s*:\\s*)';
 const clinicalStatement = '(?:e|ed|ma)\\s+(?:(?:non|poi)\\s+)?(?:assum\\p{L}*|esegu\\p{L}*|riferisc\\p{L}*|prosegu\\p{L}*|continua|prende|presenta|gestisce|segue|necessita|lamenta|nega)\\b';
 const careDepartment = /^(?:\p{L}+(?:logia|iatria)|medicina\b|chirurgia\b|ortopedia\b|terapia intensiva\b|pronto soccorso\b)/iu;
@@ -54,10 +55,10 @@ const place = new RegExp(`\\b${placeCue}([^\\r\\n;,.]+?)(?=\\s+(?:(?:con|per|dov
 const namedWord = String.raw`\p{Lu}[\p{L}\p{M}'’-]*`;
 const namedValue = String.raw`${namedWord}(?:[ \t]+(?:(?:di|de|del|della|dei|degli|da)[ \t]+)?${namedWord})*`;
 const named = String.raw`(?!(?:Dott|Dr|Sig|Prof)\b)${namedValue}(?![\p{L}\p{M}])`;
-const wrapped = String.raw`(?:[: \t]+|[: \t]?\r?\n[ \t]*)`;
 const near = String.raw`(?:[ \t]{1,2}|\r?\n[ \t]?)`;
-const street = String.raw`(?:[Vv]ia(?:le)?|[Pp]iazza|[Ll]argo|[Cc]orso)`;
-const careHead = String.raw`(?:\p{L}+(?:logia|iatria)|[Mm]edicina|[Cc]hirurgia|[Oo]rtopedia|[Tt]erapia|[Pp]ronto|[Rr]eparto|[Aa]mbula\p{L}+|[Oo]spedale|[Mm]alattia|[Mm]orbo|[Ss]indrome|[Pp]aralisi|[Ff]enomeno|[Dd]iabete)\b`;
+const street = String.raw`(?:[Vv]ia(?:le)?|[Pp]iazza|[Ll]argo|[Cc]orso)(?<!\b(?:[Pp]er\s{1,3}via|(?:[Tt]erapi[ae]|[Tt]rattament[oi]|[Cc]ur[ae]|[Ff]armaci)\s{1,3}in\s{1,3}corso))`;
+const civic = String.raw`${namedValue}[, \t]+\d{1,4}(?:\/[\p{L}\d]+)?(?![\p{L}\p{M}\d]|[.,]\d{1,3}(?!\d)|\s*(?:mg|mcg|µg|μg|UI|%)(?!\p{L}))`;
+const careHead = String.raw`(?:\p{L}+(?:logia|iatria)|[Mm]edicina|[Cc]hirurgia|[Oo]rtopedia|[Tt]erapia|[Pp]ronto|[Rr]eparto|[Aa]mbula\p{L}+|[Oo]spedale|[Mm]alattia|[Mm]orbo|[Ss]indrome|[Pp]aralisi|[Ff]enomeno|[Dd]iabete|${['Esame', 'Esami', 'Diagnosi', 'Terapia', 'Anamnesi', 'Conclusione', 'Conclusioni', 'Referto', 'Controllo', 'Valutazione', 'Prognosi'].flatMap(head => [head, head.toUpperCase()]).join('|')})\b`;
 const nickname = String.raw`(?!${careHead}|[\p{L}\d'’ -]{0,40}(?:disease|syndrome|diabetes)\b)(?:(?:[Ii]l|[Ll][oa])\s+)?\p{Lu}\p{Ll}[\p{L}'’-]*(?:[ \t]\p{Lu}\p{Ll}[\p{L}'’-]*)?`;
 const documentNumber = String.raw`\s*(?:(?:n|no|nr|num|numero)\b[.°]?)?\s*:?\s*`;
 const ibanLengths: Readonly<Record<number, string>> = {
@@ -69,24 +70,26 @@ function hasIbanChecksum(value: string): boolean {
     const compact = value.replace(/[\s-]/gu, '').toUpperCase();
     return BigInt(`${compact.slice(4)}${compact.slice(0, 4)}`.replace(/[A-Z]/gu, letter => String(letter.charCodeAt(0) - 55))) % BigInt(97) === BigInt(1);
 }
+const pathWord = String.raw`(?:\p{L}|(?:19|20)\d{2}|\d{2}-)[^\s"'<>;,./\\]*`;
 type SourceRule = readonly [type: RedactionEntityType, pattern: RegExp, accepts?: (value: string, before: string, after: string) => boolean];
 const sourceRules: readonly SourceRule[] = [
     ['person', new RegExp(String.raw`(?<!\p{L})(?:[Ff]irma(?:to da|ta da)?|[Ss]ignor[ae]?)[: \t]+(?<value>${named})`, 'gu')],
-    ['person', new RegExp(String.raw`(?<!\p{L})(?:[Ff]irmat[oa] da|[Dd]ott(?:or(?:essa)?|\.ssa|\.)|[Ss]ignor|[Ss]ig\.(?:ra)?|[Dd]r\.(?:ssa)?|Dr|[Pp]rof\.(?:ssa)?|Mrs?\.?|Ms\.)${wrapped}(?<value>${named})`, 'gu')],
+    ['person', new RegExp(String.raw`(?<!\p{L})(?:[Ff]irmat[oa] da|[Dd]ott(?:or(?:essa)?|\.ssa|\.)|[Ss]ignor|[Ss]ig\.(?:ra)?|[Dd]r\.(?:ssa)?|Dr|[Pp]rof\.(?:ssa)?|Mrs?\.?|Ms\.)(?:[: \t]+|[: \t]?\r?\n[ \t]*(?!${careHead}))(?<value>${named})`, 'gu')],
     ['organization', new RegExp(String.raw`(?<!\p{L})(?:[Oo]spedale|Clinica|[Pp]resso (?:la )?clinica|[Pp]residio [Oo]spedaliero|[Pp]oliambulatorio)[: \t]+${namedValue}(?![\p{L}\p{M}])`, 'gu')],
-    ['address', new RegExp(String.raw`(?<!\p{L})${street}${wrapped}${namedValue}[, \t]+\d{1,4}(?:\/[\p{L}\d]+)?(?![\p{L}\p{M}\d]|\s*(?:mg|mcg|µg|μg|g|ml|UI|%)(?!\p{L}))`, 'gu')],
+    ['address', new RegExp(String.raw`(?<!\p{L})${street}(?:[ \t]+${civic}|(?<!\b[Ii]n\s{1,3}corso)(?:[ \t]*:[: \t]*${civic}|[: \t]?\r?\n[ \t]*${civic}(?!\s*(?:g|ml)(?!\p{L}))))`, 'gu')],
     ['address', new RegExp(String.raw`(?<!\p{L})(?:[Nn]at[oaie]\s+a|[Pp]rovenient[ei]\s+da|[Bb]orn\s+in|[Rr]esident\s+in)${near}(?!${careHead})(?<value>${namedValue})`, 'gu')],
     ['email', spokenEmail],
     ['phone', spokenPhone, (_value, before, after) => phoneContext.test(before) && !unitAfter.test(after)],
     ['identifier', documentFileName],
-    ['identifier', /(?<![\p{L}\p{N}])(?:\/(?:Users|home|Volumes)\/|[A-Za-z]:\\[Uu]sers\\)[^\s"'<>;,]*[^\s"'<>;,.:)\]]/gu],
+    ['identifier', new RegExp(String.raw`(?<=["“«])(?:\/(?:Users|home|Volumes)\/|[A-Z]:\\Users\\|(?:\/|[A-Z]:\\)[^"“”«»\r\n/\\]+[/\\](?=[^"“”«»\r\n]*${fileExtension}["”»]))[^"“”«»\r\n]+(?=["”»])`, 'giu')],
+    ['identifier', new RegExp(String.raw`(?<![\p{L}\p{N}])(?:\/(?:Users|home|Volumes)\/|[A-Z]:\\Users\\)(?:[^\s"'<>;,]|(?<!${fileExtension}) (?=(?!e\/o\b)${pathWord}(?: ${pathWord}){0,3}(?:[/\\]|${fileExtension}\b)))+(?<![.:)\]])`, 'giu')],
     ['identifier', new RegExp(String.raw`(?<![\p{L}\p{N}])(?:${iban})(?![\p{L}\p{N}])`, 'giu'), hasIbanChecksum],
     ['identifier', new RegExp(String.raw`\bpatente(?:\s+di\s+guida)?(?:\s+[A-E]E?)?${documentNumber}(?<value>(?:[A-Z]{2}\d{7}|U1[A-Z0-9]{7})[A-Z])\b`, 'giu')],
     ['identifier', new RegExp(String.raw`(?<!\p{L})(?:carta\s+d(?:i\s+|['’]?\s*)identit(?:à|a['’]?)(?:\s+elettronica)?|CIE|passaporto|passport)${documentNumber}(?<value>[A-Z]{2}\s?(?:\d{5}\s?[A-Z]{2}|\d{7}))\b`, 'giu')],
     ['identifier', new RegExp(String.raw`(?<!\p{L})(?:[Tt]arga(?:t[oa])?|TARGA|[Aa]utovettura|[Vv]eicolo|[Pp]ermesso\s+sosta)\b[^.;\r\n]{0,36}?\b(?<value>[A-Z]{2}\s?\d{3}\s?[A-Z]{2}|[a-z]{2}\d{3}[a-z]{2})\b`, 'gu')],
-    ['person', new RegExp(String.raw`(?<!\p{L}|\b[Hh](?:o|a|ai|anno)\s)(?:[Dd]ett[oa]|[Ss]oprannominat[oa]|[Cc]onosciut[oa](?:\s+in\s+\p{L}+)?\s+come|[Cc]hiamano|(?:[Ss]i|[Mm]i)\s+chiam[ao]|[Aa]lias|aka|[Kk]nown\s+as)${near}["'“”«»]?(?<value>${nickname})(?!\p{L})`, 'gu')],
-    ['date', /(?<!\p{L})classe\s+(?:19\d{2}|20\d{2}|['’]?\d{2})(?![\p{L}\p{N}]|\s*[-–/]\s*\d)/giu],
-    ['date', /(?<![\p{L}\p{N}.,])(?:(?:9\d|1[0-2]\d)(?:\s+anni|[- ]?enne|[- ]years?[- ]old)|novant\p{L}*(?:\s+anni|enne)|(?:ultra)?centenari[oa]|nonagenari[oa]|aged?\s+(?:9\d|1[0-2]\d))(?![\p{L}\p{N}])/giu],
+    ['person', new RegExp(String.raw`(?<!\p{L}|\b[Hh](?:o|a|ai|anno)\s|\b(?:[Ff]armaco|[Mm]edicinale|[Mm]olecola|[Tt]erapia|[Pp]rincipio\s+attivo|[Ee]same|[Tt]est|[Mm]anovra|[Ss]egno|[Ss]indrome|[Mm]alattia|[Tt]ecnica|[Pp]rocedura|[Ss]cala|[Ii]ndice)(?:\s+che)?\s{1,3})(?:[Dd]ett[oa]|[Ss]oprannominat[oa]|[Cc]onosciut[oa](?:\s+in\s+\p{L}+)?\s+come|[Cc]hiamano|(?:[Ss]i|[Mm]i)\s+chiam[ao]|[Aa]lias|aka|[Kk]nown\s+as)${near}["'“”«»]?(?<value>${nickname})(?!\p{L})`, 'gu')],
+    ['date', /(?<!\p{L}|\b(?:BMI|NYHA|Killip|CCS|ASA|EHRA|CEAP|rischio|obesit[àa])(?:\s+(?:di|in))?[\s:,]{1,3})classe\s+(?:19\d{2}|20\d{2}|['’]?\d{2})(?![\p{L}\p{N}]|\s*[-–/]\s*\d)/giu],
+    ['date', /(?<![\p{L}\p{N}.,]|\b(?:sopravvivenza|aspettativa|mortalit[àa])(?:\s+\p{L}{1,12}){0,2}\s+a\s{1,3})(?:(?:9\d|1[0-2]\d)(?:\s+anni|[- ]?enne|[- ]years?[- ]old)|novant\p{L}*(?:\s+anni|enne)|(?:ultra)?centenari[oa]|nonagenari[oa]|aged?\s+(?:9\d|1[0-2]\d))(?![\p{L}\p{N}])/giu],
     ['date', /(?<=(?<!\p{L})(?:del|il|dal|al|data|visita|controllo|on)\s)(?:0[1-9]|[12]\d|3[01])([/.-])(?:0[1-9]|1[0-2])\1\d{2}(?![\p{L}\p{N}]|[/.-]\d)/giu, (_value, _before, after) => !unitAfter.test(after)],
     ['other', /(?<!\p{L})(?:unic[oa]\s+[\p{L}-]+\s+del\s+(?:comune|paese|borgo)|(?:attuale|ex)\s+(?:sindac[oa]|parroco)\s+del\s+(?:paese|comune))(?!\p{L})/giu],
 ];

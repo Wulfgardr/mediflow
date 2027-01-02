@@ -35,6 +35,8 @@ const REDACTED: Readonly<Record<string, readonly (readonly [text: string, expect
         ['Dr.\nJohn Smith', 'Dr.\n<PER>'],
         ['Indirizzo: Via\nGaribaldi 14', 'Indirizzo: <IND>'],
         ['A casa in Via Barthel 14.', 'A casa in <IND>.'],
+        ['Abita in Corso\nItalia 12', 'Abita in <IND>'], ['Studio in Corso Italia 12', 'Studio in <IND>'], ['Studio in corso Italia 12', 'Studio in <IND>'],
+        ['Via Roma 25 g', '<IND> g'], ['Viale Monza 12 ml', '<IND> ml'], ['Via Roma 25,20100 Milano', '<IND>,20100 Milano'],
     ],
     'luoghi piccoli': [
         ['Vive a Valle di Prova, autonomo.', 'Vive a <IND>, autonomo.'],
@@ -52,11 +54,13 @@ const REDACTED: Readonly<Record<string, readonly (readonly [text: string, expect
         ['Tutti lo chiamano Ciccio', 'Tutti lo chiamano <PER>'],
         ['Conosciuto in paese come Nando', 'Conosciuto in paese come <PER>'],
         ['known as Johnny', 'known as <PER>'],
+        ['Conosciuto in paese come "il Rosso"', 'Conosciuto in paese come "<PER>"'],
     ],
     'età estreme, classe di nascita e ruoli unici': [
         ['Paziente di 95 anni', 'Paziente di <DAT>'], ['95enne fragile', '<DAT> fragile'],
         ['Ultracentenaria lucida', '<DAT> lucida'], ['Patient aged 92', 'Patient <DAT>'],
         ['Classe 1948, autonomo', '<DAT>, autonomo'], ['classe ’48', '<DAT>'],
+        ['Paziente classe 48', 'Paziente <DAT>'], ['Paziente di 104 anni', 'Paziente di <DAT>'], ['Donna ultracentenaria di 102 anni', 'Donna <DAT> di <DAT>'],
         ['È l’unica farmacista del paese', 'È l’<ALT>'], ['ex sindaco del comune', '<ALT>'],
     ],
     'date di nascita e di visita': [
@@ -80,9 +84,21 @@ const REDACTED: Readonly<Record<string, readonly (readonly [text: string, expect
         ['Foto fornari.heic e vocale.mp3', 'Foto <ID> e <ID>'],
         ['Salvato in /Users/prova/Documenti/referto.', 'Salvato in <ID>.'],
         ['Salvato in C:\\Users\\prova\\referto', 'Salvato in <ID>'],
+        ['Fonte: "/synthetic/Mario Rossi/referto_Mario_Rossi.docx".', 'Fonte: "<ID>".'],
+        ['Fonte: "/synthetic/Xslot Zvariant/referto_Xslot_Zvariant.docx".', 'Fonte: "<ID>".'],
+        ['Fonte: "D:\\Archivio\\Mario Rossi\\TAC torace.PDF".', 'Fonte: "<ID>".'],
+        ['File "/Volumes/Archivio/Mario Rossi" letto', 'File "<ID>" letto'],
+        ['/Users/Mario Rossi/Documenti clinici/referto.docx', '<ID>'],
+        ['/Volumes/Archivio/Mario Rossi/TAC', '<ID>'],
+        ['/home/mario rossi 2026/TAC Mario Rossi.pdf e tosse', '<ID> e tosse'],
+        ['C:\\Users\\Mario Rossi\\referto, tosse', '<ID>, tosse'],
+        ['In /Users/prova/TAC la pressione è 130/80, 5 mg/die', 'In <ID> la pressione è 130/80, 5 mg/die'],
     ],
     'recapiti dettati': [
         ['Scrivere a prova punto zeta chiocciola example punto invalid', 'Scrivere a <EML>'],
+        ['Il numero è tre tre tre uno due tre quattro cinque sei sette', 'Il numero è <TEL>'],
+        ['Numero di casa zero due tre uno due tre quattro cinque sei sette', 'Numero di casa <TEL>'],
+        ['chiamo per il numero tre quattro sette otto uno due tre quattro cinque sei', 'chiamo per il numero <TEL>'],
         ['Cellulare tre tre tre uno due tre quattro cinque sei sette', 'Cellulare <TEL>'],
     ],
 };
@@ -96,6 +112,11 @@ const CLEAN = [
     'Nato a termine, Apgar 9/10/10.', 'Proveniente da Cardiologia.', 'Ha detto No.', 'Chiamano Cardiologia per consulenza.',
     'Malattia detta Morbo di Crohn.', 'SLA, aka ALS.', 'Known as Type 2 diabetes.', 'PA 130/80, frazione 12/08, scala 4/6.',
     'Insulina del 10-12-14 UI.', 'Paziente di 89 anni.', 'Aged 89.', 'Calza classe 18-21 mmHg, classe NYHA 3.', 'Veicolo da 125 cc.',
+    'Terapia in corso:\nRamipril 2,5 mg', 'Terapia in corso:\nEutirox 100 1 cp', 'Terapia in corso\nEutirox 100 1 cp', 'Terapia in corso Eutirox 100 1 cp',
+    'Antibiotico in corso:\nAmoxicillina 1 g', 'Somministrato per via\nOrale 2 volte', 'Somministrato per via Orale 2 volte', 'Somministrazione Via\nRamipril 2,5 mg',
+    'BMI classe 30', 'Obesità classe 30', 'Rischio: classe 30', 'Sopravvivenza a 90 anni.', 'Aspettativa di vita a 95 anni.', 'Mortalità a 90 anni.',
+    'Il farmaco si chiama Xarelto', 'Manovra detta Valsalva', 'Numero di scariche due, tre, quattro, cinque, sei, sette, otto',
+    'Dott.\nEsame Obiettivo', 'Firmato da:\nDiagnosi Polmonite', 'Dott.\nESAME OBIETTIVO', 'Dr.\n  Conclusioni Cliniche',
     'Somministrazione Via\nRamipril 5 mg', 'Metformina 500 mg due volte al giorno.', 'Emoglobina 13,4 g/dL, creatinina 1,0 mg/dL.',
     'Indice di Katz 4/6.', 'Scala di Tinetti 19/28.', 'Indice di Barthel 60/100.', 'Codice IT60X0542811101000000123457.',
 ];
@@ -180,7 +201,7 @@ test('numero dettato nel parlato e durata inglese in follow-up sono gestiti corr
 
 test('testi lunghi e ripetitivi restano in tempo utile', () => {
     const start = performance.now();
-    for (const unit of ['Vive a casa senza ', 'senza ', 'Via Prova ', 'IT60 ', '/home/', 'malattia di ', 'detto Il ', 'nato il due ', 'casa e a ', 'A1 ']) {
+    for (const unit of ['Vive a casa senza ', 'senza ', 'Via Prova ', 'IT60 ', '/home/', '/Users/a ', '/Users/', '"/a', '"/a/', ' ', 'per via ', 'a ', 'classe ', 'Dott.\n', 'malattia di ', 'detto Il ', 'nato il due ', 'casa e a ', 'A1 ']) {
         prepare(`Vive a casa ${unit.repeat(Math.floor(11_000 / unit.length))}`);
     }
     assert.ok(performance.now() - start < 4000, `${Math.round(performance.now() - start)} ms`);
