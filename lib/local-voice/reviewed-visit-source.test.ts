@@ -753,7 +753,7 @@ test('repeated corrections, groups and acknowledgements do not stall the analysi
     const before = ['', 'Ramipril 5 mg, ', 'Metformina ', 'Temperatura ', 'Paziente: Mia moglie è diabetica.\nMedico: '];
     for (const cue of ['anzi ', 'scusi ', 'scusi, ', 'anzi, no, ', '1.000 ', '1.000', '5 mg, anzi ', 'metformina da ', 'dose e ',
         'temperatura ', 'Ah. ', 'ah ', 'ah', 'h', 'mhm ', 'uhh ', 'ehh ', 'mi dispiace ', 'va bene ',
-        'ho capito, ', '.', ', ', 'Medico: Ah.\n']) {
+        'ho capito, ', '.', ', ', 'Medico: Ah.\n', 'e mezzo ', 'due', 'cento ', 'ramipril ', 'se inizi ', 'dovrei ', 'prima ', 'evita ']) {
         for (const start of before) {
             for (const after of ['', '10.', ' x']) {
                 const text = start + cue.repeat(Math.floor(60_000 / cue.length)) + after;
@@ -763,4 +763,23 @@ test('repeated corrections, groups and acknowledgements do not stall the analysi
             }
         }
     }
+});
+
+test('frasi che cambiano dose, persona o intenzione non diventano terapie o misure', () => {
+    for (const text of ['Ramipril 2 mg e mezzo', 'Metformina un grammo e mezzo', 'Ramipril due e mezzo', 'Peso 72 chili e mezzo', 'Temperatura 38 e mezzo', 'Temperatura 37 500',
+        'Evitiamo ramipril 5 mg', 'Ramipril controindicato', 'Prende ramipril 5 mg. Evitiamo il ramipril', 'Se la pressione sale iniziamo ramipril 5 mg',
+        'Iniziamo ramipril 5 mg se la pressione sale', 'Dovrei iniziare ramipril 5 mg', 'Prima ramipril 5 mg, ora altro', 'Prendo ramipril 5 mg. Non ricordo se lo prendo',
+        'Un signore del mio palazzo prende ramipril 5 mg', 'Un mio amico prende ramipril 5 mg', 'Prende ramipril 5 mg. Ho sbagliato paziente', 'Metformina duecentocinquanta mg',
+        'Ramipril 5 mg al giorno, anzi 10.', 'Ramipril 5 mg al giorno, mi correggo, 10', 'Ramipril 5 mg, o meglio 10', 'Metformina 500 mg la mattina e 1.000 la sera',
+        'Metformina 1 compressa da 1.000', 'Paziente: Mio marito ha la pressione alta.\nMedico: Già.\nPaziente: Prende ramipril 5 mg.',
+        'Paziente: Mio marito ha la pressione alta.\nMedico: Infatti.\nPaziente: Da anni.\nPaziente: Prende ramipril 5 mg.']) {
+        assert.deepEqual(reviewedVisitSource(text, drugs, () => true), { candidates: [], unrepresented: true }, text);
+    }
+});
+
+test('le cautele non tolgono le frasi chiare che somigliano a quelle dubbie', () => {
+    const ramipril = { kind: 'therapy', atc: 'C09AA05', status: 'active', dose: 5, unit: 'mg' }, metformin = { ...ramipril, atc: 'A10BA02', dose: 500 };
+    for (const text of ['Ramipril 5 mg alle otto e mezza', 'Ramipril 5 mg, evitare il sale', 'I FANS sono controindicati, prosegue ramipril 5 mg', 'Un signore di ottanta anni, prende ramipril 5 mg',
+        'Iniziamo ramipril 5 mg', 'Ramipril 5 mg se ha la pressione alta', 'Vive con un amico. Prende ramipril 5 mg.', 'Ramipril 5 mg, controllo fra 10 giorni']) assert.deepEqual(values(text), [ramipril], text);
+    for (const text of ['Metformina 500 mg 1 compressa la mattina e 1 la sera', 'Metformina cinquecento mg due volte al giorno']) assert.deepEqual(values(text), [metformin], text);
 });

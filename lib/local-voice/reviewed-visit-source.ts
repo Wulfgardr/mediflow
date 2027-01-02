@@ -49,6 +49,7 @@ const SENTENCE_DOUBTS: readonly (readonly [Cue, Doubt])[] = [
     ['stranger', 'third_party'],
     ['relative', 'relative'],
     ['uncertain', 'unresolved_dose_conflict'],
+    ['avoided', 'negation_or_refusal'],
     ['question', 'ambiguous_subject'],
 ];
 const RETRACTIONS: readonly (readonly [Cue, Doubt, Recall])[] = [
@@ -162,15 +163,16 @@ export function analyzeReviewedVisitSource(
     let otherNamed = false;
     let asked = false;
     let acknowledged = false;
+    const visitDoubt = says('wrongPatient', fold(text)) ? 'ambiguous_subject' : undefined;
     const readings = turns.flatMap(({ labelDoubt, turn: { text: said, turnIndex, speakerRole } }) => {
-        const turnDoubt = labelDoubt ?? (says('phoneCall', fold(said)) ? 'phone_call' : undefined);
+        const turnDoubt = labelDoubt ?? visitDoubt ?? (says('phoneCall', fold(said)) ? 'phone_call' : undefined);
         const asks = said.endsWith('?');
         const acknowledges = says('acknowledgement', fold(said));
         const keepsSubject = speakerRole === 'unknown' || asked || asks || acknowledges || (acknowledged && speakerRole === 'patient');
         otherPerson &&= keepsSubject;
         otherNamed &&= keepsSubject;
         asked = asks;
-        acknowledged = acknowledges;
+        acknowledged = acknowledges || (acknowledged && speakerRole === 'patient');
         return said.split(SENTENCE_BREAK).map(part => part.trim()).filter(Boolean).map((quote) => {
             const sentence = fold(quote).replace(/\s+/gu, ' ');
             const returns = otherNamed && says('returnsToOtherPerson', sentence);
