@@ -1,5 +1,7 @@
 /* WUL-674: configuration facts are not execution receipts. */
 import { z } from 'zod';
+import { canonicalInstalledModel } from './installed-ollama-models';
+import { collectAiRolloutModelGuards, type AiRolloutGuardLane } from './ai-rollout-model-guard';
 import { OLLAMA_LOCAL_MODEL_REFERENCE_MAX_UTF8_BYTES } from './ai-providers/ollama-locality';
 
 export const FUNCTION_STATUS_SCHEMA = 'mediflow.function-status.v1' as const;
@@ -21,6 +23,8 @@ const configuration = z.strictObject({
 export type FunctionStatusRow = z.output<typeof rowSchema>;
 export type FunctionState = FunctionStatusRow['state'];
 export type FunctionStatusSnapshot = z.output<typeof configuration>;
+const GENERATIVE_IDS = ['patient_insight', 'smart_import', 'document_synthesis'] as const;
+type RolloutBlocks = Readonly<Partial<Record<typeof GENERATIVE_IDS[number], 'hold' | 'rollback-required'>>>;
 export type FunctionStatusSources = Readonly<{
     platform: string;
     enabled: Readonly<Record<'patient_insight' | 'smart_import' | 'document_synthesis', boolean>>;
@@ -29,6 +33,7 @@ export type FunctionStatusSources = Readonly<{
     /* per-experience preferences override the historical shared role projection. */
     functionBindings?: Readonly<Partial<Record<'patient_insight' | 'smart_import' | 'document_synthesis',
         Readonly<{ state: 'configured' | 'invalid' | 'unavailable'; model: string | null }>>>>;
+    rolloutBlocked?: RolloutBlocks;
     who: 'disabled' | 'credentials_absent' | 'configuration_required' | 'offline' | 'configured' | 'available' | 'unavailable';
 }>;
 
@@ -40,12 +45,29 @@ export const FUNCTION_META: Readonly<Record<FunctionId, Readonly<{ title: string
     document_synthesis: { title: 'Sintesi dei documenti', purpose: 'Prepara una sintesi delle fonti selezionate.', href: '/settings/ai/modelli', action: 'Configura il modello' },
     icd11: { title: 'Terminologia WHO', purpose: 'Consulta ICD-11, release 2026-01 MMS in inglese.', href: '/settings/repertori#who-setup', action: 'Apri configurazione WHO' },
 };
-function generativeState(enabled: boolean, lifecycle: string, binding: 'configured' | 'invalid' | 'unavailable'): Pick<FunctionStatusRow, 'state' | 'reason'> {
+const modelReference = z.string().transform(name => canonicalInstalledModel(name.trim()));
+const blockingReport = z.object({ status: z.enum(['hold', 'rollback-required']), selectedModel: modelReference });
+
+export function rolloutBlocksFor(
+    artifacts: readonly Readonly<{ lane: AiRolloutGuardLane; report: unknown }>[],
+    bindings: FunctionStatusSources['functionBindings'],
+): RolloutBlocks {
+    const lanes = artifacts.flatMap(({ lane, report }) => {
+        const blocking = blockingReport.safeParse(report);
+        return blocking.success ? [{ lane, available: true, report: blocking.data }] : [];
+    });
+    return Object.fromEntries(GENERATIVE_IDS.flatMap(id => collectAiRolloutModelGuards({ lanes }, [
+        { roleId: 'clinical', roleLabel: id, model: modelReference.parse(bindings?.[id]?.model ?? '') },
+    ]).map(guard => [id, guard.status] as const)));
+}
+
+function generativeState(enabled: boolean, lifecycle: string, binding: 'configured' | 'invalid' | 'unavailable', rolloutBlock: RolloutBlocks[keyof RolloutBlocks]): Pick<FunctionStatusRow, 'state' | 'reason'> {
     if (!enabled) return { state: 'off', reason: 'Puoi attivarla in Impostazioni.' };
     if (lifecycle === 'unavailable' || binding === 'unavailable') return { state: 'unavailable', reason: 'Verifica interrotta. Rileggi lo stato prima di cambiare la configurazione.' };
     if (lifecycle === 'missing') return { state: 'needs_setup', reason: 'Configura Ollama su questo Mac.' };
     if (lifecycle !== 'available_unqualified') return { state: 'blocked', reason: 'MediFlow ha bloccato il servizio locale. Controlla i dettagli di Ollama.' };
     if (binding !== 'configured') return { state: 'needs_setup', reason: 'Verifica il collegamento a Ollama e scegli un modello installato.' };
+    if (rolloutBlock) return { state: 'blocked', reason: 'Il modello configurato è fermo alle verifiche di qualità. Scegli un altro modello o controlla le verifiche.' };
     return { state: 'unverified', reason: 'Prova il modello sul Mac e confronta il risultato con la fonte.' };
 }
 
@@ -59,9 +81,9 @@ export function buildFunctionStatus(sources: FunctionStatusSources, checkedAt: s
             ? 'Per i PDF scansionati MediFlow verifica Apple Vision durante la lettura. Controlla a mano le immagini singole.'
             : 'Su questo dispositivo devi leggere le scansioni a mano.', 'Apple Vision'),
     ];
-    for (const id of ['patient_insight', 'smart_import', 'document_synthesis'] as const) {
+    for (const id of GENERATIVE_IDS) {
         const binding = sources.functionBindings?.[id] ?? sources.clinicalBinding;
-        const result = generativeState(sources.enabled[id], sources.ollamaLifecycle, binding.state);
+        const result = generativeState(sources.enabled[id], sources.ollamaLifecycle, binding.state, sources.rolloutBlocked?.[id]);
         functions.push(row(id, result.state, result.reason, 'Ollama', binding.model));
     }
     const who: Record<FunctionStatusSources['who'], [FunctionState, string]> = {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildFunctionStatus, parseFunctionStatus, FUNCTION_IDS, type FunctionStatusSources } from './function-status.ts';
+import { buildFunctionStatus, parseFunctionStatus, rolloutBlocksFor, FUNCTION_IDS, type FunctionStatusSources } from './function-status.ts';
 
 const time = '2026-09-06T01:00:00.000Z';
 const sources: FunctionStatusSources = {
@@ -73,4 +73,39 @@ test('il pannello riconosce soltanto righe complete con uno stato testuale del r
     for (const row of [{ state: ['off'] }, { model: '😀'.repeat(300) }, { credential: 'unexpected' }]) {
         assert.throws(() => parseFunctionStatus({ ...valid, functions: [{ ...valid.functions[0], ...row }, ...valid.functions.slice(1)] }));
     }
+});
+
+test('un modello fermo alle verifiche blocca la funzione e non appare da provare', () => {
+    for (const block of ['hold', 'rollback-required'] as const) {
+        const input: FunctionStatusSources = { ...sources, rolloutBlocked: { patient_insight: block } };
+        assert.equal(row(input, 'patient_insight').state, 'blocked');
+        assert.match(row(input, 'patient_insight').reason, /fermo alle verifiche di qualità/u);
+        assert.equal(row(input, 'smart_import').state, 'unverified');
+        assert.equal(row({ ...input, enabled: { ...input.enabled, patient_insight: false } }, 'patient_insight').state, 'off');
+        assert.equal(row({ ...input, ollamaLifecycle: 'missing' }, 'patient_insight').state, 'needs_setup');
+        assert.equal(row({ ...input, ollamaLifecycle: 'unavailable' }, 'patient_insight').state, 'unavailable');
+        assert.equal(row({ ...input, clinicalBinding: { state: 'invalid', model: null } }, 'patient_insight').state, 'needs_setup');
+        assert.doesNotThrow(() => parseFunctionStatus(buildFunctionStatus(input, time)));
+    }
+});
+
+test('gli esiti delle verifiche bloccano soltanto le funzioni che usano il modello esaminato', () => {
+    const bindings: FunctionStatusSources['functionBindings'] = {
+        patient_insight: { state: 'configured', model: 'synthetic-held' },
+        smart_import: { state: 'configured', model: 'synthetic-ready:8b' },
+        document_synthesis: { state: 'configured', model: 'synthetic-held:latest' },
+    };
+    const held = { lane: 'patient_insight', report: { status: 'hold', selectedModel: ' synthetic-held:latest ', blockers: [] } } as const;
+    assert.deepEqual(rolloutBlocksFor([held, { lane: 'smart_import', report: { status: 'shadow-ready', selectedModel: 'synthetic-ready:8b' } }], bindings),
+        { patient_insight: 'hold', document_synthesis: 'hold' });
+    assert.deepEqual(rolloutBlocksFor([held, { lane: 'redaction', report: { status: 'rollback-required', selectedModel: 'synthetic-held' } }], bindings),
+        { patient_insight: 'rollback-required', document_synthesis: 'rollback-required' });
+});
+
+test('un esito assente o illeggibile non inventa un blocco', () => {
+    const bindings: FunctionStatusSources['functionBindings'] = { patient_insight: { state: 'unavailable', model: null } };
+    for (const report of [undefined, null, 'synthetic', {}, { status: 'hold', selectedModel: null }, { status: 'hold', selectedModel: '' }, { status: 'sconosciuto', selectedModel: 'synthetic-held' }]) {
+        assert.deepEqual(rolloutBlocksFor([{ lane: 'patient_insight', report }], bindings), {});
+    }
+    assert.deepEqual(rolloutBlocksFor([], undefined), {});
 });
