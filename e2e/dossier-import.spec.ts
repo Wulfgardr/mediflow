@@ -1233,8 +1233,9 @@ for (const { title, kind, readSql, cases } of preparedWriteCases) {
                         await openUnlockedDocument(page, `/patients/${patientId}/modules`, pin);
                         await openPatientSection(page, 'parametri');
                         const section = page.locator('#parametri');
-                        await section.getByRole('button', { name: 'Solo fuori intervallo', exact: true }).click();
-                        await expect(section.getByRole('row').filter({ hasText: 'Potassio' })).toContainText('Alto');
+                        await expect(section).toContainText('Nessuna misura registrata.');
+                        await expect(section.getByRole('row').filter({ hasText: 'Potassio' })).toHaveCount(0);
+                        await expect(section.getByRole('button', { name: 'Solo fuori intervallo', exact: true })).toHaveCount(0);
                     }
                 });
             }

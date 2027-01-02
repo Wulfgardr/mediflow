@@ -1,5 +1,6 @@
 import { fetchInterceptedRequest } from './fixtures/trusted-web-request';
 import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import { bootstrapUnlockedSession, openPatientSection, assertNoHorizontalOverflow, assertNotClippedInViewport, openUnlockedDocument, unlockIfNeeded } from './utils';
@@ -11,22 +12,22 @@ const register = (page: Page) => page.locator('[data-clinical-register="observat
 const creation = (page: Page) => section(page).getByRole('button', { name: 'Nuova misura', exact: true });
 const history = (page: Page) => page.getByRole('complementary', { name: 'Andamento e storia delle misure' });
 
-async function fixture(page: Page, count = 1, uncertain?: number) {
+async function fixture(page: Page, count = 1, uncertain?: number, lastName = 'Misure W11') {
     await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
-    const id = await page.evaluate(async ({ count, uncertain }) => {
+    const id = await page.evaluate(async ({ count, uncertain, lastName }) => {
         const post = async (route: string, body: unknown) => {
             const response = await fetch(route, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
             if (!response.ok) throw new Error(`${route}: ${response.status} ${await response.text()}`);
             return response.json();
         };
-        const patient = await post('/api/patients', { firstName: 'Qax sintetica', lastName: 'Misure W11', taxCode: `SYN${crypto.randomUUID()}`, birthDate: '1972-04-12' });
+        const patient = await post('/api/patients', { firstName: 'Qax sintetica', lastName, taxCode: `SYN${crypto.randomUUID()}`, birthDate: '1972-04-12' });
         for (let index = 0; index < count; index++) await post('/api/observations', {
             patientId: patient.id, codeSystem: 'LOINC', code: '8480-6', display: 'Pressione sistolica',
             unitSystem: 'UCUM', unitCode: 'mm[Hg]', value: index === uncertain ? '4.853' : 120 + index, observedAt: `2026-10-${String(index + 1).padStart(2, '0')}T08:00:00.000Z`,
             refLow: '90', refHigh: '140', notes: `Registrazione sintetica ${index + 1}`, source: 'manual',
         });
         return patient.id as string;
-    }, { count, uncertain });
+    }, { count, uncertain, lastName });
     await openUnlockedDocument(page, `/patients/${id}/modules`);
     await openPatientSection(page, 'parametri');
     return id;
@@ -363,15 +364,16 @@ for (const outcome of ['interrotto prima', 'risposta persa', 'versione diversa']
 }
 
 test('Misure: se la risposta si perde dopo il cambio di scheda, il registro rilegge la scheda riaperta', async ({ page }) => {
-    const patientId = await fixture(page, 0);
-    const otherId = await page.evaluate(async () => {
+    const [patientLastName, otherLastName] = [randomUUID(), randomUUID()].map(id => `Esempio ${id.slice(0, 8)}`);
+    const patientId = await fixture(page, 0, undefined, patientLastName);
+    const otherId = await page.evaluate(async lastName => {
         const response = await fetch('/api/patients', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ firstName: 'Qax sintetica', lastName: 'Esempio', birthDate: '1973-02-11', taxCode: 'SYN' + crypto.randomUUID() }),
+            body: JSON.stringify({ firstName: 'Qax sintetica', lastName, birthDate: '1973-02-11', taxCode: 'SYN' + crypto.randomUUID() }),
         });
         if (response.status !== 201) throw new Error('Seconda scheda sintetica non preparata');
         return (await response.json()).id;
-    });
+    }, otherLastName);
     const origin = await page.evaluate(() => performance.timeOrigin);
     const open = async (id: string, lastName: string) => {
         await page.getByRole('link', { name: 'Pazienti', exact: true }).first().click();
@@ -380,6 +382,7 @@ test('Misure: se la risposta si perde dopo il cambio di scheda, il registro rile
             await confirm.getByRole('button', { name: 'Esci senza salvare', exact: true }).click();
             await expect(confirm).toBeHidden();
         }
+        await page.getByRole('searchbox', { name: 'Cerca nella lista pazienti' }).fill(lastName);
         await page.getByRole('option').filter({ hasText: lastName }).filter({ hasText: 'Qax sintetica' }).click();
         await page.getByRole('link', { name: 'Apri scheda paziente', exact: true }).click();
         await expect(page).toHaveURL(new RegExp('/patients/' + id + '/modules$'));
@@ -411,8 +414,8 @@ test('Misure: se la risposta si perde dopo il cambio di scheda, il registro rile
         await form.getByLabel('Data e ora').fill('2026-10-12T09:30');
         await form.getByRole('button', { name: 'Registra parametro', exact: true }).click();
         await expect.poll(() => requests.length).toBe(1);
-        await open(otherId, 'Esempio');
-        await open(patientId, 'Misure W11');
+        await open(otherId, otherLastName);
+        await open(patientId, patientLastName);
         await creation(page).click();
         const fresh = register(page).locator('form').getByLabel('Valore', { exact: true });
         await fresh.fill('128');
