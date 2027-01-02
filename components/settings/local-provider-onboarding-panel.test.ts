@@ -184,3 +184,37 @@ test('mounted guide: cancel, explicit read-only resume, new confirmation, confli
         await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
     }
 });
+
+test('una bozza non salvata avvisa e impedisce la verifica del modello precedente', async () => {
+    const bundle = buildSync({ stdin: { contents: `import React, {useState} from 'react'; import {createRoot} from 'react-dom/client';
+        import {LocalProviderOnboardingPanel} from './components/settings/local-provider-onboarding-panel';
+        function Fixture(){const [dirty,setDirty]=useState(true);return <><button onClick={()=>setDirty(!dirty)}>Cambia bozza</button>
+            <LocalProviderOnboardingPanel hasUnsavedChanges={dirty}/></>};
+        createRoot(document.getElementById('root')).render(<Fixture/>);`,
+    resolveDir: process.cwd(), loader: 'tsx' }, bundle: true, write: false, outfile: 'onboarding-unsaved-mount.js', format: 'iife',
+    platform: 'browser', define: { 'process.env.NODE_ENV': '"test"' }, tsconfig: path.resolve('tsconfig.json') }).outputFiles[0]?.text;
+    assert.ok(bundle);
+    const methods: string[] = [];
+    const browser = await chromium.launch(secureLaunch({ headless: true }));
+    try {
+        const page = await browser.newPage();
+        await page.route('**/*', async route => {
+            const { pathname } = new URL(route.request().url());
+            if (pathname === '/') return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div><script src="/bundle.js"></script>' });
+            if (pathname === '/bundle.js') return route.fulfill({ contentType: 'text/javascript', body: bundle });
+            if (pathname !== '/api/ai/local-provider/onboarding') return route.fulfill({ status: 404, json: {} });
+            methods.push(route.request().method());
+            return route.fulfill({ json: { provider: 'ollama', credentialClass: 'local_model', model: 'synthetic-local', state: 'missing',
+                revision: 'a'.repeat(64), version: 0, receipt: null, canActivate: true, inference: 'not_run', qualification: 'not_assessed' } });
+        });
+        await page.goto('http://127.0.0.1:4397');
+        const activate = page.getByRole('button', { name: 'Verifica e attiva locale', exact: true });
+        const notice = page.getByText('Hai modifiche non salvate nei passi 1–2: salva prima la configurazione per verificare il modello scelto.', { exact: true });
+        await expect(page.getByRole('status')).toContainText('da attivare');
+        await expect(notice).toBeVisible(); await expect(activate).toBeDisabled();
+        await expect(page.getByRole('button', { name: 'Aggiorna stato', exact: true })).toBeEnabled();
+        await page.getByRole('button', { name: 'Cambia bozza', exact: true }).click();
+        await expect(notice).toHaveCount(0); await expect(activate).toBeEnabled();
+        assert.deepEqual(methods, ['GET']);
+    } finally { await browser.close(); }
+});

@@ -2,7 +2,7 @@
 
 import { formatCountLabel } from '../format-count';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { isInstalledOllamaModel } from '@/lib/installed-ollama-models';
+import { isInstalledOllamaModel, parseInstalledOllamaModels } from '@/lib/installed-ollama-models';
 import { db } from '@/lib/db';
 import { AI_CONFIGURATION_KEYS, type AiConfigurationSnapshot } from '@/lib/ai-settings-configuration';
 import type { FunctionModelPreferences } from '@/lib/function-models/browser';
@@ -43,17 +43,13 @@ import {
 
 type HardwareProfile = 'low' | 'medium' | 'high' | 'custom';
 
+const PROFILE_MODELS = { low: 'qwen2.5:7b', medium: 'qwen2.5:14b', high: DEFAULT_TEXT_MODEL } as const;
+
 type AIConfigState = {
     provider: string;
     model_clinical: string;
     model_reasoning: string;
     url: string;
-};
-
-type AIHealthState = {
-    status: 'ok' | 'error';
-    message: string;
-    models: string[];
 };
 
 export function useAiSettingsController() {
@@ -65,6 +61,7 @@ export function useAiSettingsController() {
         model_reasoning: '',
         url: '',
     });
+    const [savedAiConfig, setSavedAiConfig] = useState(aiConfig);
     const [aiInsightSettings, setAiInsightSettings] = useState<{
         mode: AIInsightMode;
         manualConfig: AIInsightManualConfig;
@@ -81,7 +78,7 @@ export function useAiSettingsController() {
     const [savedConfigurationRevision, setSavedConfigurationRevision] = useState(0);
     const [aiSettingsLoadState, setAiSettingsLoadState] = useState<'loading' | 'ready' | 'failed'>('loading');
     const [aiTestStatus, setAiTestStatus] = useState<'idle' | 'testing' | 'success' | 'error'>('idle');
-    const [aiHealth, setAiHealth] = useState<AIHealthState | null>(null);
+    const [aiHealth, setAiHealth] = useState<{ message: string } | null>(null);
     const [patientInsightEnabled, setPatientInsightEnabled] = useState(true);
     const [documentSynthesisEnabled, setDocumentSynthesisEnabled] = useState(true);
     const [smartImportEnabled, setSmartImportEnabled] = useState(true);
@@ -111,6 +108,13 @@ export function useAiSettingsController() {
             let currentUrl = snapshot.aiUrl || snapshot.ollamaUrl;
             if (!currentUrl || currentUrl.includes(':8080')) currentUrl = 'http://127.0.0.1:11434/v1';
             expectedValues.current = snapshot;
+            const stored: AIConfigState = {
+                provider: 'ollama',
+                model_clinical: resolveTextModel(snapshot.aiModel_clinical, snapshot.aiModel),
+                model_reasoning: resolveTextModel(snapshot.aiModel_reasoning, snapshot.aiModel),
+                url: currentUrl,
+            };
+            setSavedAiConfig(stored);
             if (preserveDraft) {
                 setAiSettingsReadback(snapshot);
                 setAiSettingsConflict('review');
@@ -118,12 +122,7 @@ export function useAiSettingsController() {
                 return;
             }
             setHardwareProfile((snapshot.hardwareProfile as HardwareProfile) || 'custom');
-            setAiConfig({
-                provider: 'ollama',
-                model_clinical: resolveTextModel(snapshot.aiModel_clinical, snapshot.aiModel),
-                model_reasoning: resolveTextModel(snapshot.aiModel_reasoning, snapshot.aiModel),
-                url: currentUrl,
-            });
+            setAiConfig(stored);
             setAiInsightSettings({
                 mode: insightSettings.mode,
                 manualConfig: insightSettings.manualConfig,
@@ -188,26 +187,9 @@ export function useAiSettingsController() {
     };
 
     const applyHardwareProfile = (profile: Exclude<HardwareProfile, 'custom'>) => {
+        const model = PROFILE_MODELS[profile];
         setHardwareProfile(profile);
-        if (profile === 'low') {
-            setAiConfig((prev) => ({
-                ...prev,
-                model_clinical: 'qwen2.5:7b',
-                model_reasoning: 'qwen2.5:7b',
-            }));
-        } else if (profile === 'medium') {
-            setAiConfig((prev) => ({
-                ...prev,
-                model_clinical: 'qwen2.5:14b',
-                model_reasoning: 'qwen2.5:14b',
-            }));
-        } else if (profile === 'high') {
-            setAiConfig((prev) => ({
-                ...prev,
-                model_clinical: DEFAULT_TEXT_MODEL,
-                model_reasoning: DEFAULT_TEXT_MODEL,
-            }));
-        }
+        setAiConfig(prev => ({ ...prev, model_clinical: model, model_reasoning: model }));
     };
 
     const updateManualInsightConfig = (key: keyof AIInsightManualConfig, value: number) => {
@@ -251,6 +233,7 @@ export function useAiSettingsController() {
             if (!response.ok) throw new Error('Configuration save failed');
             if (!mounted.current) return;
             expectedValues.current = values;
+            setSavedAiConfig(aiConfig);
             setAiSettingsConflict(null);
             setAiSettingsReadback(null);
             setAiTestStatus('idle');
@@ -267,72 +250,25 @@ export function useAiSettingsController() {
 
     const testAiConnection = async () => {
         const generation = ++connectionGeneration.current.value;
-        const isCurrent = () => generation === connectionGeneration.current.value;
-        let timer: ReturnType<typeof setTimeout> | undefined;
+        const finish = (status: 'success' | 'error', message: string) => {
+            if (generation !== connectionGeneration.current.value) return;
+            setAiTestStatus(status);
+            setAiHealth({ message });
+        };
         setAiTestStatus('testing');
         setAiHealth(null);
         try {
-            const { AIService } = await import('@/lib/ai-service');
-            if (!isCurrent()) return;
-            const service = AIService.fromLocalTaskConfig(
-                'clinical',
-                aiConfig.url,
-                { clinical: aiConfig.model_clinical },
-                aiConfig.provider,
-            );
-
-            const timeoutPromise = new Promise<{ status: string; message?: string; models?: unknown[] }>((_, reject) =>
-                timer = setTimeout(() => reject(new Error('Ollama non ha risposto entro 60 secondi. Riprova il test.')), 60000),
-            );
-
-            const health = await Promise.race([
-                service.getHealth(),
-                timeoutPromise,
-            ]);
-
-            if (!isCurrent()) return;
-            const installedModels = (health.models as string[]) || [];
-            const missingModels: string[] = [];
-
-            const isMissing = (target: string) => {
-                if (!target) return false;
-                return !isInstalledOllamaModel(installedModels, target);
-            };
-
-            if (isMissing(aiConfig.model_clinical)) missingModels.push(aiConfig.model_clinical);
-            if (isMissing(aiConfig.model_reasoning)) missingModels.push(aiConfig.model_reasoning);
-
-            if (health.status === 'ok' && missingModels.length > 0) {
-                setAiHealth({
-                    status: 'error',
-                    message: `Ollama è attivo, ma mancano i modelli configurati: ${missingModels.join(', ')}. Scegli un modello installato o consulta i consigli qui sotto.`,
-                    models: installedModels,
-                });
-                setAiTestStatus('error');
-                return;
-            }
-
-            setAiHealth({
-                ...health,
-                status: health.status === 'ok' && installedModels.length > 0 ? 'ok' : 'error',
-                message: health.status === 'ok'
-                    ? installedModels.length > 0
-                        ? `Ollama è raggiungibile: ${formatCountLabel(installedModels.length, 'modello presente', 'modelli presenti')}. Questo test non abilita le funzioni cliniche.`
-                        : 'Ollama è raggiungibile, ma non contiene modelli. Consulta i consigli qui sotto.'
-                    : 'Ollama non è raggiungibile. Controlla indirizzo e servizio locale, poi riprova.',
-                models: installedModels,
-            });
-            setAiTestStatus(health.status === 'ok' && installedModels.length > 0 ? 'success' : 'error');
-        } catch (e) {
-            if (!isCurrent()) return;
-            setAiTestStatus('error');
-            setAiHealth({
-                status: 'error',
-                message: e instanceof Error ? e.message : 'Errore imprevisto',
-                models: [],
-            });
-        } finally {
-            if (timer) clearTimeout(timer);
+            const response = await fetch('/api/ai/models', { headers: { 'x-target-url': aiConfig.url }, signal: AbortSignal.timeout(60000) });
+            if (!response.ok) throw new Error(`Model inventory unavailable: ${response.status}`);
+            const installed = parseInstalledOllamaModels(await response.json());
+            const missing = [...new Set([aiConfig.model_clinical, aiConfig.model_reasoning])].filter(model => model && !isInstalledOllamaModel(installed, model));
+            if (missing.length > 0) finish('error', `Ollama è attivo, ma mancano i modelli configurati: ${missing.join(', ')}. Scegli un modello installato o consulta i consigli qui sotto.`);
+            else if (installed.length === 0) finish('error', 'Ollama è raggiungibile, ma non contiene modelli. Consulta i consigli qui sotto.');
+            else finish('success', `Ollama è raggiungibile: ${formatCountLabel(installed.length, 'modello presente', 'modelli presenti')}. Questo test non abilita le funzioni cliniche.`);
+        } catch (error) {
+            finish('error', error instanceof Error && error.name === 'TimeoutError'
+                ? 'Ollama non ha risposto entro 60 secondi. Riprova il test.'
+                : 'Ollama non è raggiungibile. Controlla indirizzo e servizio locale, poi riprova.');
         }
     };
 
@@ -343,6 +279,8 @@ export function useAiSettingsController() {
             : aiInsightSettings.mode === 'complete'
                 ? 'Preset completo'
                 : 'Dinamico per caso';
+
+    const hasUnsavedModelChanges = (['url', 'model_clinical', 'model_reasoning'] as const).some(key => aiConfig[key] !== savedAiConfig[key]);
 
     return {
         hardwareProfile,
@@ -365,6 +303,7 @@ export function useAiSettingsController() {
         updateManualInsightConfig,
         saveAiConfig,
         savedConfigurationRevision,
+        hasUnsavedModelChanges,
         testAiConnection,
     };
 }

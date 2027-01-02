@@ -24,6 +24,7 @@ import {
     type Reading,
 } from '@/lib/intelligence-overview';
 import type { FunctionModelPreferences } from '@/lib/ai-providers/fabric/function-model-preferences';
+import { venueReasonLabel } from '@/lib/fabric-settings-view';
 import { notifyDbChange } from '@/lib/live-query';
 import { useHashArrival } from '@/lib/hooks/effects/use-hash-arrival';
 import { useHashTarget } from '@/lib/hooks/use-hash-target';
@@ -202,7 +203,7 @@ function IntelligenceSettings() {
                 <section className={`${lume.island} ${styles.answerCard}`} aria-labelledby="intelligence-who-question" data-testid="intelligence-who-answer">
                     <h2 id="intelligence-who-question" className={lume.islandTitle}>Funzioni e canali</h2>
                     {!readings.loading ? <CountsView counts={overview.counts} /> : <p role="status">Lettura…</p>}
-                    {local?.state === 'offline' ? <p role="status">{local.reason === 'target_invalid' ? 'Verifica l’indirizzo di Ollama.' : 'Ollama non risponde.'} <SettingsSectionLink href="/settings/ai/modelli">Controlla il servizio locale</SettingsSectionLink></p> : null}
+                    {local?.state === 'offline' || local?.state === 'degraded' ? <p role="status">{venueReasonLabel(local.reason)} <SettingsSectionLink href="/settings/ai/modelli">{local.state === 'degraded' ? 'Configura i modelli locali' : 'Controlla il servizio locale'}</SettingsSectionLink></p> : null}
                     {local?.state === 'available' ? <p>Ollama risponde su questo Mac.</p> : null}
                 </section>
                 <nav className={`${lume.island} ${styles.shortcuts}`} aria-label="Configura i canali">

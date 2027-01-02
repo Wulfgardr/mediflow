@@ -9,6 +9,7 @@ import {
 import {
     buildObservabilitySnapshot,
     observeHomeBaseConfiguration,
+    observeLocalOllamaTags,
     observeVenue,
     type VenueObservation,
 } from '@/lib/ai-providers/fabric/routing-observability';
@@ -19,7 +20,7 @@ import {
 } from '@/lib/network-contract';
 import { requireSessionOrLocalToken, unauthorizedResponse } from '@/lib/security/server-auth';
 
-async function observeLocalProcess(rawBaseUrl: string): Promise<VenueObservation> {
+async function observeLocalProcess(rawBaseUrl: string, configuredModel: string): Promise<VenueObservation> {
     let baseUrl: string;
     try {
         baseUrl = strictOllamaLoopbackBaseUrl(rawBaseUrl);
@@ -34,7 +35,7 @@ async function observeLocalProcess(rawBaseUrl: string): Promise<VenueObservation
             signal: AbortSignal.timeout(1_500),
         });
         return response.ok
-            ? observeVenue('local_process', 'available', null)
+            ? observeLocalOllamaTags(await response.json(), configuredModel)
             : observeVenue('local_process', 'offline', 'daemon_unreachable');
     } catch {
         return observeVenue('local_process', 'offline', 'daemon_unreachable');
@@ -51,7 +52,7 @@ export async function GET(req: NextRequest) {
     const rows = await dbServer
         .select({ key: settings.key, value: settings.value })
         .from(settings)
-        .where(inArray(settings.key, ['aiUrl', 'ollamaUrl', NETWORK_MODE_KEY]));
+        .where(inArray(settings.key, ['aiUrl', 'ollamaUrl', 'aiModel_clinical', 'aiModel', NETWORK_MODE_KEY]));
     const snapshot = new Map(rows.map((row) => [row.key, row.value]));
     const rawBaseUrl = resolveOllamaBaseUrl(
         snapshot.get('aiUrl'),
@@ -59,7 +60,7 @@ export async function GET(req: NextRequest) {
         DEFAULT_OLLAMA_BASE_URL,
     );
     const networkMode = snapshot.get(NETWORK_MODE_KEY);
-    const localProcess = await observeLocalProcess(rawBaseUrl);
+    const localProcess = await observeLocalProcess(rawBaseUrl, snapshot.get('aiModel_clinical') || snapshot.get('aiModel') || '');
     const homeBase = observeHomeBaseConfiguration(normalizeNetworkOperatingMode(networkMode) === 'network-home-base');
 
     return NextResponse.json(buildObservabilitySnapshot([

@@ -18,6 +18,7 @@ import {
     describeFabricCapabilityAvailability,
     groupFabricCapabilities,
     parseFabricSnapshotPair,
+    venueReasonLabel,
 } from './fabric-settings-view';
 
 test('maps every availability disposition to truthful Italian copy', () => {
@@ -270,5 +271,20 @@ test('le funzioni senza chiamanti non sono presentate come utilizzabili', () => 
         const row = rows.find(node => node.props['data-testid'] === `fabric-availability-${id}`);
         const callable = !['dossier_step_entries', 'patient_summary_synthesis'].includes(id);
         assert.equal(row?.props['data-disposition'], callable ? availabilityDisposition : 'unavailable', id);
+    }
+});
+
+test('i limiti dei modelli locali attraversano il contratto e hanno un testo chiaro', () => {
+    for (const [reason, label] of [
+        ['no_local_models', 'Ollama risponde, ma non ha modelli locali installati.'],
+        ['configured_model_missing', 'Ollama risponde, ma il modello scelto non è installato.'],
+    ] as const) {
+        const observations = FABRIC_VENUES.map(venue => venue === 'local_process'
+            ? { venue, state: 'degraded', reason } : { venue, state: 'unknown', reason: 'not_probed' });
+        const { observability } = parseFabricSnapshotPair(buildFabricStatusSnapshot(), {
+            schemaVersion: 'mediflow.ai.fabric-observability.v1', fallback: 'denied_by_contract', observations,
+        });
+        assert.deepEqual(observability.observations[0], { venue: 'local_process', state: 'degraded', reason });
+        assert.equal(venueReasonLabel(reason), label);
     }
 });

@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildFabricStatusSnapshot } from '../../lib/ai-providers/fabric/status.ts';
 import type { FunctionModelPreferences } from '../../lib/ai-providers/fabric/function-model-preferences.ts';
+import * as fabricSettingsView from '../../lib/fabric-settings-view.ts';
+import type { VenueObservation } from '../../lib/ai-providers/fabric/routing-observability.ts';
 import * as overview from '../../lib/intelligence-overview.ts';
 import * as modelInstallView from '../../lib/local-voice/model-install-view.ts';
 import { formatMandateExpiry } from '../../lib/mandate-expiry.ts';
@@ -26,7 +28,7 @@ function preferences(insightEnabled: boolean): FunctionModelPreferences {
 
 type View = Readonly<{ dto: FunctionModelPreferences | null; proposed: FunctionModelPreferences | null; busy: boolean; error: string | null; saved: boolean }>;
 
-function mountPage(view: View, voiceState: unknown = null) {
+function mountPage(view: View, voiceState: unknown = null, observations: readonly VenueObservation[] = []) {
     const calls: string[] = [];
     const arrivals: Array<{ id: string; ready?: boolean }> = [];
     const client = {
@@ -51,7 +53,7 @@ function mountPage(view: View, voiceState: unknown = null) {
             '@/lib/hooks/effects/use-intelligence-readings': {
                 usePreferencesRead: () => {},
                 useIntelligenceReadings: () => ({ loading: false, fabricPending: false, readAt: NOW,
-                    fabric: { kind: 'read', value: { status: buildFabricStatusSnapshot(), observability: { observations: [] } } },
+                    fabric: { kind: 'read', value: { status: buildFabricStatusSnapshot(), observability: { observations } } },
                     mandates: { kind: 'read', value: [] }, network: { kind: 'read', value: 'local-only' }, chatgpt: { kind: 'read', value: { revision, enabled: false, functions: [] } } }),
             },
             './openai-permission': { OpenAiPermission: stub('openai-permission') },
@@ -60,6 +62,7 @@ function mountPage(view: View, voiceState: unknown = null) {
             '@/lib/hooks/effects/use-hash-arrival': {
                 useHashArrival: (id: string, options: { ready?: boolean }) => { arrivals.push({ id, ready: options.ready }); },
             },
+            '@/lib/fabric-settings-view': fabricSettingsView,
             '@/lib/intelligence-overview': overview,
             '@/lib/live-query': { notifyDbChange: () => {} },
             '@/lib/local-voice/model-install-view': modelInstallView,
@@ -188,4 +191,20 @@ test('la ricerca della voce raggiunge anche la postazione senza installatore', (
     assert.ok(tree.some(node => node.props.id === settingsNavigation.DICTATION_ANCHOR));
     assert.deepEqual(unavailable.arrivals, [{ id: settingsNavigation.DICTATION_ANCHOR, ready: true }]);
     assert.ok(tree.some(node => node.props.href === '/patients/new#registrazione'));
+});
+
+test('la pagina dice che Ollama risponde soltanto quando il modello locale è disponibile', () => {
+    for (const [state, reason, message, action] of [
+        ['available', null, /Ollama risponde su questo Mac\./u, null],
+        ['degraded', 'no_local_models', /non ha modelli locali installati/u, 'Configura i modelli locali'],
+        ['degraded', 'configured_model_missing', /il modello scelto non è installato/u, 'Configura i modelli locali'],
+        ['offline', 'daemon_unreachable', /Ollama non risponde/u, 'Controlla il servizio locale'],
+        ['offline', 'target_invalid', /L’indirizzo del servizio locale non è valido/u, 'Controlla il servizio locale'],
+    ] as const) {
+        const card = find(mountPage(read, null, [{ venue: 'local_process', state, reason }]).render(), node => node.props['data-testid'] === 'intelligence-who-answer');
+        assert.match(text(card), message);
+        assert.equal(/risponde su questo Mac/u.test(text(card)), state === 'available');
+        const links = flatten(card).filter(node => node.props.href === '/settings/ai/modelli');
+        assert.deepEqual(links.map(link => text(link)), action ? [action] : []);
+    }
 });

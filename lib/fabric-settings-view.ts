@@ -45,6 +45,8 @@ export const FABRIC_VENUE_COPY: Readonly<Record<FabricVenue, FabricVenueCopy>> =
 export const VENUE_OBSERVATION_REASON_LABELS: Readonly<Record<VenueObservationReason, string>> = Object.freeze({
     target_invalid: 'L’indirizzo del servizio locale non è valido.',
     daemon_unreachable: 'Il servizio Ollama non risponde.',
+    no_local_models: 'Ollama risponde, ma non ha modelli locali installati.',
+    configured_model_missing: 'Ollama risponde, ma il modello scelto non è installato.',
     mode_disabled: 'La modalità Postazione principale è disattivata.',
     egress_profile_closed: 'L’uscita dalla postazione è chiusa.',
     not_implemented: 'Questa modalità non è ancora disponibile.',

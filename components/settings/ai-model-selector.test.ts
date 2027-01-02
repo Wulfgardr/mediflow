@@ -19,12 +19,9 @@ test('salvataggio riuscito rilegge il passo 4 senza attivare; errore di salvatag
             setup(bundle) {
                 bundle.onResolve({ filter: /^(?:@\/lib\/db|\.\/db)$/ }, () => ({ path: 'settings', namespace: 'fixture' }));
                 bundle.onResolve({ filter: /chatgpt-account-panel$/ }, () => ({ path: 'account', namespace: 'fixture' }));
-                bundle.onResolve({ filter: /^@\/lib\/ai-service$/ }, () => ({ path: 'ai-service', namespace: 'fixture' }));
                 bundle.onLoad({ filter: /.*/, namespace: 'fixture' }, ({ path: name }) => ({
                     contents: name === 'account' ? 'export function ChatGptAccountPanel() { return null; }'
-                        : name === 'ai-service' ? `export const AIService = { fromLocalTaskConfig() { return {
-                            getHealth: async () => ({ status: 'ok', models: ['synthetic-local'] }) }; } };`
-                            : `export const db = { settings: {
+                        : `export const db = { settings: {
                                 async get(key) { const response = await fetch('/fixture/settings/' + key); return response.json(); },
                                 async put(setting) { const response = await fetch('/fixture/settings/' + setting.key, {
                                     method: 'PUT', body: JSON.stringify(setting) });
@@ -38,6 +35,8 @@ test('salvataggio riuscito rilegge il passo 4 senza attivare; errore di salvatag
     });
     const bundle = result.outputFiles.find(file => file.path.endsWith('.js'))!.text;
     const settings = new Map(Object.entries({ aiModelDefaultVersion: 'qwen35-default-v1' }));
+    let catalog: 'present' | 'empty' | 'error' | 'silent' = 'present'; const targets: Array<string | undefined> = [];
+    let releaseCatalog: () => void = () => {};
     let failSave = false; let reads = 0; let inventories = 0; let posts = 0; let pulls = 0;
     const browser = await chromium.launch(secureLaunch({ headless: true }));
     try {
@@ -68,8 +67,10 @@ test('salvataggio riuscito rilegge il passo 4 senza attivare; errore di salvatag
                 await route.fulfill({ json: settings.has(key) ? { key, value: settings.get(key) } : null }); return;
             }
             if (url.pathname === '/api/ai/models') {
-                inventories++;
-                await route.fulfill({ json: { models: [{ name: 'synthetic-local' }] } }); return;
+                inventories++; targets.push(request.headers()['x-target-url']);
+                if (catalog === 'silent') await new Promise<void>(resolve => { releaseCatalog = resolve; });
+                if (catalog === 'error') { await route.fulfill({ status: 503, json: {} }); return; }
+                await route.fulfill({ json: { models: catalog === 'empty' ? [] : [{ name: 'synthetic-local' }] } }); return;
             }
             if (url.pathname === '/api/ai/pull') { pulls++; await route.fulfill({ status: 403, json: {} }); return; }
             if (url.pathname === '/api/ai/local-provider/onboarding') {
@@ -93,6 +94,22 @@ test('salvataggio riuscito rilegge il passo 4 senza attivare; errore di salvatag
         await page.getByTestId('ai-model-selector-reasoning').getByRole('combobox').selectOption('synthetic-local');
         await page.getByRole('button', { name: 'Verifica connessione', exact: true }).click();
         await expect(page.getByText('Ollama è raggiungibile: 1 modello presente.', { exact: false })).toBeVisible();
+        assert.equal(inventories, 2); assert.equal(targets[1], targets[0]);
+        const verify = page.getByRole('button', { name: 'Verifica connessione', exact: true });
+        catalog = 'empty'; await verify.click();
+        await expect(page.getByText('Ollama è attivo, ma mancano i modelli configurati: synthetic-local', { exact: false })).toBeVisible();
+        catalog = 'error'; await verify.click();
+        await expect(page.getByText('Ollama non è raggiungibile. Controlla indirizzo e servizio locale, poi riprova.', { exact: true })).toBeVisible();
+        await page.evaluate(() => {
+            const original = AbortSignal.timeout.bind(AbortSignal);
+            AbortSignal.timeout = milliseconds => { document.body.dataset.wait = String(milliseconds); AbortSignal.timeout = original; return original(20); };
+        });
+        catalog = 'silent'; await verify.click();
+        await expect(page.getByText('Ollama non ha risposto entro 60 secondi. Riprova il test.', { exact: true })).toBeVisible();
+        await expect(page.locator('body')).toHaveAttribute('data-wait', '60000');
+        releaseCatalog(); catalog = 'present';
+        const unsaved = panel.getByTestId('local-onboarding-unsaved');
+        await expect(unsaved).toContainText('salva prima la configurazione');
         await selector.getByText('Altri modelli e installazione', { exact: true }).click();
         await expect(selector.getByText('ollama pull qwen3.5:35b-a3b', { exact: true })).toBeVisible();
         await expect(selector.getByRole('button', { name: /^Scarica/ })).toHaveCount(0);
@@ -100,7 +117,17 @@ test('salvataggio riuscito rilegge il passo 4 senza attivare; errore di salvatag
         await page.getByRole('button', { name: 'Salva configurazione', exact: true }).click();
         await expect(panel.getByText('Modello salvato:', { exact: false })).toContainText('synthetic-local');
         await expect(panel.getByRole('button', { name: 'Verifica e attiva locale', exact: true })).toBeEnabled();
+        await expect(unsaved).toHaveCount(0);
         assert.equal(reads, before + 1); assert.equal(posts, 0); assert.equal(pulls, 0);
+        const activate = panel.getByRole('button', { name: 'Verifica e attiva locale', exact: true });
+        const address = page.getByRole('textbox', { name: 'URL provider Ollama', exact: true });
+        const savedAddress = await address.inputValue();
+        await address.fill('http://127.0.0.1:11435/v1');
+        await expect(unsaved).toBeVisible(); await expect(activate).toBeDisabled();
+        await address.fill(savedAddress);
+        await expect(unsaved).toHaveCount(0); await expect(activate).toBeEnabled();
+        const order = await page.locator('h3').evaluateAll(nodes => nodes.map(node => node.textContent ?? '').filter(title => /^(?:[1-4]\.|Account)/u.test(title)).map(title => title.slice(0, 2)));
+        assert.deepEqual(order, ['1.', '2.', '3.', '4.', 'Ac']);
         failSave = true;
         await page.getByRole('button', { name: 'Salva configurazione', exact: true }).click();
         await expect(page.getByText('Salvataggio non riuscito', { exact: true })).toBeVisible();
@@ -119,5 +146,5 @@ test('salvataggio riuscito rilegge il passo 4 senza attivare; errore di salvatag
         await page.getByRole('button', { name: 'Salva configurazione', exact: true }).click();
         await expect(page.getByRole('button', { name: 'Rileggi impostazioni', exact: true })).toHaveCount(0);
         assert.equal(settings.get('aiModel_clinical'), 'synthetic-local');
-    } finally { await browser.close(); }
+    } finally { releaseCatalog(); await browser.close(); }
 });

@@ -37,7 +37,7 @@ const messages: Record<string, string> = {
 };
 const explain = (code: string) => Object.hasOwn(messages, code) ? messages[code] : messages.state_unavailable;
 
-export function LocalProviderOnboardingPanel({ configurationRevision = 0 }: { configurationRevision?: number }) {
+export function LocalProviderOnboardingPanel({ configurationRevision = 0, hasUnsavedChanges = false }: { configurationRevision?: number; hasUnsavedChanges?: boolean }) {
     const [view, setView] = useState(INITIAL_LOCAL_ONBOARDING_VIEW);
     const workflow = useRef<ReturnType<typeof createLocalProviderOnboardingWorkflow> | null>(null);
     useEffect(() => {
@@ -50,7 +50,7 @@ export function LocalProviderOnboardingPanel({ configurationRevision = 0 }: { co
     }, [configurationRevision]);
     const { status, functions, phase, busy } = view;
     const needsResume = ['interrupted', 'failed'].includes(phase);
-    const canActivate = !busy && !!status?.canActivate && ['ready', 'completed'].includes(phase);
+    const canActivate = !busy && !hasUnsavedChanges && !!status?.canActivate && ['ready', 'completed'].includes(phase);
     const readingResult = phase === 'reading_result' || phase === 'reading_functions';
     const steps = [
         { title: 'Configurazione salvata', active: phase === 'reading_configuration',
@@ -84,6 +84,7 @@ export function LocalProviderOnboardingPanel({ configurationRevision = 0 }: { co
             : view.messageCode === 'provider_field_unknown' && view.unknownField
                 ? `Ollama ${view.unknownField.serverVersion} ha restituito il campo sconosciuto «${view.unknownField.field}» in /api/${view.unknownField.endpoint}. Le funzioni locali restano spente.`
                 : explain(view.messageCode)}</p>
+        {hasUnsavedChanges && <p data-testid="local-onboarding-unsaved">Hai modifiche non salvate nei passi 1–2: salva prima la configurazione per verificare il modello scelto.</p>}
         <div className="flex flex-wrap gap-3">
             <button {...tooltipProps("Verifica il modello e lo carica in memoria")} type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={!canActivate}
                 onClick={() => void workflow.current?.activate()}>

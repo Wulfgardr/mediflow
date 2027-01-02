@@ -1,8 +1,13 @@
+import { z } from 'zod';
+import { isInstalledOllamaModel } from '../../installed-ollama-models';
+import { isLocalOllamaModelDescriptor } from '../ollama-locality';
 import { FABRIC_VENUES, FabricPolicyError, type FabricVenue } from './contract';
 
 export const VENUE_OBSERVATION_REASONS = Object.freeze([
     'target_invalid',
     'daemon_unreachable',
+    'no_local_models',
+    'configured_model_missing',
     'mode_disabled',
     'egress_profile_closed',
     'not_implemented',
@@ -55,6 +60,22 @@ export function observeVenue(
 export function observeHomeBaseConfiguration(enabled: boolean): VenueObservation {
     return enabled ? observeVenue('home_base', 'unknown', 'not_probed')
         : observeVenue('home_base', 'offline', 'mode_disabled');
+}
+
+const tagsPayload = z.object({ models: z.array(z.unknown()) });
+const tagName = z.union([
+    z.object({ model: z.string().trim().min(1) }).transform(tag => tag.model),
+    z.object({ name: z.string().trim().min(1) }).transform(tag => tag.name),
+]);
+
+export function observeLocalOllamaTags(payload: unknown, configuredModel: string): VenueObservation {
+    const tags = tagsPayload.safeParse(payload);
+    if (!tags.success) return observeVenue('local_process', 'offline', 'daemon_unreachable');
+    const installed = tags.data.models.filter(isLocalOllamaModelDescriptor).map(tag => tagName.parse(tag));
+    if (installed.length === 0) return observeVenue('local_process', 'degraded', 'no_local_models');
+    const target = configuredModel.trim();
+    if (target && !isInstalledOllamaModel(installed, target)) return observeVenue('local_process', 'degraded', 'configured_model_missing');
+    return observeVenue('local_process', 'available', null);
 }
 
 function snapshotObservations(observations: readonly VenueObservation[]): VenueObservation[] {
