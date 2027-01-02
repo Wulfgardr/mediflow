@@ -349,7 +349,6 @@
         "relative": ["<relative>"],
         "uncertain": ["<uncertain>"],
         "dosed": ["<dose>"],
-        "unsettled": ["<stopped>", "<uncertain>", "\\bevit\\p{L}* (?:assolutamente )?(?:di (?:prendere|assumere|usare) )?<drugArticle>farmaco\\b(?!\\s*(?:a stomaco|con\\b|insieme|prima|dopo|la sera|al mattin))", "\\bfarmaco[\\s,]*(?:e |sarebbe |risulta )?(?:assolutamente )?(?:(?:controindicat|sconsigliat)[oa]\\b(?! (?:il|lo|la|un|una)\\b)|da evitare\\b(?=\\W*$|[,;]| (?:per|in|assolut)))", "\\b(?:controindicat|sconsigliat)[oa] <drugArticle>farmaco\\b", "\\bcontroindicazion\\p{L}* <drugArticle>farmaco\\b", "(?<!\\b(?:le|gli|mi|vi|ci) )\\b(?:leviamo|basta|via|lasciamo (?:perdere|stare)) (?:con )?<drugArticle>farmaco\\b", "\\bfarmaco fino a (?:ieri|(?:il|la|l['’]) ?\\p{L}+ scors[oa])\\b", "\\bin passato <drugArticle>farmaco\\b"],
         "question": ["\\?$"],
         "phoneCall": [
             "<start>(?:telefonata|al telefono|phone call|on the phone)<end>",
@@ -392,7 +391,6 @@
             "^<fillers>(?:quest|quell)[oaie](?: (?:li|la|qui))? (?:no|<neverAgain>)\\W*$",
             "^<fillers>(?:da|dal) \\p{L}+ <neverAgain>\\W*$", "<withoutIt>"
         ],
-        "finishedIt": ["<finishedIt>"],
         "noLongerTaken": ["<notTakingIt>", "<stoppedIt>", "<takenInThePast>", "<refusedAbroad>", "<finishedIt>"],
         "returnsToOtherPerson": ["\\b(?:lei|lui|loro|she|he|elle)\\b", "^(?:prende|assume|usa|sta prendendo|sta assumendo)\\b"],
         "takenByStranger": [
@@ -401,6 +399,7 @@
             "<takes>\\p{L}*\\s+(?:(?:anche|solo)\\s+)?<someonesOwn>", "^<fillers>(?:e|sono|era|erano) (?=d)<someonesOwn>"
         ],
         "takenInThePast": [
+            "<finishedIt>",
             "<takenInThePast>", "\\b(?:prend|assum)ev\\p{L}+", "\\busav\\p{L}+ (?:(?:il|la|lo) |l['’] ?)?farmaco\\b"
         ],
         "avoided": ["\\bevit\\p{L}* (?:assolutamente )?(?:di (?:prendere|assumere|usare) )?<drugArticle>farmaco\\b(?!\\s*(?:a stomaco|con\\b|insieme|prima|dopo|la sera|al mattin))", "\\bfarmaco[\\s,]*(?:e |sarebbe |risulta )?(?:assolutamente )?(?:(?:controindicat|sconsigliat)[oa]\\b(?! (?:il|lo|la|un|una)\\b)|da evitare\\b(?=\\W*$|[,;]| (?:per|in|assolut)))", "\\b(?:controindicat|sconsigliat)[oa] <drugArticle>farmaco\\b", "\\bcontroindicazion\\p{L}* <drugArticle>farmaco\\b", "(?<!\\b(?:le|gli|mi|vi|ci) )\\b(?:leviamo|basta|via|lasciamo (?:perdere|stare)) (?:con )?<drugArticle>farmaco\\b", "\\bfarmaco fino a (?:ieri|(?:il|la|l['’]) ?\\p{L}+ scors[oa])\\b", "\\bin passato <drugArticle>farmaco\\b"],

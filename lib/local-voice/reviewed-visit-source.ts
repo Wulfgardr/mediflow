@@ -181,10 +181,10 @@ export function analyzeReviewedVisitSource(
             otherNamed ||= otherPerson;
             const named = known.filter(({ pattern }) => sentence.search(pattern) >= 0);
             const withoutNames = named.reduce((rest, { pattern }) => rest.replace(pattern, 'farmaco'), sentence);
-            const [, sentenceDoubt] = matching(SENTENCE_DOUBTS, sentence, withoutNames)[0] ?? [];
-            const blocked = turnDoubt ?? sentenceDoubt ?? (theirs ? 'ambiguous_subject' : undefined);
+            const doubts = new Map(matching(SENTENCE_DOUBTS, sentence, withoutNames));
+            const blocked = turnDoubt ?? [...doubts.values()][0] ?? (theirs ? 'ambiguous_subject' : undefined);
             const denied = denies(sentence);
-            const refused = denied || says('finishedIt', withoutNames) || says('takenInThePast', withoutNames);
+            const refused = denied || says('takenInThePast', withoutNames);
             const { therapies, partial } = blocked || refused ? { therapies: [], partial: true } : therapyIn(sentence, named);
             const facts = [...therapies, ...(blocked ? [] : measuresIn(quote, denied))]
                 .flatMap(value => fact.safeParse(value).data ?? [])
@@ -193,9 +193,9 @@ export function analyzeReviewedVisitSource(
                 heard[recall].slice(says('plural', sentence) ? 0 : -1).forEach(references => withdraw(references, doubt));
             }
             const atcs = named.map(({ atc }) => atc);
-            const disowned = refused || says('unsettled', sentence, withoutNames) || (!blocked && says('dosed', sentence));
+            const disowned = refused || doubts.has('uncertain') || doubts.has('avoided') || says('stopped', sentence, withoutNames) || (!blocked && says('dosed', sentence));
             if (disowned && !therapies.length && !says('otherPerson', sentence.replace(therapyInformant, ''))) {
-                withdraw(atcs, says('uncertain', sentence, withoutNames) ? 'unresolved_dose_conflict' : 'negation_or_refusal');
+                withdraw(atcs, doubts.has('uncertain') ? 'unresolved_dose_conflict' : 'negation_or_refusal');
             }
             if (says('openQuestion', sentence)) heard = { ...heard, recentTherapies: [], recentFacts: [] };
             if (atcs.length) [heard.therapies, heard.recentTherapies].forEach(list => list.push(atcs));
