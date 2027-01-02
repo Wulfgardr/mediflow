@@ -1639,8 +1639,8 @@
     "type-assertion": 53
   },
   "lib/ai-context.ts": {
-    "exact-optional-property-types": 3,
-    "type-assertion": 4
+    "exact-optional-property-types": 2,
+    "type-assertion": 1
   },
   "lib/ai-function-availability.test.ts": {
     "no-unchecked-indexed-access": 4,
@@ -3601,7 +3601,7 @@
     "no-unchecked-indexed-access": 1
   },
   "lib/local-voice/reviewed-visit-source.ts": {
-    "no-unchecked-indexed-access": 19
+    "no-unchecked-indexed-access": 6
   },
   "lib/local-voice/web-bridge.ts": {
     "catch-discards-error": 1,
