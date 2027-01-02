@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -9,7 +10,7 @@ test('Scheda desktop del concept con identità, tre colonne e ritorno alle sezio
     test.setTimeout(120_000);
     await page.setViewportSize({ width: 1320, height: 880 });
     const fixture = await unlockSyntheticSheet(page, baseURL);
-    const { id, taxCode } = await createConceptPatient(fixture);
+    const { id, taxCode } = await createConceptPatient(fixture, `CONC${randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase()}`);
     await openSyntheticPatient(page, taxCode, 'Sintetica Nomett', id);
     const record = page.getByTestId('lume-scheda-surface');
     await expect(record.getByRole('table', { name: 'Problemi', exact: true }).getByText('Scompenso cardiaco')).toBeVisible();
