@@ -96,6 +96,7 @@
     "PairedClinicalTypesTests.swift",
     "PairedCreateReplayTests.swift",
     "PairedDiarySaveTests.swift",
+    "PairedObservationCreateTests.swift",
     "PairedPatientsNavigationTests.swift",
     "PairedPatientsWorkspaceLockTests.swift",
     "PairedPatientsWorkspaceModelDocumentsTests.swift",

@@ -1227,13 +1227,16 @@ public actor HomeBasePatientsClient {
             .appendingPathComponent("patients")
             .appendingPathComponent(patientId)
             .appendingPathComponent("observations")
-        let (data, _) = try await send(
+        let (data, response) = try await send(
             to: url,
             method: "POST",
             headers: pairedHeaders(credentials: credentials, sessionCookie: sessionCookie, ambulatoryId: ambulatoryId),
             body: encode(payload)
         )
-        return try decode(HomeBaseCreatedResource.self, from: data)
+        let created = try decode(HomeBaseCreatedResource.self, from: data)
+        guard response.statusCode == 201, created.version == 1, !created.id.isEmpty,
+              payload.id == nil || payload.id == created.id else { throw HomeBaseClientError.contract }
+        return created
     }
 
     public func updateObservation(

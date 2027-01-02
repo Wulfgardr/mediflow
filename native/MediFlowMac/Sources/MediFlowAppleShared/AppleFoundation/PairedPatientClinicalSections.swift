@@ -193,6 +193,16 @@ struct PairedPatientClinicalSections: View {
                     onCancel: nil,
                     onSubmit: { Task { await model.createObservationForSelectedPatient() } }
                 )
+                if model.observationAwaitsDecision {
+                    Text("Un invio precedente non è stato confermato. Se la misura è già in elenco, correggila lì.")
+                        .lumeRole(.recordMeta, mac: .caption)
+                    Button("Salva come nuova misura") {
+                        Task { await model.createObservationForSelectedPatient(asNew: true) }
+                    }
+                    .lumeRole(.recordData, mac: .caption)
+                    .disabled(!model.canCreateObservation)
+                    .accessibilityIdentifier("homebase-create-observation-as-new-button")
+                }
             }
         }
     }

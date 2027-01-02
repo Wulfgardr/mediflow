@@ -1,0 +1,679 @@
+import Foundation
+import XCTest
+@testable import MediFlowCore
+@testable import MediFlowAppleShared
+
+@MainActor final class PairedObservationCreateTests: XCTestCase {
+    private static let observedAt = Date(timeIntervalSince1970: 1_777_714_887.9)
+    private static let saved = "Osservazione inviata al computer."
+    private static let conflict = "Questo invio non ha aggiunto nulla e non conferma che la misura sia registrata. Aggiorna l’elenco e controlla prima di riscriverla."
+    private static let uncertain = " La misura potrebbe essere già registrata: aggiorna l’elenco e controlla prima di riscriverla."
+    private static let review = "Misura non inviata. Controlla l’elenco."
+    private static let stored = """
+        [{"id":"measure-1","patientId":"p1","codeSystem":"LOINC","code":"2345-7","display":"Glucosio","unitSystem":"UCUM",
+          "unitCode":"mg/dL","value":"110","notes":null,"refLow":null,"refHigh":null,"refText":null,
+          "observedAt":"2026-05-02T09:41:27.000Z","source":"manual","version":1,"createdAt":null,"updatedAt":null,
+          "deletedAt":null,"deletionReason":null}]
+        """
+    private static let earlier = " Un invio precedente resta senza conferma: controlla l’elenco."
+
+    func testManualMeasureSendsExactlyTheFormWithoutDocumentOrReferenceFields() async throws {
+        let (model, wire) = try form(.server)
+        model.newObservationDisplay = " Glucosio\n"
+        model.newObservationCode = " 2345-7 "
+        model.newObservationValue = " 6,1 "
+        model.newObservationUnitCode = " mmol/L "
+        model.newObservationNotes = " \n"
+        await model.createObservationForSelectedPatient()
+        var sent = try wire.onlyBody()
+        sent.removeValue(forKey: "id")
+        XCTAssertEqual(sent as? [String: String], [
+            "codeSystem": "LOINC", "code": "2345-7", "display": "Glucosio", "unitSystem": "UCUM",
+            "unitCode": "mmol/L", "value": "6,1", "observedAt": "2026-05-02T09:41:27Z", "source": "manual"
+        ])
+    }
+
+    func testMeasureNotesLeaveTheAppSealed() async throws {
+        let (model, wire) = try form(.server)
+        model.newObservationNotes = "Nota inventata"
+        await model.createObservationForSelectedPatient()
+        let notes = try XCTUnwrap(wire.onlyBody()["notes"] as? String)
+        XCTAssertTrue(notes.hasPrefix("ENC:"))
+        XCTAssertEqual(PatientFieldCrypto.decryptStringField(notes, masterKey: OfflineCacheFixture.key), "Nota inventata")
+    }
+
+    func testCreationReceiptClosesTheFormAndReadsTheListOnce() async throws {
+        let (model, wire) = try form(.server, list: Self.stored)
+        await model.createObservationForSelectedPatient()
+        let saved = try XCTUnwrap(model.observations.first)
+        XCTAssertEqual([saved.id, saved.value, saved.unitCode, saved.source], ["measure-1", "110", "mg/dL", "manual"])
+        XCTAssertEqual(saved.observedAt, Date(timeIntervalSince1970: 1_777_714_887))
+        XCTAssertEqual(model.newObservationValue, "")
+        XCTAssertEqual(model.statusMessage, "Osservazione inviata al computer.")
+        XCTAssertNil(model.errorMessage)
+        XCTAssertEqual(wire.calls, ["POST", "GET"])
+    }
+
+    func testRefusalShowsItsReasonAndKeepsTheForm() async throws {
+        let reason = "Controlla il referto e inserisci il risultato a mano in Parametri."
+        for status in [400, 403, 404, 413] {
+            let (model, wire) = try form(.http(status, #"{"error":"\#(reason)"}"#))
+            await model.createObservationForSelectedPatient()
+            assertUnconfirmed(model, wire)
+            XCTAssertEqual(model.errorMessage, HomeBaseClientError.httpStatus(status, reason).localizedDescription)
+            XCTAssertTrue(model.errorMessage?.contains(reason) == true)
+        }
+    }
+
+    func testLostOrUnreadableReplyIsNotShownAsSaved() async throws {
+        let replies: [MeasureWire.Reply] = [.lost, .http(500, ""), .http(201, ""), .http(201, "{}"), .http(201, "<html></html>"),
+                                            .http(201, #"{"version":1}"#), .http(201, #"{"id":"measure-1","version":"1"}"#)]
+        for reply in replies {
+            let (model, wire) = try form(reply)
+            await model.createObservationForSelectedPatient()
+            assertUnconfirmed(model, wire)
+        }
+    }
+
+    func testReceiptWithoutTheCreatedVersionIsNotShownAsSaved() async throws {
+        for reply in [#"{"id":"measure-1"}"#, #"{"id":"measure-1","version":null}"#, #"{"id":"measure-1","version":2}"#, #"{"id":"","version":1}"#] {
+            let (model, wire) = try form(.http(201, reply))
+            await model.createObservationForSelectedPatient()
+            assertUnconfirmed(model, wire)
+        }
+        let (model, wire) = try form(.http(201, #"{"id":"another-measure","version":1}"#))
+        await model.createObservationForSelectedPatient()
+        assertUnconfirmed(model, wire)
+    }
+
+    func testSameMeasureIsResentWithTheSameIdentifierAndAChangedOneIsNot() async throws {
+        let (model, wire) = try form(.lost, .lost, .lost, .http(409, #"{"error":"Conflict"}"#))
+        model.newObservationNotes = "Nota inventata"
+        await model.createObservationForSelectedPatient()
+        await model.createObservationForSelectedPatient()
+        model.newObservationValue = "111"
+        await reviewThenSaveAsNew(model)
+        model.newObservationValue = "110"
+        await reviewThenSaveAsNew(model)
+        let sent = try wire.sent.map { try XCTUnwrap(JSONSerialization.jsonObject(with: $0) as? [String: String]) }
+        XCTAssertEqual(sent.count, 4)
+        let ids = sent.map { $0["id"] }
+        XCTAssertNotNil(ids[0])
+        XCTAssertEqual([sent[1], sent[3]], [sent[0], sent[0]])
+        XCTAssertNotEqual(ids[2], ids[0])
+        XCTAssertEqual(model.newObservationValue, "110")
+        XCTAssertEqual(model.errorMessage, Self.conflict)
+        XCTAssertEqual(wire.calls, ["POST", "POST", "GET", "POST", "GET", "POST"])
+    }
+
+    func testAChangedMeasureAfterALostReceiptWaitsForTheDoctor() async throws {
+        for first in [MeasureWire.Reply.storedButLost, .lost, .http(500, ""), .http(409, #"{"error":"Conflict"}"#)] {
+            let (model, wire) = try form(first, .server, list: Self.stored)
+            await model.createObservationForSelectedPatient()
+            model.newObservationValue = "111"
+            for _ in 1...2 { await model.createObservationForSelectedPatient() }
+            XCTAssertEqual(wire.calls, ["POST", "GET", "GET"])
+            XCTAssertEqual(model.newObservationValue, "111")
+            XCTAssertEqual(model.observations.map(\.value), ["110"])
+            XCTAssertEqual(model.statusMessage, Self.review)
+            XCTAssertNil(model.errorMessage)
+            XCTAssertTrue(model.observationAwaitsDecision)
+            XCTAssertTrue(model.hasOpenProfile)
+            await model.createObservationForSelectedPatient(asNew: true)
+            XCTAssertEqual(wire.calls, ["POST", "GET", "GET", "POST", "GET"])
+            XCTAssertEqual(try wire.content(1)["value"], "111")
+            XCTAssertNotEqual(try wire.content(0)["id"], try wire.content(1)["id"])
+            XCTAssertFalse(model.observationAwaitsDecision)
+            XCTAssertEqual(model.newObservationValue, "")
+        }
+    }
+
+    func testReturningToTheFirstMeasureAfterASecondLostReceiptWaitsForTheDoctor() async throws {
+        let (model, wire) = try form(.lost, .storedButLost, .server)
+        await model.createObservationForSelectedPatient()
+        model.newObservationValue = "111"
+        await reviewThenSaveAsNew(model)
+        model.newObservationValue = "110"
+        await model.createObservationForSelectedPatient()
+        XCTAssertEqual(wire.statuses, [201])
+        XCTAssertEqual(wire.calls, ["POST", "GET", "POST", "GET"])
+        await model.createObservationForSelectedPatient(asNew: true)
+        XCTAssertEqual(wire.statuses, [201, 201])
+        XCTAssertEqual(try wire.content(2), try wire.content(0))
+    }
+
+    func testAConfirmedNewMeasureIsResentWithItsIdentifierWithoutAskingAgain() async throws {
+        let (model, wire) = try form(.storedButLost, .lost, .server)
+        await model.createObservationForSelectedPatient()
+        model.newObservationValue = "111"
+        await reviewThenSaveAsNew(model)
+        await model.createObservationForSelectedPatient(asNew: true)
+        XCTAssertEqual(wire.calls, ["POST", "GET", "POST"])
+        await model.createObservationForSelectedPatient()
+        XCTAssertEqual(try wire.content(2), try wire.content(1))
+        XCTAssertEqual(wire.statuses, [201, 201])
+    }
+
+    func testTheDecisionHoldsOnlyForTheReviewedMeasure() async throws {
+        let (model, wire) = try form(.storedButLost)
+        await model.createObservationForSelectedPatient(asNew: true)
+        XCTAssertEqual(wire.calls, [])
+        await model.createObservationForSelectedPatient()
+        model.newObservationValue = "111"
+        await model.createObservationForSelectedPatient()
+        model.newObservationValue = "112"
+        XCTAssertFalse(model.observationAwaitsDecision)
+        await model.createObservationForSelectedPatient(asNew: true)
+        XCTAssertEqual(wire.calls, ["POST", "GET"])
+    }
+
+    func testAnUnreadListLeavesTheDraftAndNoDecision() async throws {
+        for status in [500, 403, 401] {
+            let (model, wire) = try form(.storedButLost, listStatus: status)
+            await model.createObservationForSelectedPatient()
+            model.newObservationValue = "111"
+            await model.createObservationForSelectedPatient()
+            XCTAssertFalse(model.observationAwaitsDecision)
+            await model.createObservationForSelectedPatient(asNew: true)
+            XCTAssertEqual(wire.calls, ["POST", "GET"])
+            XCTAssertEqual(model.selectedPatient == nil, status == 401)
+            guard status != 401 else { continue }
+            XCTAssertEqual(model.newObservationValue, "111")
+            XCTAssertTrue(try XCTUnwrap(model.errorMessage).hasPrefix("Misura non inviata, elenco non aggiornato: "))
+        }
+    }
+
+    func testAfterAConflictTheSameMeasureIsSavedAgainOnlyByDecision() async throws {
+        let (model, wire) = try form(.storedButLost, .server, .server)
+        for _ in 1...3 { await model.createObservationForSelectedPatient() }
+        XCTAssertEqual(wire.calls, ["POST", "POST", "GET"])
+        XCTAssertEqual(wire.statuses, [201, 409])
+        XCTAssertEqual(model.statusMessage, Self.review)
+        await model.createObservationForSelectedPatient(asNew: true)
+        XCTAssertEqual(wire.statuses, [201, 409, 201])
+        XCTAssertNotEqual(try wire.content(2)["id"], try wire.content(0)["id"])
+    }
+
+    func testConflictAfterALostReceiptDoesNotProveTheMeasureIsSaved() async throws {
+        let (model, wire) = try form(.storedButLost, .server)
+        await model.createObservationForSelectedPatient()
+        assertUnconfirmed(model, wire)
+        XCTAssertTrue(try XCTUnwrap(model.errorMessage).hasSuffix(Self.uncertain))
+        await model.createObservationForSelectedPatient()
+        assertUnconfirmed(model, wire, calls: ["POST", "POST"])
+        XCTAssertEqual(wire.statuses, [201, 409])
+        XCTAssertEqual(try wire.content(0), try wire.content(1))
+        XCTAssertEqual(model.errorMessage, Self.conflict)
+    }
+
+    func testConflictOnTheFirstSendIsNotShownAsSaved() async throws {
+        for body in [#"{"error":"Conflict"}"#, ""] {
+            let (model, wire) = try form(.http(409, body))
+            await model.createObservationForSelectedPatient()
+            assertUnconfirmed(model, wire)
+            XCTAssertEqual(model.errorMessage, Self.conflict)
+        }
+    }
+
+    func testUncertainOutcomeIsToldApartFromARefusalAndClearsAnOlderConfirmation() async throws {
+        for reply in [MeasureWire.Reply.lost, .http(500, #"{"error":"Failed to create observation"}"#), .http(200, #"{"id":"x","version":1}"#),
+                      .http(201, #"{"id":"another-measure","version":1}"#), .http(201, "")] {
+            let (model, wire) = try form(.server, reply, .http(400, #"{"error":"Valore non valido"}"#))
+            await model.createObservationForSelectedPatient()
+            XCTAssertEqual(model.statusMessage, Self.saved)
+            fill(model)
+            await model.createObservationForSelectedPatient()
+            assertUnconfirmed(model, wire, calls: ["POST", "GET", "POST"])
+            XCTAssertNil(model.statusMessage)
+            XCTAssertTrue(try XCTUnwrap(model.errorMessage).hasSuffix(Self.uncertain))
+            await model.createObservationForSelectedPatient()
+            XCTAssertEqual(model.errorMessage, "Valore non valido" + Self.earlier)
+        }
+    }
+
+    func testSavingAChangedMeasureStillReportsTheEarlierUncertainSend() async throws {
+        let (model, wire) = try form(.storedButLost, .server)
+        await model.createObservationForSelectedPatient()
+        model.newObservationValue = "111"
+        await reviewThenSaveAsNew(model)
+        XCTAssertEqual(wire.statuses, [201, 201])
+        XCTAssertEqual(model.statusMessage, Self.saved + Self.earlier)
+        XCTAssertNil(model.errorMessage)
+    }
+
+    func testResendingTheSameMeasureUntilItsReceiptLeavesNoDoubt() async throws {
+        let (model, wire) = try form(.lost, .server)
+        await model.createObservationForSelectedPatient()
+        await model.createObservationForSelectedPatient()
+        XCTAssertEqual(try wire.content(0), try wire.content(1))
+        XCTAssertEqual(model.statusMessage, Self.saved)
+        XCTAssertNil(model.errorMessage)
+    }
+
+    func testFailedRereadKeepsTheCertainConfirmation() async throws {
+        for (status, list) in [(500, ""), (403, ""), (401, ""), (200, "{}")] {
+            let (model, wire) = try form(.server, list: list, listStatus: status)
+            await model.createObservationForSelectedPatient()
+            XCTAssertEqual(wire.calls, ["POST", "GET"])
+            XCTAssertEqual(model.newObservationValue, "")
+            XCTAssertTrue(try XCTUnwrap(model.errorMessage).hasPrefix("Osservazione registrata sul computer, ma elenco non aggiornato: "))
+            XCTAssertEqual(model.selectedPatient == nil, status == 401)
+            if status != 401 { XCTAssertEqual(model.statusMessage, Self.saved) }
+        }
+    }
+
+    func testLateReplyLeavesTheNewContextAlone() async throws {
+        for reply in [MeasureWire.Reply.server, .http(409, #"{"error":"Conflict"}"#), .http(500, ""), .http(401, ""), .lost] {
+            let started = expectation(description: "Invio trattenuto")
+            let (model, wire) = try form(.held(started), .server)
+            let sending = Task { await model.createObservationForSelectedPatient() }
+            await fulfillment(of: [started], timeout: 3)
+            model.ambulatoryId = "scope-b"
+            model.configurePairedOnlineForTests(
+                credentials: HomeBasePairedCredentials(clientId: "paired-fixture", clientToken: "paired-token-fixture"),
+                sessionCookie: "sid=other", operatorId: "operator-fixture", masterKey: OfflineCacheFixture.key,
+                patients: [OfflineCacheFixture.summary()], selectedPatient: OfflineCacheFixture.detail(notes: "Nota sintetica"),
+                entries: [])
+            fill(model)
+            model.newObservationValue = "222"
+            let message = model.statusMessage
+            let failure = model.errorMessage
+            wire.release(reply)
+            await sending.value
+            XCTAssertEqual(wire.calls, ["POST"])
+            XCTAssertEqual(model.newObservationValue, "222")
+            XCTAssertEqual(model.newObservationObservedAt, Self.observedAt)
+            XCTAssertEqual(model.statusMessage, message)
+            XCTAssertEqual(model.errorMessage, failure)
+            XCTAssertEqual(model.selectedPatient?.id, "p1")
+            await model.createObservationForSelectedPatient()
+            XCTAssertEqual(model.statusMessage, Self.saved)
+        }
+    }
+
+    func testTextTypedWhileSendingStaysInTheForm() async throws {
+        let started = expectation(description: "Invio trattenuto")
+        let (model, wire) = try form(.held(started))
+        let sending = Task { await model.createObservationForSelectedPatient() }
+        await fulfillment(of: [started], timeout: 3)
+        model.newObservationValue = "111"
+        wire.release(.server)
+        await sending.value
+        XCTAssertEqual(wire.calls, ["POST", "GET"])
+        XCTAssertEqual(model.newObservationValue, "111")
+        XCTAssertEqual(model.statusMessage, Self.saved + " Le modifiche successive sono ancora nel modulo.")
+    }
+
+    func testADocumentOpenedWhileSendingDoesNotAllowASecondMeasureWithoutADecision() async throws {
+        let document = HomeBaseAttachmentSummary(id: "doc-1", patientId: "p1", name: "Documento inventato", type: "text/plain", size: 1,
+            path: "", summarySnapshot: nil, parseEvidenceArtifactSnapshot: nil, ocrQueueState: nil, ocrQueueReason: nil,
+            ocrQueueUpdatedAt: nil, ocrReplayArtifactSnapshot: nil, createdAt: nil)
+        for reply in [MeasureWire.Reply.server, .storedButLost] {
+            let started = expectation(description: "Invio trattenuto")
+            let (model, wire) = try form(.held(started), .server)
+            let sending = Task { await model.createObservationForSelectedPatient() }
+            await fulfillment(of: [started], timeout: 3)
+            await model.openAttachmentDetail(document)
+            wire.release(reply)
+            await sending.value
+            XCTAssertEqual(model.newObservationValue, "110")
+            model.newObservationValue = "111"
+            await model.createObservationForSelectedPatient()
+            XCTAssertEqual(wire.statuses, [201])
+            XCTAssertTrue(model.observationAwaitsDecision)
+        }
+    }
+
+    func testReturningToAConfirmedMeasureIsNotReportedAsUnconfirmed() async throws {
+        let started = expectation(description: "Invio trattenuto")
+        let (model, wire) = try form(.held(started), .server)
+        let sending = Task { await model.createObservationForSelectedPatient() }
+        await fulfillment(of: [started], timeout: 3)
+        model.newObservationValue = "111"
+        wire.release(.server)
+        await sending.value
+        model.newObservationValue = "110"
+        await model.createObservationForSelectedPatient()
+        XCTAssertNotEqual(model.errorMessage, Self.conflict)
+    }
+
+    func testADocumentOpenedWhileSendingStillTellsTheOutcome() async throws {
+        let replies: [(MeasureWire.Reply, String?, String?)] = [
+            (.server, Self.saved, nil), (.storedButLost, nil, Self.uncertain),
+            (.http(409, #"{"error":"Conflict"}"#), nil, Self.conflict), (.http(400, #"{"error":"Valore non valido"}"#), nil, "Valore non valido")]
+        for (reply, status, failure) in replies {
+            let (model, wire) = try form(.server)
+            try await send(model, wire, answeredWith: reply) { await model.openAttachmentDetail(Self.document) }
+            XCTAssertEqual(model.selectedAttachmentDetail == nil, false)
+            XCTAssertEqual(model.statusMessage, status)
+            XCTAssertEqual(model.errorMessage == nil, failure == nil)
+            if let failure { XCTAssertTrue(try XCTUnwrap(model.errorMessage).hasSuffix(failure)) }
+            XCTAssertEqual(wire.calls, status == nil ? ["POST"] : ["POST", "GET"])
+            XCTAssertEqual(model.newObservationValue, "110")
+            XCTAssertFalse(model.isWorking)
+        }
+    }
+
+    func testADocumentThatDoesNotOpenDoesNotHideTheReceipt() async throws {
+        let (model, wire) = try form(documentStatus: 500)
+        var failure: String?
+        try await send(model, wire, answeredWith: .server) {
+            await model.openAttachmentDetail(Self.document)
+            failure = model.errorMessage
+        }
+        XCTAssertEqual(model.statusMessage, Self.saved)
+        XCTAssertEqual(model.errorMessage, try Self.saved + " " + XCTUnwrap(failure))
+    }
+
+    func testAnExpiredSessionIsHonouredEvenAfterOpeningADocument() async throws {
+        let (model, wire) = try form()
+        try await send(model, wire, answeredWith: .http(401, "")) { await model.openAttachmentDetail(Self.document) }
+        XCTAssertNil(model.selectedPatient)
+        XCTAssertEqual(model.connectionState, .sessionExpired)
+        XCTAssertEqual(model.newObservationValue, "")
+    }
+
+    func testAConfirmedMeasureIsNotSentAgainWithoutADecision() async throws {
+        let duringSend: [(PairedPatientsWorkspaceModel) async -> Void] = [
+            { await $0.openAttachmentDetail(Self.document) },
+            { $0.newObservationValue = "111" },
+            { $0.newObservationValue = "111"; await $0.openAttachmentDetail(Self.document); $0.newObservationValue = "110" }]
+        for action in duringSend {
+            let (model, wire) = try form(.server)
+            try await send(model, wire, answeredWith: .server) { await action(model) }
+            for value in ["111", "110"] { model.newObservationValue = value }
+            for _ in 1...2 { await model.createObservationForSelectedPatient() }
+            XCTAssertEqual(wire.statuses, [201])
+            XCTAssertEqual(wire.calls, ["POST", "GET", "GET", "GET"])
+            XCTAssertEqual(model.statusMessage, Self.alreadySaved)
+            XCTAssertNil(model.errorMessage)
+            XCTAssertEqual(model.newObservationValue, "110")
+            XCTAssertTrue(model.observationAwaitsDecision)
+            await model.createObservationForSelectedPatient(asNew: true)
+            XCTAssertEqual(wire.statuses, [201, 201])
+            var (first, second) = (try wire.content(0), try wire.content(1))
+            XCTAssertNotEqual(first.removeValue(forKey: "id"), second.removeValue(forKey: "id"))
+            XCTAssertEqual(first, second)
+            XCTAssertEqual(model.statusMessage, Self.saved)
+            XCTAssertEqual(model.newObservationValue, "")
+        }
+    }
+
+    func testADecisionIsKeptWhenADocumentOpensWhileItIsSent() async throws {
+        let (model, wire) = try form(.storedButLost)
+        await model.createObservationForSelectedPatient()
+        model.newObservationValue = "111"
+        await model.createObservationForSelectedPatient()
+        try await send(model, wire, asNew: true, answeredWith: .lost) { await model.openAttachmentDetail(Self.document) }
+        XCTAssertTrue(try XCTUnwrap(model.errorMessage).hasSuffix(Self.uncertain))
+        try await send(model, wire, answeredWith: .server) {}
+        XCTAssertEqual(wire.calls, ["POST", "GET", "POST", "POST", "GET"])
+        XCTAssertEqual(try wire.content(2), try wire.content(1))
+        XCTAssertEqual(model.statusMessage, Self.saved + Self.earlier)
+    }
+
+    func testADocumentOpenedWhileTheListIsReadKeepsTheReview() async throws {
+        let (model, wire) = try form(.storedButLost, list: Self.stored)
+        await model.createObservationForSelectedPatient()
+        model.newObservationValue = "111"
+        let started = expectation(description: "Elenco trattenuto")
+        wire.holdNextList(started)
+        let reviewing = Task { await model.createObservationForSelectedPatient() }
+        await fulfillment(of: [started], timeout: 3)
+        await model.openAttachmentDetail(Self.document)
+        wire.release(.http(200, Self.stored))
+        await reviewing.value
+        XCTAssertEqual(wire.calls, ["POST", "GET", "GET"])
+        XCTAssertEqual(model.observations.map(\.value), ["110"])
+        XCTAssertEqual(model.statusMessage, Self.review)
+        XCTAssertTrue(model.observationAwaitsDecision)
+    }
+
+    func testAnUncertainMeasureRetypedAfterSavingAnotherWaitsUntilItIsDecided() async throws {
+        for (first, retried) in [(MeasureWire.Reply.storedButLost, [409, 201]), (.lost, [201])] {
+            let (model, wire) = try form(first, .server, .server, .server, .server)
+            await model.createObservationForSelectedPatient()
+            model.newObservationValue = "111"
+            await reviewThenSaveAsNew(model)
+            XCTAssertEqual(model.statusMessage, Self.saved + Self.earlier)
+            XCTAssertEqual(model.newObservationValue, "")
+            fill(model)
+            let before = wire.statuses
+            await model.createObservationForSelectedPatient()
+            XCTAssertEqual(wire.statuses, before)
+            XCTAssertTrue(model.observationAwaitsDecision)
+            await model.createObservationForSelectedPatient(asNew: true)
+            XCTAssertEqual(try wire.content(2), try wire.content(0))
+            if retried.count == 2 {
+                XCTAssertEqual(model.errorMessage, Self.conflict)
+                await reviewThenSaveAsNew(model)
+                XCTAssertNotEqual(try wire.content(3)["id"], try wire.content(0)["id"])
+            }
+            XCTAssertEqual(wire.statuses, before + retried)
+            XCTAssertEqual(model.statusMessage, Self.saved + (retried.count == 2 ? Self.earlier : ""))
+            fill(model)
+            await model.createObservationForSelectedPatient()
+            XCTAssertEqual(wire.statuses, before + retried + [201])
+            XCTAssertEqual(model.statusMessage, Self.saved)
+        }
+    }
+
+    func testOneDecisionInTheNextFormEndsTheEarlierDoubt() async throws {
+        let (model, wire) = try form(.storedButLost, .server, .server, .server, .server)
+        await model.createObservationForSelectedPatient()
+        model.newObservationValue = "111"
+        await reviewThenSaveAsNew(model)
+        fill(model)
+        model.newObservationValue = "112"
+        await model.createObservationForSelectedPatient()
+        XCTAssertEqual(wire.statuses, [201, 201])
+        XCTAssertTrue(model.observationAwaitsDecision)
+        await model.createObservationForSelectedPatient(asNew: true)
+        XCTAssertEqual(model.statusMessage, Self.saved + Self.earlier)
+        for value in ["113", "110"] {
+            fill(model)
+            model.newObservationValue = value
+            await model.createObservationForSelectedPatient()
+            XCTAssertEqual(model.statusMessage, Self.saved)
+        }
+        XCTAssertEqual(wire.statuses, [201, 201, 201, 201, 201])
+    }
+
+    func testSendsOfAnotherContextNeitherReportNorHoldBackTheNewOne() async throws {
+        let changes: [(PairedPatientsWorkspaceModel) -> Void] = [
+            { Self.connect($0, operatorId: "operator-b") }, { Self.connect($0, archive: "archive-b") },
+            { Self.connect($0, cookie: "sid=other") }, { Self.connect($0, patientId: "p2") },
+            { $0.ambulatoryId = "scope-b"; $0.ambulatoryId = "scope-a"; Self.connect($0) },
+            { let server = $0.serverURL; $0.serverURL = server + "/"; $0.serverURL = server; Self.connect($0) },
+            { _ = $0.lockForOfflineVisits(); Self.connect($0) }]
+        for (index, change) in changes.enumerated() {
+            for reply in [MeasureWire.Reply.server, .storedButLost, .http(401, "")] {
+                let (model, wire) = try form()
+                try await send(model, wire, answeredWith: reply) {
+                    await model.openAttachmentDetail(Self.document)
+                    change(model)
+                    fill(model)
+                }
+                XCTAssertNil(model.statusMessage.flatMap { $0.hasPrefix(Self.saved) ? $0 : nil }, "\(index)")
+                XCTAssertNil(model.errorMessage, "\(index)")
+                XCTAssertNotNil(model.selectedPatient, "\(index)")
+                XCTAssertEqual(wire.calls, ["POST"], "\(index)")
+                XCTAssertFalse(model.observationAwaitsDecision, "\(index)")
+            }
+        }
+        for change in changes.prefix(3) {
+            let (model, wire) = try form(.storedButLost, .server)
+            await model.createObservationForSelectedPatient()
+            model.newObservationValue = "111"
+            await model.createObservationForSelectedPatient()
+            XCTAssertTrue(model.observationAwaitsDecision)
+            change(model)
+            XCTAssertFalse(model.observationAwaitsDecision)
+            await model.createObservationForSelectedPatient()
+            XCTAssertEqual(wire.statuses, [201, 201])
+            XCTAssertEqual(model.statusMessage, Self.saved)
+        }
+    }
+
+    private static let alreadySaved = "Misura già registrata. Controlla l’elenco."
+    private static let document = HomeBaseAttachmentSummary(id: "doc-1", patientId: "p1", name: "Documento inventato", type: "text/plain", size: 1,
+        path: "", summarySnapshot: nil, parseEvidenceArtifactSnapshot: nil, ocrQueueState: nil, ocrQueueReason: nil,
+        ocrQueueUpdatedAt: nil, ocrReplayArtifactSnapshot: nil, createdAt: nil)
+
+    private static func connect(_ model: PairedPatientsWorkspaceModel, operatorId: String = "operator-fixture", archive: String = "archive-a",
+                                cookie: String = "sid=fixture", patientId: String = "p1") {
+        model.configurePairedOnlineForTests(
+            credentials: HomeBasePairedCredentials(clientId: "paired-fixture", clientToken: "paired-token-fixture"),
+            sessionCookie: cookie, operatorId: operatorId, archiveGeneration: archive, masterKey: OfflineCacheFixture.key,
+            patients: [OfflineCacheFixture.summary(id: patientId)], selectedPatient: OfflineCacheFixture.detail(id: patientId, notes: "Nota sintetica"))
+    }
+
+    private func send(_ model: PairedPatientsWorkspaceModel, _ wire: MeasureWire, asNew: Bool = false,
+                      answeredWith reply: MeasureWire.Reply, during action: () async -> Void) async throws {
+        let started = expectation(description: "Invio trattenuto")
+        wire.holdNextSend(started)
+        let sending = Task { await model.createObservationForSelectedPatient(asNew: asNew) }
+        await fulfillment(of: [started], timeout: 3)
+        await action()
+        wire.release(reply)
+        await sending.value
+    }
+
+    private func reviewThenSaveAsNew(_ model: PairedPatientsWorkspaceModel) async {
+        await model.createObservationForSelectedPatient()
+        await model.createObservationForSelectedPatient(asNew: true)
+    }
+
+    private func assertUnconfirmed(_ model: PairedPatientsWorkspaceModel, _ wire: MeasureWire, calls: [String] = ["POST"],
+                                   file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(wire.calls, calls, file: file, line: line)
+        XCTAssertNotNil(model.errorMessage, file: file, line: line)
+        XCTAssertNotEqual(model.statusMessage, "Osservazione inviata al computer.", file: file, line: line)
+        XCTAssertEqual([model.newObservationDisplay, model.newObservationCode, model.newObservationValue, model.newObservationUnitCode],
+                       ["Glucosio", "2345-7", "110", "mg/dL"], file: file, line: line)
+        XCTAssertEqual(model.newObservationObservedAt, Self.observedAt, file: file, line: line)
+        XCTAssertTrue(model.observations.isEmpty, file: file, line: line)
+    }
+
+    private func form(_ replies: MeasureWire.Reply..., list: String = "[]", listStatus: Int = 200,
+                      documentStatus: Int = 200) throws -> (PairedPatientsWorkspaceModel, MeasureWire) {
+        let harness = try LockReadHarness(test: self)
+        let wire = MeasureWire(replies, list: list, listStatus: listStatus)
+        harness.transport.intercept = {
+            guard $0.route == LockReadFixture.patient + "/attachments/doc-1" else { return wire.answer($0) }
+            $0.respond(data: Data(#"{"id":"doc-1","patientId":"p1","name":"Documento inventato","type":"text/plain","size":1,"path":""}"#.utf8),
+                       status: documentStatus)
+            return true
+        }
+        fill(harness.model)
+        XCTAssertTrue(harness.model.canCreateObservation)
+        return (harness.model, wire)
+    }
+
+    private func fill(_ model: PairedPatientsWorkspaceModel) {
+        model.newObservationDisplay = "Glucosio"
+        model.newObservationCode = "2345-7"
+        model.newObservationValue = "110"
+        model.newObservationUnitCode = "mg/dL"
+        model.newObservationObservedAt = Self.observedAt
+    }
+}
+
+final class MeasureWire: @unchecked Sendable {
+    enum Reply { case http(Int, String), lost, server, storedButLost, held(XCTestExpectation) }
+    private let lock = NSLock()
+    private let list: String
+    private let listStatus: Int
+    private var stored: Set<String> = []
+    private var answered: [Int] = []
+    private var pending: (request: LockReadURLProtocol, body: Data)?
+    private var replies: [Reply]
+    private var heldList: XCTestExpectation?
+    private var bodies: [Data] = []
+    private var methods: [String] = []
+
+    init(_ replies: [Reply], list: String, listStatus: Int) {
+        self.listStatus = listStatus
+        self.replies = replies
+        self.list = list
+    }
+
+    var calls: [String] { lock.withLock { methods } }
+    var statuses: [Int] { lock.withLock { answered } }
+    var sent: [Data] { lock.withLock { bodies } }
+
+    func holdNextSend(_ started: XCTestExpectation) { lock.withLock { replies.insert(.held(started), at: 0) } }
+    func holdNextList(_ started: XCTestExpectation) { lock.withLock { heldList = started } }
+
+    func content(_ index: Int) throws -> [String: String] {
+        try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(sent.dropFirst(index).first)) as? [String: String])
+    }
+
+    func onlyBody() throws -> [String: Any] {
+        XCTAssertEqual(sent.count, 1)
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(sent.first)) as? [String: Any])
+    }
+
+    func answer(_ request: LockReadURLProtocol) -> Bool {
+        guard request.route == LockReadFixture.patient + "/observations" else { return false }
+        let method = request.request.httpMethod ?? ""
+        let next = lock.withLock { () -> Reply in
+            methods.append(method)
+            guard method == "POST" else {
+                defer { heldList = nil }
+                return heldList.map(Reply.held) ?? .http(listStatus, list)
+            }
+            bodies.append(Self.body(request.request))
+            return replies.isEmpty ? .lost : replies.removeFirst()
+        }
+        reply(next, to: request, body: lock.withLock { bodies.last ?? Data() })
+        return true
+    }
+
+    func release(_ answer: Reply) {
+        guard let held = lock.withLock({ takePending() }) else { return XCTFail("Nessun invio trattenuto") }
+        reply(answer, to: held.request, body: held.body)
+    }
+
+    private func takePending() -> (request: LockReadURLProtocol, body: Data)? {
+        defer { pending = nil }
+        return pending
+    }
+
+    private func store(_ body: Data) -> (Int, String) {
+        let sent = try? JSONSerialization.jsonObject(with: body) as? [String: Any]
+        let id = sent?["id"] as? String ?? UUID().uuidString
+        return lock.withLock {
+            let status = stored.insert(id).inserted ? 201 : 409
+            answered.append(status)
+            return (status, status == 201 ? #"{"id":"\#(id)","version":1}"# : #"{"error":"Conflict"}"#)
+        }
+    }
+
+    private func reply(_ reply: Reply, to request: LockReadURLProtocol, body: Data) {
+        switch reply {
+        case .server:
+            let (status, text) = store(body)
+            request.respond(data: Data(text.utf8), status: status)
+        case .storedButLost:
+            _ = store(body)
+            request.client?.urlProtocol(request, didFailWithError: URLError(.networkConnectionLost))
+        case .held(let started):
+            lock.withLock { pending = (request, body) }
+            started.fulfill()
+        case .http(let status, let text): request.respond(data: Data(text.utf8), status: status)
+        case .lost: request.client?.urlProtocol(request, didFailWithError: URLError(.networkConnectionLost))
+        }
+    }
+
+    private static func body(_ request: URLRequest) -> Data {
+        if let data = request.httpBody { return data }
+        guard let stream = request.httpBodyStream else { return Data() }
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        var bytes = [UInt8](repeating: 0, count: 4096)
+        while case let count = stream.read(&bytes, maxLength: bytes.count), count > 0 { data.append(contentsOf: bytes.prefix(count)) }
+        return data
+    }
+}
