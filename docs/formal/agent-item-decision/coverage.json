@@ -4,7 +4,7 @@
     "docs/formal/agent-item-decision/MC.cfg": "247edfb4d317cffc7963fc4fddac2728599ce4c65c3c3b7f988f5fa73b30bedb",
     "docs/formal/agent-item-decision/partial/MC.cfg": "b57690aa145c469d93dc2d909f05721f9d98a4b5e3243d4f5d1a2e5610e8f559",
     "docs/formal/agent-item-decision/partial/PartialRecipient.tla": "6178d3bcb5935a0ff12faa2dafa4ff5f0f5321af68a0348737e6102f6642a62f",
-    "lib/agent-incoming.ts": "1d415bdcd5d34df89d40c276041a07e222ef4e8343f690da3e337d2185d1d7c3",
+    "lib/agent-incoming.ts": "a8ba914ffa0d8f822f77c429f071785531ec01f0bfaef6715f29f9b89f73a6c4",
     "lib/agent-visit-application-contract.ts": "77dbf5f09e8eb1b8e05ec54e7ddafc5c961e9a31460ab849145cf1ee787a85f5",
     "lib/agent-visit-application.ts": "47d0c86689bcc73b6911b5dc8c4c8ac782f7d5bcfba237d04dcb24276548fa33",
     "lib/agent-visit-item-decision.test.ts": "0cc4b38395fc4c034fc7fa8081eb05d52af9b7d0270f56ea71043f8ddecc8e74",
@@ -13,5 +13,5 @@
     "lib/patient-update-operation.ts": "eaf57d792f176f806eb1d316e4b7a601080879aa80a44f686e693187098cf612",
     "lib/visit-recipient-identity.test.ts": "74ac3a4583512338500504b9f2d0bc61ea5dabca3d4f9bf63982b7bf2a591de6"
   },
-  "filesSha256": "58d524cc043781dcb66f254013f89e42b7b630bc2dee408d6fd2cf0870f0c726"
+  "filesSha256": "d960925c67168a735f3619f6fbf94e2b866669beb0ac0fd0cec66257ac4c86f7"
 }

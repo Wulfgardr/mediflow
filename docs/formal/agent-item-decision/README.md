@@ -95,3 +95,9 @@ TLC esplora fino a due modifiche. Togliendo a turno i controlli su versione, ide
 `recipientCheck` deriva dagli eventi successivi alla prima registrazione o all’ultima voce confermata. Per i nuovi aggiornamenti il registro indica i campi d’identità effettivamente cambiati nel database. Dopo una conferma valida il client può proseguire usando la versione restituita dalla propria scrittura. Il ripristino della scheda richiede la stessa continuità degli eventi. Il ripristino dell’intero archivio cambia la generazione e lascia la visita in sola lettura.
 
 Senza codice il medico può scegliere di nuovo la stessa scheda. Con un codice vale quello confermato, comprese le correzioni alla creazione. La cronologia dei codici resta sul server. Il client restituisce in `recipientCheckedAt` la versione sulla quale ha verificato la persona. Questo campo impedisce il riuso di una scelta superata nell’interfaccia e nei client precedenti. Un client modificato può dichiarare la versione senza che il medico abbia compiuto il gesto.
+
+## WUL-973 · Visite in coda a fine sessione
+
+Quando «Applica» riceve una risposta a coda chiusa, la visita rimasta può tornare in memoria. A fine sessione il client svuota la coda anche se due richieste di aggiornamento hanno condiviso la lettura iniziale.
+
+L’ordine delle sottoscrizioni nel client non cambia le decisioni sulle voci, il numero di invii o le scritture registrate. Il modello non rappresenta il ciclo di vita del pannello. In `lib/agent-incoming-session-end.test.ts` tre ordini di risposta, chiusura e riapertura producono ciascuno un solo invio e una sola nota sulla scheda scelta.
