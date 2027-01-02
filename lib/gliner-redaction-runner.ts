@@ -39,7 +39,7 @@ function inferenceWindows(text: string): readonly (readonly [number, number])[] 
         const cut = blank ? floor + blank[0].length : wholeCharacter(limit);
         windows.push([start, cut]);
         const overlap = Math.max(wholeCharacter(cut - 160), text.lastIndexOf(UNIT_SEPARATOR, cut - 1) + UNIT_SEPARATOR.length);
-        start = Math.max(overlap, overlap + text.slice(overlap - 1, overlap + 80).search(/\s/u));
+        start = Math.max(overlap, overlap + text.slice(overlap - 1, Math.min(cut, overlap + 80)).search(/\s/u));
     }
     if (start < text.length) windows.push([start, text.length]);
     return windows;

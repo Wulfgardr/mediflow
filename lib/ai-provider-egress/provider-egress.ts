@@ -112,7 +112,7 @@ const WIRES: Readonly<Record<ProviderEgressProvider, Wire>> = Object.freeze({
 const requestBody = (capability: ProviderEgressCapability, provider: ProviderEgressProvider, input: string) =>
     JSON.stringify(WIRES[provider].body(PROVIDER_EGRESS_ROUTES[capability][provider].model, input, capability, OUTPUT_SCHEMAS[capability]));
 
-const RAW_MEDIA = /[Dd][Aa][Tt][Aa]:(?:(?:audio|image|video)\/|application\/(?:pdf|octet-stream)|[\w.+/;=-]*;base64,)|%PDF-|JVBERi0|RIFF[\s\S]{0,8}WAVE|fLaC|OggS|ID3[\x02-\x04]/u;
+const RAW_MEDIA = /[Dd][Aa][Tt][Aa]:(?:(?:audio|image|video)\/|application\/(?:pdf|octet-stream)|[\w.+/;=-]*;base64,)|%PDF-|JVBERi0|iVBORw0KGgo|\/9j\/4AAQ|R0lGOD[ld]h|(?:UklGR|SUQz[BCD]|UEsDB)[A-Za-z0-9+/]{12}|\{\\rtf\d|RIFF[\s\S]{0,8}WAVE|fLaC|OggS|ID3[\x02-\x04]/u;
 const plain = (text: string) => text.normalize('NFKC').replace(/\p{Cf}/gu, '');
 const isRawMedia = (value: unknown) => typeof value === 'string' ? RAW_MEDIA.test(plain(value))
     : ArrayBuffer.isView(value) || [ArrayBuffer, SharedArrayBuffer, Blob].some((type) => value instanceof type);

@@ -540,8 +540,10 @@ test('una capacità senza rotta viene negata per nome e non raggiunge mai fetch'
     assert.equal(calls.length, 0);
 });
 
-const RAW_TEXTS = ['%PDF-1.7', 'JVBERi0xLjcK', 'data:audio/wav;base64,UklGRg==', 'DATA:image/png;base64,iVBORw0KGgo=', 'data:video/mp4,x', 'data:application/pdf;base64,AAAA',
-    'data:application/octet-stream,AAAA', 'data:;base64,AAAA', 'RIFF\u0001\u0002\u0003\u0004WAVEfmt ', 'fLaC\u0000', 'OggS\u0000', 'ID3\u0003\u0000', '%P\u200BDF-1.4'];
+const RAW_TEXTS = ['%PDF-1.7', 'JVBERi0xLjcK', 'iVBORw0KGgoAAAANSUhEUg', '/9j/4AAQSkZJRgABAQAAAQ', 'R0lGODlhAQABAAAA', 'UklGRiQAAABXQVZFZm10',
+    'SUQzBAAAAAAAI1RTU0U', 'UEsDBBQAAAAIAAAAIQAA', '{\\rtf1\\ansi testo}', 'data:audio/wav;base64,UklGRg==', 'DATA:image/png;base64,iVBORw0KGgo=',
+    'data:video/mp4,x', 'data:application/pdf;base64,AAAA', 'data:application/octet-stream,AAAA', 'data:;base64,AAAA',
+    'RIFF\u0001\u0002\u0003\u0004WAVEfmt ', 'fLaC\u0000', 'OggS\u0000', 'ID3\u0003\u0000', '%P\u200BDF-1.4'];
 const BINARIES = [new Uint8Array([37, 80, 68, 70]), Buffer.from('RIFF'), new ArrayBuffer(4), new DataView(new ArrayBuffer(4)), new Blob(['audio'])];
 
 test('audio, PDF, immagini e binari non escono da nessun ingresso', () => {
