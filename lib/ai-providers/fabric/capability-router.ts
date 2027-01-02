@@ -1,10 +1,10 @@
 import { isRecord } from '../../is-record';
 import type { PairingReconnectionClass } from '../../network-pairing-lifecycle';
 import { FABRIC_CAPABILITY_DESCRIPTORS } from './catalog';
-import { FabricPolicyError, type FabricCapabilityDescriptor, type FabricCapabilityId, type FabricDataClass, type FabricVenue, type GenerativeCapabilityId } from './contract';
+import { FabricPolicyError, VENUE_OBSERVATION_STATES, type FabricCapabilityDescriptor, type FabricCapabilityId, type FabricDataClass, type FabricVenue,
+    type GenerativeCapabilityId, type VenueObservationState } from './contract';
 import { isCloudEgressOpen, isEgressProvider, ProviderEgressPortError, type FabricCloudEgressPort, type FabricCloudEgressRequest,
     type ProviderEgressDenial, type ProviderEgressFailure, type ProviderEgressStatusView } from './egress-port';
-import { VENUE_OBSERVATION_STATES, type VenueObservationState } from './routing-observability';
 
 export type ProviderId = string;
 export type ProviderVenue = Exclude<FabricVenue, 'on_device'>;

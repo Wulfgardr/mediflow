@@ -8,10 +8,9 @@ import {
     type LocalProviderAdapter,
 } from './capability-router.ts';
 import { FABRIC_CAPABILITY_DESCRIPTORS } from './catalog.ts';
-import { DETERMINISTIC_CAPABILITY_IDS, FabricPolicyError, GENERATIVE_CAPABILITY_IDS, type GenerativeCapabilityId } from './contract.ts';
+import { DETERMINISTIC_CAPABILITY_IDS, FabricPolicyError, GENERATIVE_CAPABILITY_IDS, VENUE_OBSERVATION_STATES, type GenerativeCapabilityId } from './contract.ts';
 import { createFabricCloudEgressPort, PROVIDER_EGRESS_DENIALS, PROVIDER_EGRESS_FAILURES, type CloudEgressPortOutcome,
     type ProviderEgressStatusView } from './egress-port.ts';
-import { VENUE_OBSERVATION_STATES } from './routing-observability.ts';
 
 const SHA = 'c'.repeat(64);
 const QUALIFIED: CapabilityQualificationVerdict = { status: 'qualified', measureRef: 'synthetic-measure', qualifiedAt: '2026-12-01T00:00:00.000Z' };
@@ -514,6 +513,6 @@ test('router e porta restano importabili senza moduli server, database o Node', 
     visit(new URL('./capability-router.ts', import.meta.url));
     assert.deepEqual([...visited].map(href => href.split('/').pop()).sort(), [
         'capability-router.ts', 'catalog.ts', 'contract.ts', 'deterministic-catalog.ts', 'egress-port.ts', 'generative-catalog.ts',
-        'is-record.ts', 'routing-observability.ts',
+        'is-record.ts',
     ]);
 });
