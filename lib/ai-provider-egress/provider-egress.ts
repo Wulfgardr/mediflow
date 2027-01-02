@@ -189,9 +189,9 @@ export type ProviderEgressRequest = Readonly<{ provider: ProviderEgressProvider;
 export function prepareProviderEgress({ provider, capability = SYNTHETIC_TRIAL_CAPABILITY, ...source }: ProviderEgressRequest): ProviderEgress {
     const { input: trial, prepared }: Readonly<{ input?: unknown; prepared?: unknown }> = source;
     const synthetic = !('prepared' in source);
-    if (capability === 'ocr' || (synthetic && typeof trial !== 'string') || [trial, prepared].some(isRawMedia)) return denied('raw_media_forbidden');
+    if (capability === 'ocr' || [trial, prepared].some(isRawMedia)) return denied('raw_media_forbidden');
     if (!isProviderEgressCapability(capability)) return denied('capability_unsupported');
-    if (!PROVIDER_EGRESS_PROVIDERS.includes(provider)) return denied('input_invalid');
+    if (!PROVIDER_EGRESS_PROVIDERS.includes(provider) || (synthetic && typeof trial !== 'string')) return denied('input_invalid');
     const proven = provenInput(prepared);
     const input = synthetic ? trial : proven?.input;
     if (typeof input !== 'string') return denied('redaction_unproven');
@@ -240,6 +240,7 @@ export type CloudEgressPortOutcome =
 
 export function evaluateCloudEgressPort({ capability, provider, payloadKind, preparedHandle, syntheticInput }: CloudEgressPortRequest): CloudEgressPortOutcome {
     const sources = { synthetic_trial: { input: syntheticInput ?? preparedHandle }, redacted_text: { prepared: preparedHandle } };
+    if (!Object.hasOwn(sources, payloadKind)) return denied('input_invalid');
     const egress = prepareProviderEgress({ capability, provider, ...sources[payloadKind] });
     if (egress.kind === 'denied') return egress;
     return { kind: 'admitted', capability: egress.capability, provider, model: egress.model, bodySha256: sha256(egress.body), redactionProof: egress.redactionProof,

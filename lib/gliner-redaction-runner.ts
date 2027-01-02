@@ -226,7 +226,7 @@ export function createWarmGlinerPool({ idleTimeoutMs = 120_000 }: Readonly<{ idl
     }
     async function retire(worker: Worker): Promise<boolean> {
         clearTimeout(worker.idle);
-        warm.delete(worker.key);
+        if (warm.get(worker.key) === worker) warm.delete(worker.key);
         const closing = Promise.allSettled([worker.runner.close()]);
         void takeTurn(worker.key, closing);
         const [outcome] = await closing;
