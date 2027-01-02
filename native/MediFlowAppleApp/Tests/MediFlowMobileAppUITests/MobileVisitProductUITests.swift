@@ -1,4 +1,18 @@
 import XCTest
+import notify
+
+private final class SyntheticMacGate {
+    let name = "mediflow.uitest.mac.\(UUID().uuidString)"
+    private var token: Int32 = 0
+
+    init() { XCTAssertEqual(notify_register_check(name, &token), UInt32(NOTIFY_STATUS_OK)) }
+    deinit { notify_set_state(token, 0); notify_cancel(token) }
+
+    func hold() { set(1) }
+    func release() { set(0) }
+
+    private func set(_ state: UInt64) { XCTAssertEqual(notify_set_state(token, state), UInt32(NOTIFY_STATUS_OK)) }
+}
 
 final class MobileVisitProductUITests: XCTestCase {
     override func setUpWithError() throws {
@@ -7,7 +21,7 @@ final class MobileVisitProductUITests: XCTestCase {
     }
 
     private func sendToBackground(_ app: XCUIApplication) {
-        XCUIApplication(bundleIdentifier: "com.apple.Preferences").activate()
+        XCUIDevice.shared.press(.home)
         let background = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             app.state == .runningBackground || app.state == .runningBackgroundSuspended
         }, object: app)
@@ -773,7 +787,8 @@ final class MobileVisitProductUITests: XCTestCase {
     }
 
     func testASlowMacNeverReplacesTheOpenPerson() {
-        let app = peopleApp(["MEDIFLOW_APPLE_UITEST_VISIT_DELAY": "1"])
+        let mac = SyntheticMacGate()
+        let app = peopleApp(["MEDIFLOW_APPLE_UITEST_MAC_GATE": mac.name])
         app.launch()
         openVisit(app)
         press("today-prepare", in: app)
@@ -791,6 +806,7 @@ final class MobileVisitProductUITests: XCTestCase {
             .matching(NSPredicate(format: "label CONTAINS %@", "1962")).firstMatch
         waitForUIReady(other, in: app)
         other.tap()
+        mac.hold()
         press("mobile-visit-consent", in: app)
         let waiting = element("mobile-visit-preparing", in: app)
         XCTAssertTrue(waiting.waitForExistence(timeout: 5))
@@ -799,15 +815,19 @@ final class MobileVisitProductUITests: XCTestCase {
         press("mobile-visit-close", in: app)
         press("mobile-visit-open-note", in: app)
         XCTAssertEqual(person.label, first)
+        mac.release()
         let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != %@", first), object: person)
         changed.isInverted = true
         XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 12), .completed, "La persona aperta non cambia da sola")
+        mac.hold()
         signIn(from: "mobile-visit-review", in: app)
-        XCTAssertTrue(person.waitForExistence(timeout: 1), "Durante la lettura resta aperta la visita chiesta")
+        XCTAssertTrue(person.waitForExistence(timeout: 5), "Durante la lettura resta aperta la visita chiesta")
         XCTAssertEqual(person.label, first)
-        XCTAssertTrue(element("mobile-visit-working", in: app).exists)
+        XCTAssertTrue(element("mobile-visit-working", in: app).waitForExistence(timeout: 5))
         capture(app, "attesa-revisione")
         press("mobile-visit-close", in: app)
+        XCTAssertTrue(person.waitForNonExistence(timeout: 5))
+        mac.release()
         let register = app.buttons["mobile-visit-correct"].firstMatch
         XCTAssertFalse(register.waitForExistence(timeout: 12), "La revisione lasciata non torna in primo piano")
         XCTAssertFalse(person.exists)
