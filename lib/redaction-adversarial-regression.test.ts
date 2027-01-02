@@ -37,6 +37,9 @@ const REDACTED: Readonly<Record<string, readonly (readonly [text: string, expect
         ['A casa in Via Barthel 14.', 'A casa in <IND>.'],
         ['Abita in Corso\nItalia 12', 'Abita in <IND>'], ['Studio in Corso Italia 12', 'Studio in <IND>'], ['Studio in corso Italia 12', 'Studio in <IND>'],
         ['Via Roma 25 g', '<IND> g'], ['Viale Monza 12 ml', '<IND> ml'], ['Via Roma 25,20100 Milano', '<IND>,20100 Milano'],
+        ['Via Roma 12,3° piano', '<IND>,3° piano'], ['Via Garibaldi 14,2 piano', '<IND>,2 piano'], ['Via Roma 12,10 Milano', '<IND>,10 Milano'],
+        ['Accompagnato per via Padova 120', 'Accompagnato per <IND>'], ['Accompagnato per via\nPadova 120', 'Accompagnato per <IND>'],
+        ['Accompagnato per via Imbonati 5', 'Accompagnato per <IND>'], ['Accompagnato per via SCARLATTI 5', 'Accompagnato per <IND>'],
     ],
     'luoghi piccoli': [
         ['Vive a Valle di Prova, autonomo.', 'Vive a <IND>, autonomo.'],
@@ -99,6 +102,8 @@ const REDACTED: Readonly<Record<string, readonly (readonly [text: string, expect
         ['Il numero è tre tre tre uno due tre quattro cinque sei sette', 'Il numero è <TEL>'],
         ['Numero di casa zero due tre uno due tre quattro cinque sei sette', 'Numero di casa <TEL>'],
         ['chiamo per il numero tre quattro sette otto uno due tre quattro cinque sei', 'chiamo per il numero <TEL>'],
+        ['Il numero di mia figlia è tre tre tre uno due tre quattro cinque sei sette', 'Il numero di mia figlia è <TEL>'],
+        ['Il numero di Anna è tre quattro sette otto uno due tre quattro cinque sei', 'Il numero di Anna è <TEL>'],
         ['Cellulare tre tre tre uno due tre quattro cinque sei sette', 'Cellulare <TEL>'],
     ],
 };
@@ -114,6 +119,9 @@ const CLEAN = [
     'Insulina del 10-12-14 UI.', 'Paziente di 89 anni.', 'Aged 89.', 'Calza classe 18-21 mmHg, classe NYHA 3.', 'Veicolo da 125 cc.',
     'Terapia in corso:\nRamipril 2,5 mg', 'Terapia in corso:\nEutirox 100 1 cp', 'Terapia in corso\nEutirox 100 1 cp', 'Terapia in corso Eutirox 100 1 cp',
     'Antibiotico in corso:\nAmoxicillina 1 g', 'Somministrato per via\nOrale 2 volte', 'Somministrato per via Orale 2 volte', 'Somministrazione Via\nRamipril 2,5 mg',
+    'Antibiotico in corso Amoxicillina 1 g', 'Antibiotici in corso Amoxicillina 1 g', 'Farmaco in corso Eutirox 100 1 cp', 'Farmaci in corso Eutirox 100 1 cp',
+    'Somministrato per via Endovenosa 2 volte', 'Somministrato per via EV 2 volte', 'Somministrato per via:\nOrale 2 volte',
+    'Numero di episodi due, tre, quattro, cinque, sei, sette, otto', 'Numero episodi due, tre, quattro, cinque, sei, sette, otto',
     'BMI classe 30', 'Obesità classe 30', 'Rischio: classe 30', 'Sopravvivenza a 90 anni.', 'Aspettativa di vita a 95 anni.', 'Mortalità a 90 anni.',
     'Il farmaco si chiama Xarelto', 'Manovra detta Valsalva', 'Numero di scariche due, tre, quattro, cinque, sei, sette, otto',
     'Dott.\nEsame Obiettivo', 'Firmato da:\nDiagnosi Polmonite', 'Dott.\nESAME OBIETTIVO', 'Dr.\n  Conclusioni Cliniche',

@@ -615,6 +615,30 @@ test('warm pool rejects lifetime limits that are not finite, positive and capped
     createWarmGlinerPool({ idleTimeoutMs: 120_000, maxWorkerAgeMs: 600_000, maxRequestsPerWorker: 128 });
 });
 
+test('Mac warm pool defaults to 30 idle seconds, 10 minutes of age and 64 requests per worker', onMac, async t => {
+    const worker = recordingWorker(t);
+    const pool = warmPool(t);
+    let now = Date.now();
+    t.mock.method(Date, 'now', () => now);
+    const { mock: timers } = t.mock.method(globalThis, 'setTimeout');
+    const lastDelay = () => timers.calls.at(-1)?.arguments[1];
+    await pool.extract(worker.configuration, 'Yteno');
+    assert.equal(lastDelay(), 30_000);
+    now += 599_000;
+    await pool.extract(worker.configuration, 'Yteno');
+    assert.equal(lastDelay(), 1_000);
+    now -= 599_000;
+    for (let request = 3; request <= 63; request++) await pool.extract(worker.configuration, 'Yteno');
+    assert.equal(pool.size(), 1);
+    await pool.extract(worker.configuration, 'Yteno');
+    assert.equal(pool.size(), 0);
+    assert.equal(worker.directories().length, 1);
+    await pool.extract(worker.configuration, 'Yteno');
+    assert.equal(pool.size(), 1);
+    assert.equal(worker.directories().length, 2);
+    await pool.closeAll();
+});
+
 test('Mac warm pool recycles a worker after its last allowed request, even with a queue', onMac, async t => {
     const worker = recordingWorker(t, "people[0]['confidence'] = os.getpid() / 10_000_000");
     const pool = warmPool(t, { maxRequestsPerWorker: 2 });

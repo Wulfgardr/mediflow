@@ -20,13 +20,14 @@ import { REDACTION_RUNTIME_ADAPTER, REDACTION_RUNTIME_FILES, REDACTION_RUNTIME_M
     REDACTION_RUNTIME_REVISION, REDACTION_RUNTIME_SCHEMA, REDACTION_WORKER_SHA256 } from '../redaction-runtime-identity.ts';
 import type { CloudEgressPortRequest, ProviderEgress, ProviderEgressProvider } from './provider-egress.ts';
 
-const neural: { mode: 'observed' | 'unobserved' | 'unpinned' | 'unavailable'; detects: RegExp; seen: string[] } = { mode: 'observed', detects: /(?!)/gu, seen: [] };
+const neural: { mode: 'observed' | 'unobserved' | 'unpinned' | 'otherPython' | 'unavailable'; detects: RegExp; seen: string[] } = { mode: 'observed', detects: /(?!)/gu, seen: [] };
 const OBSERVED_IDENTITY = { schema: REDACTION_RUNTIME_SCHEMA, adapter: REDACTION_RUNTIME_ADAPTER, model: REDACTION_RUNTIME_MODEL,
     revision: REDACTION_RUNTIME_REVISION, workerSha256: REDACTION_WORKER_SHA256, pythonSha256: '0'.repeat(64),
     files: REDACTION_RUNTIME_FILES, packages: REDACTION_RUNTIME_PACKAGES };
 mockOrdinaryModule(import.meta.url, '../gliner-redaction-runner', { namedExports: {
     readGlinerRuntimeObservation: () => neural.mode === 'observed' ? OBSERVED_IDENTITY
-        : neural.mode === 'unpinned' ? { ...OBSERVED_IDENTITY, revision: '0'.repeat(40) } : null,
+        : neural.mode === 'unpinned' ? { ...OBSERVED_IDENTITY, revision: '0'.repeat(40) }
+        : neural.mode === 'otherPython' ? { ...OBSERVED_IDENTITY, pythonSha256: '1'.repeat(64) } : null,
     createGlinerRedactionRunner: () => ({
         async extract(text: string) {
             if (neural.mode === 'unavailable') throw new Error('local_redaction_unavailable');
@@ -604,6 +605,10 @@ test('identità GLiNER, evidenza di promozione, dichiarazione e misura si negano
         ...[old, Date.now() + 3 * 365 * day].map((generated) => ({ ...evidence(generated), observed: OBSERVED_IDENTITY, now: generated + day }))];
     assert.equal(await reason(unpromoted('Febbre.', measured), measured), 'redaction_not_promoted');
     for (const item of rejected) assert.equal(await reason(preparation('Febbre.', null, item, measured), measured), 'redaction_not_promoted');
+    neural.mode = 'otherPython';
+    const forged = { ...evidence(), observed: OBSERVED_IDENTITY };
+    assert.equal(await reason(preparation('Febbre.', null, forged, measured), measured), 'redaction_not_promoted');
+    neural.mode = 'observed';
     assert.equal(await reason(preparation('Febbre.')), 'declaration_missing');
     changeProviderEgressSettings({ kind: 'declare', declaration: DECLARATION });
     assert.equal(await reason(preparation('Febbre.')), 'model_unmeasured');
