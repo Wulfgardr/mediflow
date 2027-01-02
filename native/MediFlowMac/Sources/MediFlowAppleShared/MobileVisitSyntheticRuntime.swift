@@ -3,6 +3,7 @@ import CryptoKit
 import Foundation
 import MediFlowCore
 import UIKit
+import notify
 
 @MainActor
 final class MobileVisitSyntheticRuntime: MobileVisitUnlocking {
@@ -47,6 +48,7 @@ final class MobileVisitSyntheticRuntime: MobileVisitUnlocking {
         let session = URLSessionConfiguration.ephemeral
         session.httpShouldSetCookies = false
         session.urlCache = nil
+        if MobileVisitSyntheticProtocol.hasGate { session.timeoutIntervalForRequest = 900 }
         session.protocolClasses = [MobileVisitSyntheticProtocol.self]
         source = HomeBasePatientsClient(configuration: configuration, session: URLSession(configuration: session))
         try? seedVisit()
@@ -177,10 +179,19 @@ private final class MobileVisitSyntheticProtocol: URLProtocol {
     override func stopLoading() {}
     private static var silent = false
     static func silence() { lock.withLock { silent = true } }
+    private static let gate: Int32? = ProcessInfo.processInfo.environment["MEDIFLOW_APPLE_UITEST_MAC_GATE"].flatMap { name in
+        var token: Int32 = 0
+        return notify_register_check(name, &token) == NOTIFY_STATUS_OK ? token : nil
+    }
+    static var hasGate: Bool { gate != nil }
+    private static var holdsVisitReads: Bool {
+        var state: UInt64 = 0
+        return gate.map { notify_get_state($0, &state) == NOTIFY_STATUS_OK && state == 1 } ?? false
+    }
 
     override func startLoading() {
-        if let delay = ProcessInfo.processInfo.environment["MEDIFLOW_APPLE_UITEST_VISIT_DELAY"].flatMap(Double.init),
-           request.value(forHTTPHeaderField: "Cache-Control") == "no-store" { Thread.sleep(forTimeInterval: delay) }
+        let readsVisitDiary = request.url?.path.hasSuffix("/entries") == true && request.value(forHTTPHeaderField: "Cache-Control") == "no-store"
+        while readsVisitDiary, Self.holdsVisitReads { Thread.sleep(forTimeInterval: 0.05) }
         if Self.lock.withLock({ Self.silent }), ProcessInfo.processInfo.environment["MEDIFLOW_APPLE_UITEST_REVOKE"] != "1" {
             NSLog("Synthetic Mac accepted without replying: %@", request.url?.path ?? "")
             return
