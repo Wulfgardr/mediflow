@@ -4,6 +4,7 @@ import { FabricPolicyError } from './contract.ts';
 import {
     buildObservabilitySnapshot,
     observeHomeBaseConfiguration,
+    enabledFunctionModels,
     observeLocalOllamaTags,
     observeRequestedVenue,
     observeVenue,
@@ -104,26 +105,37 @@ const localTag = (name: string) => ({ name, model: name, size: 42, digest: 'd'.r
 
 test('un elenco illeggibile non equivale a un servizio senza modelli', () => {
     for (const payload of [null, undefined, [], 'synthetic', {}, { models: null }, { models: {} }]) {
-        assert.deepEqual(observeLocalOllamaTags(payload, ''), { venue: 'local_process', state: 'offline', reason: 'daemon_unreachable' });
+        assert.deepEqual(observeLocalOllamaTags(payload, []), { venue: 'local_process', state: 'offline', reason: 'daemon_unreachable' });
     }
 });
 
 test('un servizio che risponde senza modelli locali non è disponibile', () => {
     const remote = { ...localTag('synthetic-remote:cloud'), remote_host: 'synthetic.invalid', remote_model: 'synthetic-remote' };
     for (const models of [[], [remote], [null, 'synthetic', { name: 'senza-digest', size: 42 }, { ...localTag('vuoto'), size: 0 }]]) {
-        for (const configured of ['', 'synthetic-local']) {
+        for (const configured of [[], ['synthetic-local']]) {
             assert.deepEqual(observeLocalOllamaTags({ models }, configured), { venue: 'local_process', state: 'degraded', reason: 'no_local_models' });
         }
     }
-    assert.equal(observeLocalOllamaTags({ models: [localTag('synthetic-local'), remote] }, 'synthetic-remote:cloud').reason, 'configured_model_missing');
+    assert.equal(observeLocalOllamaTags({ models: [localTag('synthetic-local'), remote] }, ['synthetic-remote:cloud']).reason, 'configured_model_missing');
 });
 
-test('la disponibilità richiede il modello scelto fra quelli installati', () => {
+test('preferenze illeggibili lasciano lo stato non verificato, senza accusare un modello', () => {
+    assert.deepEqual(observeLocalOllamaTags({ models: [localTag('synthetic-local')] }, null), { venue: 'local_process', state: 'unknown', reason: 'not_probed' });
+});
+
+test('contano solo i modelli scelti nelle funzioni accese', () => {
+    const row = { id: 'patient_insight', enabled: true, defaultModelOptionId: 'scelto', defaultSource: 'saved_preference', bindingState: 'current',
+        options: [{ modelOptionId: 'altro', label: 'synthetic-other', provider: 'ollama', state: 'unavailable' }, { modelOptionId: 'scelto', label: 'synthetic-local', provider: 'ollama', state: 'available_unqualified' }] } as const;
+    assert.deepEqual(enabledFunctionModels([row, { ...row, id: 'smart_import', enabled: false }, { ...row, id: 'treatment_reasoning' }]), ['synthetic-local']);
+    assert.deepEqual(enabledFunctionModels([{ ...row, defaultModelOptionId: 'assente' }]), ['']);
+});
+
+test('la disponibilità richiede installato ogni modello delle funzioni accese', () => {
     const payload = { models: [localTag('synthetic-local:latest'), { ...localTag('synthetic-other:8b'), model: undefined }] };
-    for (const configured of ['', '   ', 'synthetic-local', 'synthetic-local:latest', 'synthetic-other:8b']) {
+    for (const configured of [[], ['synthetic-local'], ['synthetic-local:latest'], ['synthetic-local', 'synthetic-other:8b']]) {
         assert.deepEqual(observeLocalOllamaTags(payload, configured), { venue: 'local_process', state: 'available', reason: null });
     }
-    for (const configured of ['synthetic-absent', 'synthetic-other', 'synthetic-local:8b']) {
+    for (const configured of [[''], ['   '], ['synthetic-absent'], ['synthetic-other'], ['synthetic-local', 'synthetic-local:8b']]) {
         assert.deepEqual(observeLocalOllamaTags(payload, configured), { venue: 'local_process', state: 'degraded', reason: 'configured_model_missing' });
     }
 });

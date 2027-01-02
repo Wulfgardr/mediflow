@@ -14,7 +14,8 @@ credenziali, endpoint configurabili o contenuto delle esecuzioni.
 
 Le fonti restano gli owner esistenti: interruttori nel database, lifecycle del
 provider, binding clinico locale, presenza dell'artifact ATHENA e readiness WHO.
-Questa lettura non invoca modelli, non qualifica il motore OCR, non cerca termini
+I report salvati delle verifiche di qualità aggiungono un avviso e non fermano la
+funzione. Questa lettura non invoca modelli, non qualifica il motore OCR, non cerca termini
 WHO, non abilita servizi e non modifica la configurazione. La data esposta e la
 data di lettura dei prerequisiti, mai un tentativo di inferenza inventato.
 

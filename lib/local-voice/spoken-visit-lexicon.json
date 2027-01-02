@@ -52,12 +52,10 @@
         "grouped": ["(?<![\\p{L}\\d])(?!0[.,])\\d{1,3}(?:[., ]\\d{3}){1,4}(?:[.,]\\d+)?\\s*"],
         "groupedDose": ["<grouped><wholeUnit>"],
         "groupedWeight": ["<grouped>(?:kg|chili|chilogrammi)(?![\\p{L}\\d])"],
-        "groupedTemperature": ["(?<![\\p{L}])(?:temperatura|febbre)(?![\\p{L}])[^\\d]{0,24}?\\d{2}[.,]\\d{2}"],
-        "groupedDrugAmount": ["\\bfarmaco[^\\p{L}\\d]*(?:<amountLead>[^\\p{L}\\d]+){0,4}<grouped>"],
+        "groupedTemperature": ["(?<![\\p{L}])(?:temperatura|febbre)(?![\\p{L}])[^\\d]{0,24}?\\d{2}(?:[.,]\\d{2}| \\d{3}(?!\\d|\\s*(?:su\\b|\\/)))"],
+        "groupedDrugAmount": ["\\bfarmaco[^\\p{L}\\d]*(?:(?:<amountLead>|\\d{1,2})[^\\p{L}\\d]+){0,4}<grouped>"],
         "amountLead": ["da", "di", "a", "al", "alla", "il", "la", "(?:dose|dosaggio)(?: e)?", "compress[ae]", "cpr?", "retard"],
-        "correctedAmount": [
-            "<dose>[^\\p{L}\\d]+(?:<correction>|<apology>)[^\\p{L}\\d]+<bridges>(?:<grouped>(?!\\s*<notAMeasure>)|<bareAmount>)"
-        ],
+        "correctedAmount": ["<dose>[^\\p{L}\\d]+(?:(?:<doseBridge>|mi)[^\\p{L}\\d]+){0,8}(?:<correction>|<apology>|o meglio|intendevo)[^\\p{L}\\d]+<bridges>(?:<grouped>(?!\\s*<notAMeasure>)|<bareAmount>(?!\\s*(?:su\\b|\\/|battit|kg|chil)))", "<dose>[^\\p{L}\\d]+(?:(?:<doseBridge>|mi)[^\\p{L}\\d]+){0,8}(?:meglio|piuttosto|diciamo|facciamo)[^\\p{L}\\d]+<bridges>(?:<grouped>(?!\\s*<notAMeasure>)|<bareAmount>(?!\\s*(?:su\\b|\\/|battit|kg|chil|compr|past|volt|controll|preliev|esam|visit|giorn|settiman|mes[ei]\\b|or[ae]\\b|minut|pass[io]\\b)))"],
         "bareAmount": ["(?!una?\\b)<amount>(?![\\p{L}\\d]|[.,]\\d|\\s*<notAMeasure>)"],
         "dose": ["(?<![\\p{L}\\d])<amount>\\s*<unit>(?![\\p{L}\\d])"],
         "doseLead": ["\\s*(?:,\\s*)?(?:(?:da|di|a|alla dose di|al dosaggio di)\\s+)?"],
@@ -115,9 +113,40 @@
         "belongingTo": ["(?:(?:di|del|della|dell['’]|per|for)\\s*)?(?:(?:mi[oa]|su[oa]|il|la|my)\\s+)?"],
         "notAMeasure": ["<wholeUnit>", "ann[oi]", "volt[ae]", "giorn", "settiman", "mes", "or[ae]\\b", "minut"],
         "acknowledging": [
-            "<filler>", "[aeo]h{2,4}", "oh", "[hmu]{2,8}", "(?:ho\\s+)?capito", "capisco", "comprendo", "chiaro", "certo", "certamente",
-            "(?:va\\s+|molto\\s+)?bene", "benissimo", "perfetto", "ottimo", "esatto", "giusto", "d['’]\\s*accordo", "ok", "okay",
-            "dispiace", "immagino", "prego", "continui", "mi\\s+dica", "vada\\s+avanti", "i\\s+see", "yes", "yeah", "right"
+            "<filler>",
+            "[aeo]h{2,4}",
+            "oh",
+            "[hmu]{2,8}",
+            "(?:ho\\s+)?capito",
+            "capisco",
+            "comprendo",
+            "chiaro",
+            "certo",
+            "certamente",
+            "(?:va\\s+|molto\\s+)?bene",
+            "benissimo",
+            "perfetto",
+            "ottimo",
+            "esatto",
+            "giusto",
+            "d['’]\\s*accordo",
+            "ok",
+            "okay",
+            "dispiace",
+            "immagino",
+            "prego",
+            "continui",
+            "mi\\s+dica",
+            "vada\\s+avanti",
+            "i\\s+see",
+            "yes",
+            "yeah",
+            "right",
+            "gia",
+            "infatti",
+            "appunto",
+            "esattamente",
+            "dica"
         ],
         "never": ["mai", "<neverAgain>", "piu", "nunca", "jamais", "niciodata", "never", "nega", "non e (?:vero|cosi)"],
         "livingWith": ["(?:vive|abita|convive) con", "(?:e )?accompagnat[oa] da"],
@@ -188,16 +217,13 @@
         "stranger": [
             "\\b(?:un terzo|terza persona|un['’]altra persona)\\b",
             "\\b(?:il|la|un|una|(?:de|a|da)l(?:la)?|mi[oa]|su[oa]) vicin[oa](?!\\s+a(?:l|lla|llo|i|gli|lle)?\\b)\\b",
-            "\\b(?:collega|coinquilin[oa]|neighbou?r)\\b"
+            "\\b(?:collega|coinquilin[oa]|neighbou?r)\\b",
+            "\\b<acquaintance>"
         ],
         "company": [
-            "^(?:(?:il|la) paziente )?<livingWith>(?:l|lla|llo)?(?:(?: e| con)?(?: il| la| i| le| l['’]| suo| sua)*\\s*<relative>)+\\W*$"
+            "^(?:(?:il|la) paziente )?<livingWith>(?:l|lla|llo)?(?:(?: e| con)?(?: il| la| i| le| l['’]| suo| sua)*\\s*(?:<relative>|<acquaintance>))+\\W*$"
         ],
-        "uncertain": [
-            "(?<![\\p{L}\\d])non (?:(?:ne|mi|sono|ero) )*(?:sicur|ricord|so\\b)", "(?<![\\p{L}\\d])(?:forse|not sure|maybe)",
-            "(?<![\\p{L}\\d])<amount>\\s*<unit>?\\s+(?:o|oppure|or|ou)\\s+<amount>\\b(?!\\s*<dosePeriod>)", "<shiftedDose>",
-            "<groupedDose>", "<groupedWeight>", "<groupedTemperature>", "<groupedDrugAmount>", "<correctedAmount>"
-        ],
+        "uncertain": ["(?<![\\p{L}\\d])non (?:(?:ne|mi|sono|ero) )*(?:sicur|ricord|so\\b)", "(?<![\\p{L}\\d])(?:forse|not sure|maybe)", "(?<![\\p{L}\\d])<amount>\\s*<unit>?\\s+(?:o|oppure|or|ou)\\s+<amount>\\b(?!\\s*<dosePeriod>)", "<shiftedDose>", "<groupedDose>", "<groupedWeight>", "<groupedTemperature>", "<groupedDrugAmount>", "<correctedAmount>", "<halfAmount>", "<unreadNumeral>", "<laterAmount>", "<conditional>", "<replaced>", "<correctedPressure>"],
         "stopped": ["<start>(?:sospes|sospend|interromp|interrott|smess|smett|togli(?:amo|ere|e\\b)|stop(?!\\p{L}))"],
         "apology": ["scus[ai]", "pardon", "sorry"],
         "correcting": ["<fillers>(?:(?:ho|sono|era|e) )?(?:<correction>|<apology>)(?!\\p{L})"],
@@ -281,7 +307,20 @@
         "wholeDose": [
             "<groupedDose>(?!\\s+d(?:i\\b|['’]))",
             "<amount>(?:\\s*<wholeUnit>(?!\\s+d(?:i\\b|['’]))|(?![\\p{L}\\d]|[.,]\\d|\\s*<notAMeasure>))"
-        ]
+        ],
+        "acquaintance": ["(?<!portat[oa] |accompagnat[oa] da )(?:un|una|il|la|del|della|dal|dalla) (?:mi[oa] |su[oa] )?(?:amic[oa]|conoscente|inquilin[oa])\\b", "(?:signor[ae]|uomo|donna|persona|tizi[oa]) (?:che conosc|d(?:el|ella) mi[oa] (?:palazzo|condominio|paese|quartiere|scala|strada|piano)\\b)"],
+        "half": ["\\s+e\\s+(?:mezz[oa]|un quarto|tre quarti)(?![\\p{L}]|\\s+(?:past|compr|pill|caps|bust|litr|bicch|or[ae]\\b|fial|giorn|cucch))"],
+        "halfAmount": ["(?<![\\p{L}\\d])<amount>\\s*(?:<wholeUnit>|(?:kg|chil[io]|chilogramm[io]|grad[oi])(?![\\p{L}]))<half>", "\\b(?:temperatura|febbre)(?![\\p{L}])[^\\d]{0,24}?\\d{2}<half>", "\\bfarmaco[^\\p{L}\\d]+(?:<amountLead>[^\\p{L}\\d]+){0,4}<amount><half>", "\\b(?:temperatura|febbre)(?![\\p{L}])[^\\d]{0,24}?\\d{2}\\s+(?:virgola|punto)\\s", "(?:kg|chili)\\s+e\\s+\\d{3}(?!\\d|\\s*(?:su\\b|\\/))"],
+        "numeralPart": ["un[oa]?", "due", "tre", "quattro", "cinque", "sei", "sette", "otto", "nove", "dieci", "undici", "dodici", "tredici", "quattordici", "quindici", "sedici", "diciassette", "diciotto", "diciannove", "vent[io]?", "(?:tren|quaran|cinquan|sessan|settan|ottan|novan)t[ao]?", "cento?", "mille", "mila"],
+        "unreadNumeral": ["(?<![\\p{L}\\d])(?!<number>\\s*<wholeUnit>)(?:<numeralPart>\\s?){1,8}\\s?<wholeUnit>"],
+        "posology": ["(?:<doseBridge>[^\\p{L}\\d]+)"],
+        "dayTime": ["(?:mattin[ao]|sera|notte|pranzo|cena|colazione)"],
+        "correctedPressure": ["\\d{2,3}\\s*(?:su|\\/)\\s*\\d{2,3}[\\s,]+(?:<correction>|<apology>)[^\\p{L}\\d]+<bridges>\\d{2,3}\\s*(?:su\\b|\\/)"],
+        "laterAmount": ["(?<![\\p{L}\\d])(?<$each><amount>)\\s*<unit>[^\\p{L}\\d]+<posology>{1,8}(?!\\k<$each>\\s)(?:<grouped>|\\d{3,5}\\s+)(?:il|la|al|alla|a|di|prima|dopo)\\b", "(?<![\\p{L}\\d])(?<$first><amount>)\\s*<unit>[^\\p{L}\\d]+<posology>{0,3}<dayTime>[^\\p{L}\\d]+(?:(?:e|poi)\\s+)?(?!\\k<$first>\\s|(?:1|una?)\\s)<amount>\\s+(?:(?:il|la|al|alla|a|di) )?<dayTime>\\b"],
+        "beginning": ["(?:(?:inizi|cominci)(?:amo|are|eremo)|introduc(?:iamo|eremo)|(?:aggiung|prescriv)(?:iamo|ere|eremo)|inseri(?:amo|re|remo)|diamo|daremo)"],
+        "conditional": ["\\b(?:se|qualora)\\b(?! (?:lei )?(?:e d['’] ?accordo|vuole))[^;]{0,80}\\b<beginning>\\b[^;]{0,30}\\bfarmaco\\b", "\\b<beginning> <drugArticle>farmaco,? (?:solo |soltanto )?(?:se|qualora) (?:(?:la|le|il|i|gli) )?(?:peggior|pression|glicemi|valor|esam|creatinin|colesterol|emoglobin)", "\\b(?!dovrebbe (?:prend|assum))(?:(?:dov|pot|vor)r(?:ei|ebbe|emmo|este|ebbero)|bisognerebbe|converrebbe) (?:\\p{L}+ )?(?:inizi|cominci|prend|assum|introdu|aggiung)\\p{L}*[^;,]{0,20}\\bfarmaco\\b"],
+        "replaced": ["\\bprima (?:(?:il|la|lo|prend\\p{L}+|assum\\p{L}+|era|c['’]era) ){0,2}farmaco\\b[^;]{0,40}\\b(?:ora|adesso|oggi) (?:(?:un|e|ha|ho) )?(?:altr|prend|assum|invece|null|nient|sostitu|cambi)"],
+        "drugArticle": ["(?:(?:il|la|lo|al|alla) |(?:al)?l['’] ?|a |di )?"]
     },
     "closing": [
         "(?:(?<!\\b(?:il|la|un|una|al|dal|del|mio))[\\s,]{1,3}(?:dottor(?:e|essa)|dott|signor[ae]|grazie|doctor|docteur|thanks)){1,3}$"
@@ -310,7 +349,6 @@
         "relative": ["<relative>"],
         "uncertain": ["<uncertain>"],
         "dosed": ["<dose>"],
-        "unsettled": ["<stopped>", "<uncertain>"],
         "question": ["\\?$"],
         "phoneCall": [
             "<start>(?:telefonata|al telefono|phone call|on the phone)<end>",
@@ -330,15 +368,7 @@
         ],
         "caregiverReport": ["<italianRelative>\\s+(?:riferisce|dice|racconta|segnala)\\b"],
         "patientReport": ["\\bpaziente (?:riferisce|dice|racconta|segnala|nega)\\b"],
-        "restatedDose": [
-            "^<links><groupedDose>(?!\\s+d(?:i\\b|['’]))",
-            "^<links><amount>\\s*<wholeUnit>(?!\\s+d(?:i\\b|['’]))", "^<correcting>.{0,80}?(?<![\\p{L}\\d])<amount>\\s*<wholeUnit>",
-            "^<fillers>non (?:(?:e|sono|era|erano|di|da) ){0,3}<amount>\\s*<wholeUnit>",
-            "(?<!\\bnon )\\bl(?:[oaie] |['’] ?)(?:(?:ho|ha|hanno|abbiamo|e|stat[oa]|poi|gia) ){0,3}<doseAdjustment>",
-            "^<stoppedLeads><doseChange>\\p{L}* (?:(?:la dose|il dosaggio|da|fino|di) ){0,2}(?:ad? )?<amount>",
-            "\\b<doseAdjustment>\\p{L}* (?:la dose|il dosaggio)\\W*$", "\\b<doseAdjustment>\\p{L}*l[oaie]\\b",
-            "\\b(?:dose|dosaggio)(?: (?:giust|corrett|nuov|attual)\\p{L}*)?:? (?:<doseCopula> ){0,3}<wholeDose>"
-        ],
+        "restatedDose": ["^<links><groupedDose>(?!\\s+d(?:i\\b|['’]))", "^<links><amount>\\s*<wholeUnit>(?!\\s+d(?:i\\b|['’]))", "^<correcting>.{0,80}?(?<![\\p{L}\\d])<amount>\\s*<wholeUnit>", "^<fillers>non (?:(?:e|sono|era|erano|di|da) ){0,3}<amount>\\s*<wholeUnit>", "(?<!\\bnon )\\bl(?:[oaie] |['’] ?)(?:(?:ho|ha|hanno|abbiamo|e|stat[oa]|poi|gia) ){0,3}<doseAdjustment>", "^<stoppedLeads><doseChange>\\p{L}* (?:(?:la dose|il dosaggio|da|fino|di) ){0,2}(?:ad? )?<amount>", "\\b<doseAdjustment>\\p{L}* (?:la dose|il dosaggio)\\W*$", "\\b<doseAdjustment>\\p{L}*l[oaie]\\b", "\\b(?:dose|dosaggio)(?: (?:giust|corrett|nuov|attual)\\p{L}*)?:? (?:<doseCopula> ){0,3}<wholeDose>", "\\bnon (?:(?:mi|ne|lo|sono) ){0,2}(?:ricord|sicur|so\\b)\\p{L}*[^;,]{0,20}\\bl[oaie] (?:(?:sto|sta) )?<taking>\\p{L}*(?: (?:ancora|piu|sempre|davvero))?\\W*$"],
         "bareRefusal": [
             "^<fillers>(?:no|nope|non|nu)(?:[^\\p{L}\\d?]+(?:<filler>|<apology>|no)(?!\\p{L})){0,12}[^\\p{L}\\d?]*$",
             "^<fillers>(?:io )?(?:cred|pens|dire|tem|par|sembr|suppon)\\p{L}* (?:proprio )?(?:di|che) no[^\\p{L}\\d?]*$",
@@ -361,7 +391,6 @@
             "^<fillers>(?:quest|quell)[oaie](?: (?:li|la|qui))? (?:no|<neverAgain>)\\W*$",
             "^<fillers>(?:da|dal) \\p{L}+ <neverAgain>\\W*$", "<withoutIt>"
         ],
-        "finishedIt": ["<finishedIt>"],
         "noLongerTaken": ["<notTakingIt>", "<stoppedIt>", "<takenInThePast>", "<refusedAbroad>", "<finishedIt>"],
         "returnsToOtherPerson": ["\\b(?:lei|lui|loro|she|he|elle)\\b", "^(?:prende|assume|usa|sta prendendo|sta assumendo)\\b"],
         "takenByStranger": [
@@ -370,7 +399,10 @@
             "<takes>\\p{L}*\\s+(?:(?:anche|solo)\\s+)?<someonesOwn>", "^<fillers>(?:e|sono|era|erano) (?=d)<someonesOwn>"
         ],
         "takenInThePast": [
+            "<finishedIt>",
             "<takenInThePast>", "\\b(?:prend|assum)ev\\p{L}+", "\\busav\\p{L}+ (?:(?:il|la|lo) |l['’] ?)?farmaco\\b"
-        ]
+        ],
+        "avoided": ["\\bevit\\p{L}* (?:assolutamente )?(?:di (?:prendere|assumere|usare) )?<drugArticle>farmaco\\b(?!\\s*(?:a stomaco|con\\b|insieme|prima|dopo|la sera|al mattin))", "\\bfarmaco[\\s,]*(?:e |sarebbe |risulta )?(?:assolutamente )?(?:(?:controindicat|sconsigliat)[oa]\\b(?! (?:il|lo|la|un|una)\\b)|da evitare\\b(?=\\W*$|[,;]| (?:per|in|assolut)))", "\\b(?:controindicat|sconsigliat)[oa] <drugArticle>farmaco\\b", "\\bcontroindicazion\\p{L}* <drugArticle>farmaco\\b", "(?<!\\b(?:le|gli|mi|vi|ci) )\\b(?:leviamo|basta|via|lasciamo (?:perdere|stare)) (?:con )?<drugArticle>farmaco\\b", "\\bfarmaco fino a (?:ieri|(?:il|la|l['’]) ?\\p{L}+ scors[oa])\\b", "\\bin passato <drugArticle>farmaco\\b"],
+        "wrongPatient": ["\\b(?:ho|abbiamo) (?:sbagliato|confuso) (?:il |la )?(?:paziente|persona|assistit[oa]|cartella|scheda)\\b", "\\b(?:ho|abbiamo) aperto la (?:cartella|scheda) (?:sbagliata|di un altr[oa])\\b", "\\bera un altr[oa] paziente\\b", "(?:^|[.;!?,]\\s*)(?:paziente|persona|assistit[oa]|cartella|scheda) sbagliat[oa](?=\\s*(?:$|[.;!,]))"]
     }
 }

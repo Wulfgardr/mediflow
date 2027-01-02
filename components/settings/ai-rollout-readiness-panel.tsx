@@ -60,7 +60,7 @@ const LOCAL_CONTROL_LABELS: Record<RolloutLocalControlLane, string> = {
 };
 const STATUS_LABELS: Record<RolloutStatus | 'missing', string> = {
     'shadow-ready': 'Solo osservazione · non uso clinico',
-    hold: 'In attesa', 'rollback-required': 'Blocco richiesto', missing: 'Verifica non disponibile',
+    hold: 'In attesa', 'rollback-required': 'Problemi segnalati', missing: 'Verifica non disponibile',
 };
 const DISCLOSURE_SUMMARY_CLASS = styles.disclosure;
 
@@ -160,7 +160,7 @@ export default function AiRolloutReadinessPanel() {
                     <div className={styles.rows}>
                         <MetricRow label="Solo osservazione" value={String(readyCount)} tone="ready" />
                         <MetricRow label="In attesa" value={String(holdCount)} tone="hold" />
-                        <MetricRow label="Blocco richiesto" value={String(rollbackCount)} tone="rollback" />
+                        <MetricRow label="Problemi segnalati" value={String(rollbackCount)} tone="rollback" />
                         <MetricRow label="Verifiche mancanti" value={String(missingCount)} tone="missing" />
                     </div>
                     <div className={styles.section}>
@@ -262,7 +262,7 @@ function LaneSection({ entry, localControl }: {
                 <MiniMetric label="Motivi di blocco" value={String(blockers.length)} />
                 <MiniMetric label="Avvertenze" value={String(warnings.length)} />
             </div>
-            <DetailList title="Motivi che impediscono di procedere" emptyLabel="Nessun motivo di blocco riportato. Non equivale a un’autorizzazione all’uso."
+            <DetailList title="Motivi riportati dalla verifica" emptyLabel="Nessun motivo di blocco riportato. Non equivale a un’autorizzazione all’uso."
                 tone="blocker" items={blockers.map((blocker) => `${blocker.id || 'unknown'}: ${blocker.message || 'n/d'}`)} />
             <DetailList className={styles.spaced} title="Avvertenze da valutare" emptyLabel="Nessuna avvertenza riportata."
                 tone="warning" items={warnings.map((warning) => `${warning.id || 'unknown'}: ${warning.message || 'n/d'}`)} />

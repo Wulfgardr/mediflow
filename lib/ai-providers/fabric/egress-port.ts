@@ -8,13 +8,13 @@ export const PROVIDER_EGRESS_DENIALS = Object.freeze([
 export const PROVIDER_EGRESS_FAILURES = Object.freeze([
     'input_invalid', 'egress_changed', 'credential_missing', 'provider_failed', 'response_invalid',
 ] as const);
-const EGRESS_PROVIDERS = Object.freeze(['openai', 'anthropic'] as const);
+export const PROVIDER_EGRESS_PROVIDERS = Object.freeze(['openai', 'anthropic'] as const);
 const EGRESS_CAPABILITIES = Object.freeze(['dossier_step_entries'] as const);
 const EGRESS_PAYLOADS = Object.freeze(['redacted_text', 'synthetic_trial'] as const);
 const RAW_MEDIA = Object.freeze(['raw_audio', 'raw_pdf', 'raw_image'] as const);
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 
-export type ProviderEgressProvider = typeof EGRESS_PROVIDERS[number];
+export type ProviderEgressProvider = typeof PROVIDER_EGRESS_PROVIDERS[number];
 export type ProviderEgressCapability = Extract<GenerativeCapabilityId, typeof EGRESS_CAPABILITIES[number]>;
 export type ProviderEgressDenial = typeof PROVIDER_EGRESS_DENIALS[number];
 export type ProviderEgressFailure = typeof PROVIDER_EGRESS_FAILURES[number];
@@ -65,7 +65,7 @@ const nonBlank = (value: unknown): value is string => typeof value === 'string' 
 const isSha256 = (value: unknown): value is string => typeof value === 'string' && SHA256_PATTERN.test(value);
 const all = (...checks: readonly boolean[]) => checks.every(Boolean);
 
-export const isEgressProvider = (provider: string): boolean => member(EGRESS_PROVIDERS, provider) !== undefined;
+export const isEgressProvider = (provider: string): boolean => member(PROVIDER_EGRESS_PROVIDERS, provider) !== undefined;
 
 export function isCloudEgressOpen(status: ProviderEgressStatusView | null, capability: FabricCapabilityId,
     route: Readonly<{ provider: string; model: string }>): boolean {
@@ -77,7 +77,7 @@ export function createFabricCloudEgressPort(gate: CloudEgressGate): FabricCloudE
     function evaluate(request: FabricCloudEgressRequest): CloudEgressPortOutcome {
         const input = { ...request };
         const capability = member(EGRESS_CAPABILITIES, input.capability);
-        const provider = member(EGRESS_PROVIDERS, input.provider);
+        const provider = member(PROVIDER_EGRESS_PROVIDERS, input.provider);
         const payloadKind = member(EGRESS_PAYLOADS, input.payloadKind);
         if (member(RAW_MEDIA, input.payloadKind)) return denied('raw_media_forbidden');
         if (!capability) return denied('capability_unsupported');

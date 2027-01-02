@@ -73,7 +73,7 @@ export const agentDiscardedItemIds = (visitId: string) => itemEventIds('agent.it
 export const agentCorrectedItemIds = (visitId: string) => itemEventIds('agent.item.applied', visitId, 'corrected');
 const visitApplications = (visitId: string) => dbServer.select({ eventId: auditEvents.eventId, request: auditEvents.requestId, metadata: auditEvents.redactedMetadata, version: eventVersion,
     applicationDigest: sql<string | null>`json_extract(${auditEvents.redactedMetadata}, '$.reasonCode')` }).from(auditEvents).innerJoin(agentCassettes, and(eq(agentCassettes.id, auditEvents.subjectRef), eq(agentCassettes.mandateRef, auditEvents.mandateRef),
-        eq(agentCassettes.actorRef, auditEvents.actorRef), eq(agentCassettes.agentRef, auditEvents.proposerRef)))
+        eq(agentCassettes.actorRef, sql`+${auditEvents.actorRef}`), eq(agentCassettes.agentRef, auditEvents.proposerRef)))
     .where(and(eq(agentCassettes.id, visitId), eq(auditEvents.eventType, 'agent.visit.applied'), eq(auditEvents.subjectType, 'agent_operation'),
         eq(auditEvents.sourceSurface, 'agent'), eq(auditEvents.outcome, 'success'))).all();
 type ApplicationEvent = ReturnType<typeof visitApplications>[number];

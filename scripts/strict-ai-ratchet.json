@@ -1664,14 +1664,13 @@
   "lib/ai-preparation/preparation-core.ts": {
     "catch-discards-error": 2,
     "empty-catch": 1,
-    "exact-optional-property-types": 2,
+    "exact-optional-property-types": 1,
     "type-assertion": 1
   },
   "lib/ai-provider-egress/provider-egress.test.ts": {
     "no-unchecked-indexed-access": 6
   },
   "lib/ai-provider-egress/provider-egress.ts": {
-    "catch-discards-error": 2,
     "no-unchecked-indexed-access": 1
   },
   "lib/ai-providers/document-synthesis-json-schema.test.ts": {
@@ -2138,10 +2137,7 @@
     "type-assertion": 3
   },
   "lib/ai-redaction-session.ts": {
-    "catch-discards-error": 1,
-    "exact-optional-property-types": 1,
-    "no-unchecked-indexed-access": 2,
-    "type-assertion": 2
+    "exact-optional-property-types": 1
   },
   "lib/ai-rollout-readiness-storage.test.ts": {
     "type-assertion": 1
@@ -3485,8 +3481,7 @@
   },
   "lib/gliner-redaction-runner.ts": {
     "catch-discards-error": 3,
-    "no-unchecked-indexed-access": 2,
-    "type-assertion": 2
+    "no-unchecked-indexed-access": 2
   },
   "lib/global-diary-date-projection.test.ts": {
     "exact-optional-property-types": 1,
@@ -4011,7 +4006,6 @@
   },
   "lib/patient-profile-pseudonymization.ts": {
     "catch-discards-error": 1,
-    "exact-optional-property-types": 1,
     "type-assertion": 3
   },
   "lib/patient-profile-recovery.test.ts": {
@@ -4077,9 +4071,6 @@
   "lib/patient-structured-fields.ts": {
     "catch-discards-error": 1,
     "type-assertion": 3
-  },
-  "lib/patient-summary-conflicts.ts": {
-    "no-unchecked-indexed-access": 1
   },
   "lib/patient-summary-moments.test.ts": {
     "no-unchecked-indexed-access": 8
@@ -4209,18 +4200,12 @@
   "lib/redaction-class-regressions.test.ts": {
     "type-assertion": 2
   },
-  "lib/redaction-clinical-expressions.ts": {
-    "no-unchecked-indexed-access": 4
-  },
   "lib/redaction-clinical-fp.test.ts": {
     "no-unchecked-indexed-access": 8
   },
   "lib/redaction-date-offsets.test.ts": {
     "no-unchecked-indexed-access": 14,
     "type-assertion": 9
-  },
-  "lib/redaction-date-offsets.ts": {
-    "no-unchecked-indexed-access": 2
   },
   "lib/redaction-identifier-spans.ts": {
     "catch-discards-error": 1
@@ -6092,11 +6077,10 @@
     "type-assertion": 2
   },
   "scripts/measure-cb-redaction.test.ts": {
-    "exact-optional-property-types": 1,
     "no-unchecked-indexed-access": 7
   },
   "scripts/measure-cb-redaction.ts": {
-    "exact-optional-property-types": 2,
+    "exact-optional-property-types": 1,
     "type-assertion": 3
   },
   "scripts/measure-web-gestures.mjs": {

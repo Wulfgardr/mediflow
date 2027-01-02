@@ -17,7 +17,8 @@ import type { DossierStepEntriesRequest } from '../domain/documents/dossier-step
 import { dossierStepEntriesPlan, dossierStepEntriesPrompt } from '../domain/documents/dossier-step-entries-prompt.ts';
 import { REDACTION_RUNTIME_ADAPTER, REDACTION_RUNTIME_FILES, REDACTION_RUNTIME_MODEL, REDACTION_RUNTIME_PACKAGES,
     REDACTION_RUNTIME_REVISION, REDACTION_RUNTIME_SCHEMA, REDACTION_WORKER_SHA256 } from '../redaction-runtime-identity.ts';
-import type { CloudEgressPortRequest, ProviderEgress, ProviderEgressProvider } from './provider-egress.ts';
+import { createFabricCloudEgressPort, type CloudEgressPortRequest } from '../ai-providers/fabric/egress-port.ts';
+import type { ProviderEgress, ProviderEgressProvider } from './provider-egress.ts';
 
 const neural: { mode: 'observed' | 'unobserved' | 'unpinned' | 'otherPython' | 'unavailable'; detects: RegExp; seen: string[] } = { mode: 'observed', detects: /(?!)/gu, seen: [] };
 const OBSERVED_IDENTITY = { schema: REDACTION_RUNTIME_SCHEMA, adapter: REDACTION_RUNTIME_ADAPTER, model: REDACTION_RUNTIME_MODEL,
@@ -376,7 +377,7 @@ test('minaccia 5: senza audit scritto non parte nulla', async () => {
     await sendToProvider(egress, sha256(egress.body));
     const record = JSON.parse(readFileSync(auditPath, 'utf8').trim().split('\n').at(-1) ?? '{}');
     assert.deepEqual({ ...record, timestamp: null }, { timestamp: null, payloadSha256: sha256(egress.body), lane: 'dossier_step_entries',
-        provider: 'anthropic', model: 'claude-opus-5-5', dataClass: 'synthetic', status: 'sent' });
+        provider: 'anthropic', model: 'claude-opus-5-5', dataClass: 'synthetic', status: 'allowed' });
     assert.equal(calls[0].auditedBefore, true);
 });
 
@@ -525,7 +526,7 @@ test('una capacità senza rotta viene negata per nome e non raggiunge mai fetch'
     const egress = sendable(prepareProviderEgress({ provider: 'anthropic', input: synthetic() }));
     const forged: readonly (readonly [unknown, string])[] = [['treatment_reasoning', 'capability_unsupported'], ['patient_insight', 'capability_unsupported'],
         ['unknown_cap', 'capability_unsupported'], ['constructor', 'capability_unsupported'], ['__proto__', 'capability_unsupported'],
-        [['dossier_step_entries'], 'capability_unsupported'], [null, 'capability_unsupported'], ['ocr', 'raw_media_forbidden']];
+        [['dossier_step_entries'], 'capability_unsupported'], [null, 'capability_unsupported'], ['ocr', 'capability_unsupported']];
     for (const [capability, reason] of forged) {
         assert.deepEqual(Reflect.apply(prepareProviderEgress, undefined, [{ capability, provider: 'anthropic', input: synthetic() }]), DENIED(reason));
         for (const payloadKind of ['synthetic_trial', 'redacted_text']) {
@@ -538,6 +539,24 @@ test('una capacità senza rotta viene negata per nome e non raggiunge mai fetch'
         assert.deepEqual(port({ provider, payloadKind: 'synthetic_trial', preparedHandle: synthetic() }), DENIED('input_invalid'));
         await assert.rejects(Reflect.apply(sendToProvider, undefined, [{ ...egress, provider }, sha256(egress.body)]), { code: 'egress_changed' });
     }
+    assert.equal(calls.length, 0);
+});
+
+test('la porta Fabric e l’uscita reale danno lo stesso motivo e lo stesso esito', async () => {
+    const fabric = createFabricCloudEgressPort({ providerEgressStatus, evaluateCloudEgressPort });
+    const request = { capability: 'dossier_step_entries', provider: 'anthropic', payloadKind: 'synthetic_trial', preparedHandle: synthetic() } as const;
+    const reasons = (input: Partial<Record<keyof typeof request, unknown>>) => [Reflect.apply(fabric.evaluate, undefined, [{ ...request, ...input }]), port({ ...request, ...input })]
+        .map(outcome => outcome.kind === 'denied' ? outcome.reason : outcome.kind);
+    assert.deepEqual(reasons({}), ['provider_disabled', 'provider_disabled']);
+    enable();
+    for (const [input, reason] of [[{}, 'admitted'], [{ capability: 'ocr' }, 'capability_unsupported'], [{ capability: 'patient_insight' }, 'capability_unsupported'],
+        [{ provider: 'altro' }, 'input_invalid'], [{ payloadKind: 'altro' }, 'input_invalid'], [{ preparedHandle: '%PDF-1.7' }, 'raw_media_forbidden'],
+        [{ preparedHandle: 'Testo non registrato.' }, 'redaction_unproven'], [{ payloadKind: 'redacted_text', preparedHandle: {} }, 'redaction_unproven']] as const) {
+        assert.deepEqual(reasons(input), [reason, reason], JSON.stringify(input));
+    }
+    const admitted = fabric.evaluate(request);
+    assert.ok(admitted.kind === 'admitted');
+    await assert.rejects(admitted.execute('0'.repeat(64)), { code: 'egress_changed' });
     assert.equal(calls.length, 0);
 });
 

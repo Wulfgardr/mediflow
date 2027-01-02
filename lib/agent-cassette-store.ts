@@ -38,7 +38,7 @@ export function agentCassetteReviewStatus(database: Database.Database, cassette:
     const mandate = createAgentMandateStore(database).read(cassette.mandateRef);
     const closed = database.prepare(`SELECT occurred_at AS at FROM audit_events
         WHERE event_type='agent.cassette.closed' AND subject_type='agent_operation' AND subject_ref=?
-        AND actor_ref=? AND proposer_ref=? AND mandate_ref=? AND model_provider=? AND outcome='success' AND source_surface='agent'`)
+        AND +actor_ref=? AND proposer_ref=? AND mandate_ref=? AND model_provider=? AND outcome='success' AND source_surface='agent'`)
         .get(cassette.id, cassette.actorRef, cassette.agentRef, cassette.mandateRef, cassette.modelProvider) as { at: number } | undefined;
     if (!mandate || !closed || mandate.actorRef !== cassette.actorRef || mandate.archiveGeneration !== cassette.archiveGeneration
         || mandate.provider !== cassette.modelProvider || Number(mandate.allowsClinicalEgress) !== cassette.allowsClinicalEgress
@@ -59,7 +59,7 @@ export function agentCassetteReviewStatus(database: Database.Database, cassette:
     if (!required.every(operation => operations.includes(operation) && mandate.operations.includes(operation))) return { reviewBlock: 'deposit_unverified' };
     const desktop = database.prepare(`SELECT 1 FROM audit_events AS event, json_each(event.redacted_metadata,'$.flags') AS flag
         WHERE event.event_type='agent.operation.attempted' AND event.subject_type='agent_operation' AND event.subject_ref=?
-        AND event.actor_ref=? AND event.proposer_ref=? AND event.mandate_ref=? AND event.outcome='success' AND event.source_surface='agent'
+        AND +event.actor_ref=? AND event.proposer_ref=? AND event.mandate_ref=? AND event.outcome='success' AND event.source_surface='agent'
         AND flag.value=?`).get(cassette.id, cassette.actorRef, cassette.agentRef, cassette.mandateRef, desktopChatDeposit);
     return { ...(desktop ? { desktopChat: true as const } : {}), ...(client.revokedAt === null ? {} : { agentDisconnected: true as const }) };
 }
@@ -83,7 +83,7 @@ export function createAgentCassetteStore(database: Database.Database, now = Date
         const previous = readAgentCassette(database, id, principal.actorRef);
         if (!previous || previous.agentRef !== principal.agentRef || previous.archiveGeneration !== principal.archiveGeneration) throw new AgentCassetteDenied(404);
         const applied = database.prepare(`SELECT 1 FROM audit_events
-            WHERE event_type='agent.item.applied' AND request_id=? AND actor_ref=? AND proposer_ref=?
+            WHERE event_type='agent.item.applied' AND request_id=? AND +actor_ref=? AND proposer_ref=?
             AND outcome='success' AND source_surface='agent'`).get(id, principal.actorRef, principal.agentRef);
         if (previous.status !== 'closed' || applied || agentCassetteEvent(database, previous, visitDiscarded)) throw new AgentCassetteDenied(409);
     }

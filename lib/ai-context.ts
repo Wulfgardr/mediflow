@@ -210,8 +210,9 @@ export async function buildPatientInsightContext(
     });
     const documentLines = retrieval.selected.map(({ text }) => text);
     const omittedFor = new Set(retrieval.omitted.map(({ reason }) => reason));
-    const conflicting = new Set(retrieval.conflicts.map(({ sourceId }) => sourceId));
-    const conflictOverBudget = retrieval.omitted.filter(({ reason }) => reason === 'budget_exceeded').some(({ sourceId }) => conflicting.has(sourceId));
+    const conflicting = retrieval.conflicts.map(({ sourceId, newerSourceId }) => [sourceId, newerSourceId]);
+    const selected = new Set(retrieval.selected.map(({ sourceId }) => sourceId));
+    const overBudget = new Set(retrieval.omitted.filter(({ reason }) => reason === 'budget_exceeded').map(({ sourceId }) => sourceId));
     const patientNotes = typeof patient.notes === 'string' ? patient.notes.trim() : '';
     const contaminatedNotes = CONTAMINATED_NOTE.test(collapse(patientNotes));
     const limitations = ([
@@ -221,8 +222,8 @@ export async function buildPatientInsightContext(
         [attachmentSources.some(({ sources }) => !sources.length), 'Gli allegati con snapshot generico o assente non sono stati usati come fonti documentali finche non esiste testo clinico recuperabile.'],
         [omittedFor.has('budget_exceeded'), `Il contesto documentale AI e stato ridotto a ${documentLines.length} documenti per rispettare il budget configurato.`],
         [omittedFor.has('stale_background'), 'Documenti cronici o stale sullo stesso dominio di fonti piu recenti sono stati de-prioritizzati nel contesto AI.'],
-        [retrieval.selected.some(({ preservedByConflict }) => preservedByConflict), 'Documenti meno recenti in possibile contrasto con fonti piu recenti sono stati mantenuti nel contesto AI.'],
-        [conflictOverBudget, 'Documenti meno recenti in possibile contrasto con fonti piu recenti restano fuori dal contesto AI per il budget configurato.'],
+        [conflicting.some(pair => pair.every(id => selected.has(id))), 'Documenti in possibile contrasto fra loro sono stati mantenuti nel contesto AI.'],
+        [conflicting.some(pair => pair.some(id => overBudget.has(id))), 'Documenti in possibile contrasto con altre fonti restano fuori dal contesto AI per il budget configurato.'],
         [archive.omittedCount > 0, 'Documenti AI sovrapposti sullo stesso episodio sono stati consolidati per ridurre duplicazioni nel contesto.'],
         [contaminatedNotes, 'Le note narrative della scheda sono state escluse dal contesto AI per possibili residui di output automatico.'],
     ] as const).filter(([applies]) => applies).map(([, text]) => text);

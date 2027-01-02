@@ -6,15 +6,15 @@ import { evaluateRedactionRuntimeEvidence, evidenceHash as sha256, parseRedactio
 import { egressIdentifierSpans, type EvaluateEgressInput } from '../ai-egress-gate';
 import { createContentPreparation, isPreparedContentCurrent, readPreparedContent, type PreparationRunnerConfiguration, type PreparedContent } from '../ai-preparation/preparation-core';
 import type { GenerativeCapabilityId } from '../ai-providers/fabric/contract';
+import { PROVIDER_EGRESS_PROVIDERS, ProviderEgressPortError as ProviderEgressError, type CloudEgressPortOutcome, type CloudEgressPortRequest, type ProviderEgressDenial } from '../ai-providers/fabric/egress-port';
 import { buildDossierStepEntriesRequest, DOSSIER_STEP_ENTRIES_JSON_SCHEMA, type DossierStepEntriesRequest } from '../domain/documents/dossier-step-entries-contract';
 import { dossierStepEntriesPlan, dossierStepEntriesPrompt, hasShortStepReferences } from '../domain/documents/dossier-step-entries-prompt';
 import type { DossierStepMap } from '../domain/documents/dossier-step-map';
 import { fixtureStepMap } from '../domain/documents/fixtures/dossier-step-entries-fixture';
 import { isProviderEgressCapability, PROVIDER_EGRESS_ROUTES, type ProviderEgressCapability, type ProviderEgressProvider } from './provider-egress-routes';
 
-export { PROVIDER_EGRESS_ROUTES };
+export { PROVIDER_EGRESS_PROVIDERS, PROVIDER_EGRESS_ROUTES, ProviderEgressError };
 export type { ProviderEgressCapability, ProviderEgressProvider, ProviderEgressRoute } from './provider-egress-routes';
-export const PROVIDER_EGRESS_PROVIDERS: readonly ProviderEgressProvider[] = Object.freeze<ProviderEgressProvider[]>(['openai', 'anthropic']);
 export type SyntheticTrialDocument = 'referto-endocrinologia' | 'dimissione-cardiologia' | 'consulenza-pneumologia';
 export const SYNTHETIC_TRIAL_DOCUMENTS: readonly SyntheticTrialDocument[] =
     Object.freeze<SyntheticTrialDocument[]>(['referto-endocrinologia', 'dimissione-cardiologia', 'consulenza-pneumologia']);
@@ -32,19 +32,10 @@ type KnownIdentifiers = NonNullable<EvaluateEgressInput['knownIdentifiers']>;
 type RedactionEvidence = Omit<Parameters<typeof evaluateRedactionRuntimeEvidence>[0], 'observed' | 'now'>;
 type RedactionProof = Readonly<{ engineId: string; promotionEvidenceRef: string | null }>;
 type Outgoing = Readonly<{ capability: ProviderEgressCapability; provider: ProviderEgressProvider; model: string; body: string; redactionProof: RedactionProof }>;
-export type ProviderEgressDenial = 'input_invalid' | 'provider_disabled' | 'identifiers_in_clear' | 'redaction_unproven'
-    | 'redaction_not_promoted' | 'capability_unsupported' | 'raw_media_forbidden' | 'declaration_missing' | 'model_unmeasured';
 export type ProviderEgress =
     | (Outgoing & Readonly<{ kind: 'synthetic' }>)
     | (Outgoing & Readonly<{ kind: 'pseudonymized'; measure: string; prepared: PreparedContent }>)
     | Readonly<{ kind: 'denied'; reason: ProviderEgressDenial }>;
-export type ProviderEgressFailure = 'input_invalid' | 'egress_changed' | 'credential_missing' | 'provider_failed' | 'response_invalid';
-export class ProviderEgressError extends Error {
-    constructor(readonly code: ProviderEgressFailure) {
-        super(`Provider egress failed: ${code}`);
-        this.name = 'ProviderEgressError';
-    }
-}
 
 const OFF: ProviderEgressSettings = Object.freeze({ enabled: Object.freeze({ openai: false, anthropic: false }), declaration: null });
 const SETTINGS_KEY = Symbol.for('mediflow.provider-egress.settings.v1');
@@ -187,7 +178,7 @@ export type ProviderEgressRequest = Readonly<{ provider: ProviderEgressProvider;
 export function prepareProviderEgress({ provider, capability = SYNTHETIC_TRIAL_CAPABILITY, ...source }: ProviderEgressRequest): ProviderEgress {
     const { input: trial, prepared }: Readonly<{ input?: unknown; prepared?: unknown }> = source;
     const synthetic = !('prepared' in source);
-    if (capability === 'ocr' || [trial, prepared].some(isRawMedia)) return denied('raw_media_forbidden');
+    if ([trial, prepared].some(isRawMedia)) return denied('raw_media_forbidden');
     if (!isProviderEgressCapability(capability)) return denied('capability_unsupported');
     if (!PROVIDER_EGRESS_PROVIDERS.includes(provider) || (synthetic && typeof trial !== 'string')) return denied('input_invalid');
     const proven = provenInput(prepared);
@@ -226,15 +217,6 @@ export async function sendToProvider(egress: Exclude<ProviderEgress, { kind: 'de
     if (!wire.completed(reply) || texts.length !== 1) throw new ProviderEgressError('response_invalid');
     return texts[0];
 }
-
-export type CloudEgressPortRequest = Readonly<{
-    capability: GenerativeCapabilityId; provider: ProviderEgressProvider;
-    payloadKind: 'redacted_text' | 'synthetic_trial'; preparedHandle: unknown; syntheticInput?: string;
-}>;
-export type CloudEgressPortOutcome =
-    | (Omit<Outgoing, 'body'> & Readonly<{ kind: 'admitted'; bodySha256: string;
-        execute(confirmedSha256: string, signal?: AbortSignal): Promise<Readonly<{ content: string; latencyMs: number }>> }>)
-    | Extract<ProviderEgress, { kind: 'denied' }>;
 
 export function evaluateCloudEgressPort({ capability, provider, payloadKind, preparedHandle, syntheticInput }: CloudEgressPortRequest): CloudEgressPortOutcome {
     const sources = { synthetic_trial: { input: syntheticInput ?? preparedHandle }, redacted_text: { prepared: preparedHandle } };

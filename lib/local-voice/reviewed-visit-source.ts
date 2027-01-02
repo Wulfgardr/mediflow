@@ -49,6 +49,7 @@ const SENTENCE_DOUBTS: readonly (readonly [Cue, Doubt])[] = [
     ['stranger', 'third_party'],
     ['relative', 'relative'],
     ['uncertain', 'unresolved_dose_conflict'],
+    ['avoided', 'negation_or_refusal'],
     ['question', 'ambiguous_subject'],
 ];
 const RETRACTIONS: readonly (readonly [Cue, Doubt, Recall])[] = [
@@ -60,6 +61,8 @@ const RETRACTIONS: readonly (readonly [Cue, Doubt, Recall])[] = [
     ['neverOrNoMore', 'negation_or_refusal', 'recentTherapies'],
     ['noLongerTaken', 'negation_or_refusal', 'therapies'],
 ];
+const VISIT_DOUBTS: readonly (readonly [Cue, Doubt])[] = [['wrongPatient', 'ambiguous_subject']];
+const TURN_DOUBTS: readonly (readonly [Cue, Doubt])[] = [['phoneCall', 'phone_call']];
 const REPORTERS: readonly (readonly [Cue, ReporterRole])[] = [['caregiverReport', 'caregiver'], ['patientReport', 'patient']];
 
 const fold = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
@@ -94,8 +97,7 @@ function drugPattern(atc: string, names: readonly string[]): DrugPattern {
 }
 
 function turnsOf(text: string, drugs: readonly DrugPattern[]) {
-    const drugName = alternatives(['(?!)', ...drugs.map(({ pattern }) => pattern.source)]);
-    const label = anyOf(['<turnLabel>']).replace('DRUG', () => drugName);
+    const label = anyOf(['<turnLabel>']).replace('DRUG', () => alternatives(['(?!)', ...drugs.map(({ pattern }) => pattern.source)]));
     const turnStart = new RegExp(String.raw`\n|(?<=[.!?;])(?!(?<=\b\p{L}\.)\p{L}\.)(?=${label})`, 'iu');
     const opening = new RegExp(`^${label}`, 'iu');
     const turns: Readonly<{ turn: SpokenTurn; labelDoubt: Doubt | undefined }>[] = [];
@@ -162,15 +164,15 @@ export function analyzeReviewedVisitSource(
     let otherNamed = false;
     let asked = false;
     let acknowledged = false;
+    const visitDoubts = turns.filter(({ turn }) => turn.speakerRole !== 'patient').flatMap(({ turn }) => matching(VISIT_DOUBTS, fold(turn.text)));
     const readings = turns.flatMap(({ labelDoubt, turn: { text: said, turnIndex, speakerRole } }) => {
-        const turnDoubt = labelDoubt ?? (says('phoneCall', fold(said)) ? 'phone_call' : undefined);
+        const turnDoubt = labelDoubt ?? [...visitDoubts, ...matching(TURN_DOUBTS, fold(said))][0]?.[1];
         const asks = said.endsWith('?');
-        const acknowledges = says('acknowledgement', fold(said));
-        const keepsSubject = speakerRole === 'unknown' || asked || asks || acknowledges || (acknowledged && speakerRole === 'patient');
+        acknowledged = says('acknowledgement', fold(said)) || (acknowledged && speakerRole === 'patient');
+        const keepsSubject = speakerRole === 'unknown' || asked || asks || acknowledged;
         otherPerson &&= keepsSubject;
         otherNamed &&= keepsSubject;
         asked = asks;
-        acknowledged = acknowledges;
         return said.split(SENTENCE_BREAK).map(part => part.trim()).filter(Boolean).map((quote) => {
             const sentence = fold(quote).replace(/\s+/gu, ' ');
             const returns = otherNamed && says('returnsToOtherPerson', sentence);
@@ -179,10 +181,10 @@ export function analyzeReviewedVisitSource(
             otherNamed ||= otherPerson;
             const named = known.filter(({ pattern }) => sentence.search(pattern) >= 0);
             const withoutNames = named.reduce((rest, { pattern }) => rest.replace(pattern, 'farmaco'), sentence);
-            const [, sentenceDoubt] = matching(SENTENCE_DOUBTS, sentence, withoutNames)[0] ?? [];
-            const blocked = turnDoubt ?? sentenceDoubt ?? (theirs ? 'ambiguous_subject' : undefined);
+            const doubts = new Map(matching(SENTENCE_DOUBTS, sentence, withoutNames));
+            const blocked = turnDoubt ?? [...doubts.values()][0] ?? (theirs ? 'ambiguous_subject' : undefined);
             const denied = denies(sentence);
-            const refused = denied || says('finishedIt', withoutNames) || says('takenInThePast', withoutNames);
+            const refused = denied || says('takenInThePast', withoutNames);
             const { therapies, partial } = blocked || refused ? { therapies: [], partial: true } : therapyIn(sentence, named);
             const facts = [...therapies, ...(blocked ? [] : measuresIn(quote, denied))]
                 .flatMap(value => fact.safeParse(value).data ?? [])
@@ -191,9 +193,9 @@ export function analyzeReviewedVisitSource(
                 heard[recall].slice(says('plural', sentence) ? 0 : -1).forEach(references => withdraw(references, doubt));
             }
             const atcs = named.map(({ atc }) => atc);
-            const disowned = refused || says('unsettled', sentence, withoutNames) || (!blocked && says('dosed', sentence));
+            const disowned = refused || doubts.has('uncertain') || doubts.has('avoided') || says('stopped', sentence, withoutNames) || (!blocked && says('dosed', sentence));
             if (disowned && !therapies.length && !says('otherPerson', sentence.replace(therapyInformant, ''))) {
-                withdraw(atcs, says('uncertain', sentence, withoutNames) ? 'unresolved_dose_conflict' : 'negation_or_refusal');
+                withdraw(atcs, doubts.has('uncertain') ? 'unresolved_dose_conflict' : 'negation_or_refusal');
             }
             if (says('openQuestion', sentence)) heard = { ...heard, recentTherapies: [], recentFacts: [] };
             if (atcs.length) [heard.therapies, heard.recentTherapies].forEach(list => list.push(atcs));

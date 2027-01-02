@@ -4,6 +4,8 @@ import { randomUUID } from 'node:crypto';
 import { agentCassetteFixture } from './test-fixtures/agent-cassette';
 import { rotateSqliteArchiveGeneration } from './archive-generation';
 import { agentCassetteReviewStatus, createAgentCassetteStore, readAgentCassette } from './agent-cassette-store';
+import { pendingAgentVisitCount, readAgentCassetteIndex } from './agent-cassette-queue';
+import { auditReadPlans } from './test-fixtures/audit-read-plans';
 import { createAgentRegistrationStore } from './agent-registration-store';
 import type { AgentPrincipal } from './agent-pairing-store';
 import type { AgentCassetteItem } from './agent-cassette-contract';
@@ -157,4 +159,18 @@ test('un client senza rinnovo non riceve i permessi in più del suo mandato', as
     assert.deepEqual(review(), {});
     f.database.prepare('UPDATE agent_clients SET operations=?').run(JSON.stringify(['visita.apri', 'visita.chiudi']));
     assert.deepEqual(review(), { reviewBlock: 'deposit_unverified' });
+});
+
+test('la coda cerca i fatti della visita e non scorre il registro del medico', async () => {
+    const f = await agentCassetteFixture();
+    try {
+        f.run(() => { f.store.open(f.principal, f.visitId, f.anchor); f.store.add(f.principal, f.visitId, 1, f.item); f.store.close(f.principal, f.visitId, 2); });
+        const plans = await auditReadPlans(() => {
+            readAgentCassetteIndex(f.database, f.actorRef, null); pendingAgentVisitCount(f.database, f.actorRef, f.generation, f.principal.agentRef);
+            agentCassetteReviewStatus(f.database, readAgentCassette(f.database, f.visitId, f.actorRef)!);
+            f.run(() => f.store.open(f.principal, randomUUID(), f.anchor, f.visitId));
+        });
+        assert.ok(plans.length >= 6);
+        for (const plan of plans) assert.match(plan, /^SEARCH .*audit_events_(?:subject|type)_idx/u);
+    } finally { f.database.close(); }
 });

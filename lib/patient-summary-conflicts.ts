@@ -1,4 +1,6 @@
 import type { Diagnosis, Therapy } from '@/lib/db';
+import { AGENT_DOSAGE_NOT_STATED, THERAPY_NOT_RECENT } from './agent-visit-review-labels';
+import { sameDosage, withoutThousands } from './domain/documents/dossier-clinical-equality';
 import type { DocumentFactView, DocumentProvenance, ProvenanceIndex, SummaryDocumentSource } from './patient-summary-provenance';
 
 export type SummaryConflict = Readonly<{
@@ -14,7 +16,6 @@ export type SummaryConflict = Readonly<{
 
 const COMPARABLE = new Set<DocumentFactView['decision']>(['pending', 'accepted', 'already_present']);
 const code = (value: string | null | undefined) => value?.replace(/\s+/gu, '').toUpperCase() || null;
-const dose = (value: string | null | undefined) => value?.normalize('NFKC').replace(/\s+/gu, ' ').trim().toLowerCase() || null;
 const THERAPY_STATUS: Readonly<Record<string, Therapy['status']>> = { active: 'active', unverified: 'unverified', suspended: 'suspended', completed: 'completed' };
 const STATUS_TEXT: Readonly<Record<Therapy['status'], string>> = { active: 'in corso', unverified: 'da verificare', suspended: 'sospesa', completed: 'conclusa' };
 
@@ -26,10 +27,10 @@ function sameTherapy(fact: DocumentFactView, therapy: Therapy): boolean {
 
 function therapyDisagreement(fact: DocumentFactView, therapy: Therapy): string | null {
     if (fact.negated) return 'non in uso';
-    const factDose = dose(fact.values.dosage);
-    const factStatus = THERAPY_STATUS[fact.values.status ?? ''];
+    const factDose = fact.values.dosage?.trim();
+    const factStatus = fact.values.temporality?.endsWith(THERAPY_NOT_RECENT) ? undefined : THERAPY_STATUS[fact.values.status ?? ''];
     const parts: string[] = [];
-    if (factDose && factDose !== dose(therapy.dosage)) parts.push(fact.values.dosage.trim());
+    if (factDose && factDose !== AGENT_DOSAGE_NOT_STATED && !sameDosage(withoutThousands(factDose), withoutThousands(therapy.dosage))) parts.push(factDose);
     if (factStatus && factStatus !== therapy.status) parts.push(STATUS_TEXT[factStatus]);
     return parts.length ? parts.join(', ') : null;
 }

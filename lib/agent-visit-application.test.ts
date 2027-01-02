@@ -24,6 +24,7 @@ process.env.MEDIFLOW_E2E_DISABLE_LEGACY_COPY = '1';
 const { dbServer, openDbServer } = await import('./db-server.ts');
 const { patients } = await import('./schema.ts');
 openDbServer();
+const { auditReadPlans } = await import('./test-fixtures/audit-read-plans.ts');
 const fixture = await import('./test-fixtures/clinical-writer-composition.ts');
 fixture.seedComposition();
 const { createAgentLocalKitStore } = await import('./agent-local-kit-store.ts');
@@ -1206,6 +1207,12 @@ test('esito: i conteggi vengono dalle decisioni per voce e il client installato 
         assert.deepEqual(await ask(f.token, f.id, 'POST'), { status: status === 'waiting' ? 'unavailable' : status, outcome });
         assert.deepEqual(snapshot(), before);
     }
+});
+
+test('esito: le registrazioni si cercano dalla visita e non da tutto il registro del medico', async () => {
+    const plans = await auditReadPlans(async () => { const f = await decided(...Array<'keep'>(9).fill('keep')); return ask(f.token, f.id); });
+    assert.ok(plans.length > 0);
+    for (const plan of plans) assert.match(plan, /^SEARCH .*audit_events_(?:subject|type)_idx/u);
 });
 
 test('esito: scartare la visita non cancella le voci già registrate', async () => {

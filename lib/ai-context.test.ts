@@ -715,10 +715,21 @@ test('buildPatientInsightContext mantiene la fonte vecchia quando contraddice la
             'visita-cardio.pdf (27/03/2025): Sintesi: Controllo cardiologico, ramipril 10 mg.',
             'profilo-cronico.pdf (12/02/2025): Sintesi: Ipertensione stabile, ramipril 5 mg.',
         ]);
-        assert.match(snapshot.limitations.join('\n'), /Documenti meno recenti in possibile contrasto con fonti piu recenti sono stati mantenuti/);
+        assert.match(snapshot.limitations.join('\n'), /Documenti in possibile contrasto fra loro sono stati mantenuti/);
         assert.doesNotMatch(snapshot.limitations.join('\n'), /de-prioritizzati/);
     } finally {
         restore();
+    }
+});
+
+test('buildPatientInsightContext dichiara il contrasto anche fra due fonti recenti che restano entrambe', async () => {
+    const document = (id: string, date: string, dose: number) => ({ id, date, fileName: `${id}.pdf`, summary: `Controllo cardiologico, ramipril ${dose} mg.` });
+    for (const [dose, declared] of [[10, true], [5, false]] as const) {
+        const restore = await withHarness({ documentInsights: JSON.stringify([document('prima', '2025-03-25T00:00:00Z', 5), document('dopo', '2025-03-27T00:00:00Z', dose)]), attachments: [] });
+        try {
+            const { buildPatientInsightContext } = await import('./ai-context');
+            assert.equal((await buildPatientInsightContext('patient-1')).limitations.some(text => text.includes('in possibile contrasto fra loro')), declared);
+        } finally { restore(); }
     }
 });
 
@@ -735,7 +746,8 @@ test('buildPatientInsightContext dichiara la fonte in contrasto rimasta fuori pe
         const snapshot = await buildPatientInsightContext('patient-1');
 
         assert.ok(!snapshot.prompt.includes('profilo-cronico.pdf'));
-        assert.match(snapshot.limitations.join('\n'), /in possibile contrasto con fonti piu recenti restano fuori dal contesto AI per il budget/);
+        assert.match(snapshot.limitations.join('\n'), /in possibile contrasto con altre fonti restano fuori dal contesto AI per il budget/);
+        assert.doesNotMatch(snapshot.limitations.join('\n'), /sono stati mantenuti/);
     } finally {
         restore();
     }

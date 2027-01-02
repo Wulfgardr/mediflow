@@ -238,13 +238,14 @@ dell’evidenza è stato misurato su corpus sintetico multi-fonte: recupero dell
 fonte, disciplina delle citazioni, recupero di fonti superate e leakage da
 fonti non più correnti non sono misure di qualità clinica sul campo.
 
-Le funzioni `AI Patient Insight`, Smart Import, Document Synthesis e Treatment
-Reasoning attraversano ingressi applicativi distinti. La struttura che le
+Le funzioni `AI Patient Insight`, Smart Import e Document Synthesis attraversano
+ingressi applicativi distinti. Treatment Reasoning non è disponibile dalla
+0.9.1. La struttura che le
 coordina, l’Intelligence Fabric, permette scelte per funzione entro il catalogo
 e l’autorità dell’host; non rende intercambiabile qualunque modello. Ogni
 risultato è una proposta con ricevuta, provenienza e validità del contesto
-visibili, senza applicazione di dati clinici. Ollama e ATHENA/MLX hanno ambiti
-locali specifici e nessun fallback silenzioso. Il selettore guidato copre
+visibili, senza applicazione di dati clinici. Ollama ha un ambito
+locale specifico e nessun fallback silenzioso. Il selettore guidato copre
 cinque capability, filtra i profili, esegue prove sintetiche e attiva i binding
 in modo atomico con CAS e rollback, senza persistere segreti o qualificare da
 solo il runtime. I numeri dello smoke ATHENA e gli esiti F6/F7 sono conservati
@@ -520,18 +521,15 @@ fallback; il gate di uscita dalla macchina rimane chiuso per default. Gli
 adapter cloud richiedono opt-in dell’host, lifecycle, policy e riferimento al
 segreto. I sorgenti non includono credenziali o prove di rete live.
 
-`AI Patient Insight`, Smart Import, Document Synthesis e Treatment Reasoning
-producono soltanto proposte. L’interfaccia ne rende visibili ricevuta,
+`AI Patient Insight`, Smart Import e Document Synthesis producono soltanto proposte. L’interfaccia ne rende visibili ricevuta,
 provenienza e validità del contesto; nessuna ricevuta è un grant e nessuna
-preview applica dati. Ollama serve solo i percorsi generativi locali ammessi,
-ATHENA/MLX soltanto Treatment Reasoning. AnyDoc resta un’estrazione
+preview applica dati. Ollama serve solo i percorsi generativi locali ammessi.
+Nella 0.8.5 ATHENA/MLX serviva soltanto Treatment Reasoning. AnyDoc resta un’estrazione
 deterministica separata: il suo uso di Apple Vision sulle pagine PDF
 `needsOcr` non rende nessuno dei due un provider Fabric `ocr`.
 
-ATHENA richiede modello e runner MLX offline già presenti. Il percorso
-eseguibile assoluto, controllato dall’host, è indicato in
-`MEDIFLOW_ATHENA_MLX_GENERATE_BIN`: MediFlow non scarica né prepara il modello.
-Il supporto del runner è nel commit `2574cf5fc`, verificato con TDD 6/6,
+Il runner ATHENA e la variabile `MEDIFLOW_ATHENA_MLX_GENERATE_BIN` sono stati
+rimossi il 6 novembre 2026. Il supporto storico era nel commit `2574cf5fc`, verificato con TDD 6/6,
 typecheck ed ESLint. Uno smoke sintetico sul percorso di produzione con
 modello BF16 locale registrò 10,6 secondi, 64 token e 211 caratteri di output,
 senza conservare il raw output. È una singola osservazione, non un benchmark,
@@ -553,6 +551,10 @@ mapping e mantiene separata la ricevuta storica `candidate_not_integrated`.
 hanno limite `proposal_only`. Per `ocr`, il crosswalk Fabric rimane
 `unavailable`: Apple Vision è parte della composizione AnyDoc, non una
 production root Fabric.
+
+Il crosswalk collegato descrive la versione corrente: dalla 0.9.1 anche
+`treatment_reasoning` è `unavailable`
+([ADR 0180](./adr/0180-athena-fuori-dal-nucleo-modelli-per-dominio.md)).
 
 Questa registrazione descrive i sorgenti della 0.8.5, non CI remota, firma,
 tag, pubblicazione, installazione o operatività su un altro host. Non esiste

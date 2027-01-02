@@ -261,11 +261,11 @@ entra solo nella scheda che il medico indica.
   registra le voci. Un doppio tocco, una seconda finestra o una ripresa trovano la
   scheda già creata. Se la registrazione non riesce, la scheda non resta. Se
   alcune voci restano da decidere, la visita resta legata alla scheda creata.
-- Senza risposta il browser ripete una volta la stessa richiesta, e il server
-  restituisce la stessa ricevuta. Se neanche la seconda riesce, per qualunque
-  motivo, la schermata dice che l’esito è incerto e non che la visita non è stata
-  applicata, e il pulsante diventa «Riprova». Ripetere è sicuro: una visita già
-  registrata non si registra di nuovo. Vale per ogni visita.
+- Il browser invia la richiesta una sola volta (#1510). Senza risposta rilegge la
+  cassetta: se la prova del gruppo è unica e coerente, la visita risulta
+  registrata. Altrimenti l’esito resta incerto e la schermata chiede di
+  controllare la visita prima di decidere di nuovo. Non c’è un secondo invio
+  automatico né un pulsante «Riprova». Vale per ogni visita.
 - Quando una visita con un messaggio aperto esce dalla coda, il browser rilegge
   quella cassetta. Se ha voci registrate il messaggio diventa «La visita è già
   registrata nella scheda di …», anche in una finestra che non l’ha registrata.

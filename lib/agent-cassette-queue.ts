@@ -9,7 +9,7 @@ export const desktopChatDeposit = 'desktop_chat_deposit';
 
 export const pendingCassetteVisibility = `NOT EXISTS (
     SELECT 1 FROM audit_events AS event
-    WHERE event.actor_ref=cassette.actor_ref AND event.subject_ref=cassette.id
+    WHERE +event.actor_ref=cassette.actor_ref AND event.subject_ref=cassette.id
     AND event.subject_type='agent_operation' AND event.proposer_ref=cassette.agent_ref
     AND event.outcome='success' AND event.source_surface='agent'
     AND (event.event_type='${superseded}' OR (cassette.status='open' AND event.event_type='${correctionOpened}'))
@@ -17,7 +17,7 @@ export const pendingCassetteVisibility = `NOT EXISTS (
 
 const pendingVisit = `${pendingCassetteVisibility} AND NOT EXISTS (
         SELECT 1 FROM audit_events AS event
-        WHERE event.actor_ref=cassette.actor_ref
+        WHERE +event.actor_ref=cassette.actor_ref
         AND event.subject_type='agent_operation' AND event.subject_ref=cassette.id
         AND event.proposer_ref=cassette.agent_ref AND event.mandate_ref=cassette.mandate_ref
         AND event.outcome='success' AND event.source_surface='agent'

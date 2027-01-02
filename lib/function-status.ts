@@ -1,6 +1,5 @@
 /* WUL-674: configuration facts are not execution receipts. */
 import { z } from 'zod';
-import { canonicalInstalledModel } from './installed-ollama-models';
 import { collectAiRolloutModelGuards, type AiRolloutGuardLane } from './ai-rollout-model-guard';
 import { OLLAMA_LOCAL_MODEL_REFERENCE_MAX_UTF8_BYTES } from './ai-providers/ollama-locality';
 
@@ -45,8 +44,7 @@ export const FUNCTION_META: Readonly<Record<FunctionId, Readonly<{ title: string
     document_synthesis: { title: 'Sintesi dei documenti', purpose: 'Prepara una sintesi delle fonti selezionate.', href: '/settings/ai/modelli', action: 'Configura il modello' },
     icd11: { title: 'Terminologia WHO', purpose: 'Consulta ICD-11, release 2026-01 MMS in inglese.', href: '/settings/repertori#who-setup', action: 'Apri configurazione WHO' },
 };
-const modelReference = z.string().transform(name => canonicalInstalledModel(name.trim()));
-const blockingReport = z.object({ status: z.enum(['hold', 'rollback-required']), selectedModel: modelReference });
+const blockingReport = z.object({ status: z.enum(['hold', 'rollback-required']), selectedModel: z.string() });
 
 export function rolloutBlocksFor(
     artifacts: readonly Readonly<{ lane: AiRolloutGuardLane; report: unknown }>[],
@@ -57,7 +55,7 @@ export function rolloutBlocksFor(
         return blocking.success ? [{ lane, available: true, report: blocking.data }] : [];
     });
     return Object.fromEntries(GENERATIVE_IDS.flatMap(id => collectAiRolloutModelGuards({ lanes }, [
-        { roleId: 'clinical', roleLabel: id, model: modelReference.parse(bindings?.[id]?.model ?? '') },
+        { roleId: 'clinical', roleLabel: id, model: bindings?.[id]?.model ?? '' },
     ]).map(guard => [id, guard.status] as const)));
 }
 
@@ -67,7 +65,7 @@ function generativeState(enabled: boolean, lifecycle: string, binding: 'configur
     if (lifecycle === 'missing') return { state: 'needs_setup', reason: 'Configura Ollama su questo Mac.' };
     if (lifecycle !== 'available_unqualified') return { state: 'blocked', reason: 'MediFlow ha bloccato il servizio locale. Controlla i dettagli di Ollama.' };
     if (binding !== 'configured') return { state: 'needs_setup', reason: 'Verifica il collegamento a Ollama e scegli un modello installato.' };
-    if (rolloutBlock) return { state: 'blocked', reason: 'Il modello configurato è fermo alle verifiche di qualità. Scegli un altro modello o controlla le verifiche.' };
+    if (rolloutBlock) return { state: 'unverified', reason: 'Le verifiche salvate segnalano problemi su questo modello, ma la funzione resta attiva. Scegli un altro modello o spegnila.' };
     return { state: 'unverified', reason: 'Prova il modello sul Mac e confronta il risultato con la fonte.' };
 }
 

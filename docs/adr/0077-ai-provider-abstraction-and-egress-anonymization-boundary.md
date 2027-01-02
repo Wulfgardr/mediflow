@@ -166,7 +166,11 @@ futuro):
   lane, mai il documento intero quando bastano le sezioni.
 - **Audit locale append-only**: per ogni egress si registrano hash del
   payload, conteggi di entita redatte, provider, lane e esito. Mai il
-  contenuto.
+  contenuto. Nel registro `audit.ndjson` lo stato `allowed` attesta il permesso
+  al tentativo, scritto prima dell'invio, non la trasmissione. Le righe
+  più vecchie riportano `sent` con lo stesso significato. L'esito dell'invio è
+  nell'audit applicativo solo per le prove OpenAI e Anthropic; per ChatGPT non
+  è registrato.
 - **Parametri provider**: `store: false` o equivalente dove l'API lo
   prevede; la scelta di endpoint e data-retention del vendor resta una
   responsabilita dichiarata dell'operatore, non un claim di MediFlow.

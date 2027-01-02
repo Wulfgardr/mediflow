@@ -19,9 +19,11 @@ export function parseClinicalQuantity(raw: string | undefined | null): ClinicalQ
     return Number.isFinite(value) ? { qualifier, value } : null;
 }
 
-const GRAMS = /(?<![\d.,])([1-9]\d{0,2}(?:[.\s]\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?)\s*(?:gr?|gramm[oi])(?![\p{L}\d])/giu;
+export const DOSE_AMOUNT = String.raw`[1-9]\d{0,2}(?:[.\s]\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?`;
+export const withoutThousands = (dosage: string) => dosage.replace(/(?<![\d.,])[1-9]\d{0,2}(?:\.\d{3})+(?!\d|\.\d)/gu, amount => amount.replaceAll('.', ''));
+const GRAMS = new RegExp(String.raw`(?<![\d.,])(${DOSE_AMOUNT})\s*(?:gr?|gramm[oi])(?![\p{L}\d])`, 'giu');
 export const hasUnusualGrams = (dose: string) => [...dose.matchAll(GRAMS)].some(([, amount = '']) =>
-    Number(parseClinicalQuantity(amount.replace(/(?<=^[1-9][\d.\s]*)[.\s](?=\d{3}(?!\d))/gu, ''))?.value) > 100);
+    Number(parseClinicalQuantity(withoutThousands(amount.replace(/\s/gu, '')))?.value) > 100);
 
 const collapse = (value: string | undefined | null) => (value ?? '').normalize('NFC').replace(/\s+/gu, ' ').trim();
 
