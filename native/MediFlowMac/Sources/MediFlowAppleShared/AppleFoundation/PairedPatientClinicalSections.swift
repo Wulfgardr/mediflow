@@ -2,6 +2,25 @@ import SwiftUI
 import MediFlowCore
 import Charts
 
+struct ObservationDecisionNotice: View {
+    @ObservedObject var model: PairedPatientsWorkspaceModel
+
+    var body: some View {
+        if let decision = model.observationDecision {
+            Text(decision.notice)
+                .lumeRole(.recordMeta, mac: .caption)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("homebase-create-observation-decision-notice")
+            Button("Salva come nuova misura") {
+                Task { await model.createObservationForSelectedPatient(asNew: true) }
+            }
+            .lumeRole(.recordData, mac: .caption)
+            .disabled(!model.canCreateObservation)
+            .accessibilityIdentifier("homebase-create-observation-as-new-button")
+        }
+    }
+}
+
 struct PairedPatientClinicalSections: View {
     @ObservedObject var model: PairedPatientsWorkspaceModel
     @Binding var checkupStatusFilter: CheckupStatusFilter
@@ -193,16 +212,7 @@ struct PairedPatientClinicalSections: View {
                     onCancel: nil,
                     onSubmit: { Task { await model.createObservationForSelectedPatient() } }
                 )
-                if model.observationAwaitsDecision {
-                    Text("Un invio precedente non è stato confermato. Se la misura è già in elenco, correggila lì.")
-                        .lumeRole(.recordMeta, mac: .caption)
-                    Button("Salva come nuova misura") {
-                        Task { await model.createObservationForSelectedPatient(asNew: true) }
-                    }
-                    .lumeRole(.recordData, mac: .caption)
-                    .disabled(!model.canCreateObservation)
-                    .accessibilityIdentifier("homebase-create-observation-as-new-button")
-                }
+                ObservationDecisionNotice(model: model)
             }
         }
     }

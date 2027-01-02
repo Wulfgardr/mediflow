@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import XCTest
 @testable import MediFlowCore
 @testable import MediFlowAppleShared
@@ -117,13 +118,13 @@ import XCTest
             XCTAssertEqual(model.observations.map(\.value), ["110"])
             XCTAssertEqual(model.statusMessage, Self.review)
             XCTAssertNil(model.errorMessage)
-            XCTAssertTrue(model.observationAwaitsDecision)
+            XCTAssertNotNil(model.observationDecision)
             XCTAssertTrue(model.hasOpenProfile)
             await model.createObservationForSelectedPatient(asNew: true)
             XCTAssertEqual(wire.calls, ["POST", "GET", "GET", "POST", "GET"])
             XCTAssertEqual(try wire.content(1)["value"], "111")
             XCTAssertNotEqual(try wire.content(0)["id"], try wire.content(1)["id"])
-            XCTAssertFalse(model.observationAwaitsDecision)
+            XCTAssertNil(model.observationDecision)
             XCTAssertEqual(model.newObservationValue, "")
         }
     }
@@ -162,7 +163,7 @@ import XCTest
         model.newObservationValue = "111"
         await model.createObservationForSelectedPatient()
         model.newObservationValue = "112"
-        XCTAssertFalse(model.observationAwaitsDecision)
+        XCTAssertNil(model.observationDecision)
         await model.createObservationForSelectedPatient(asNew: true)
         XCTAssertEqual(wire.calls, ["POST", "GET"])
     }
@@ -173,7 +174,7 @@ import XCTest
             await model.createObservationForSelectedPatient()
             model.newObservationValue = "111"
             await model.createObservationForSelectedPatient()
-            XCTAssertFalse(model.observationAwaitsDecision)
+            XCTAssertNil(model.observationDecision)
             await model.createObservationForSelectedPatient(asNew: true)
             XCTAssertEqual(wire.calls, ["POST", "GET"])
             XCTAssertEqual(model.selectedPatient == nil, status == 401)
@@ -320,7 +321,7 @@ import XCTest
             model.newObservationValue = "111"
             await model.createObservationForSelectedPatient()
             XCTAssertEqual(wire.statuses, [201])
-            XCTAssertTrue(model.observationAwaitsDecision)
+            XCTAssertNotNil(model.observationDecision)
         }
     }
 
@@ -388,7 +389,7 @@ import XCTest
             XCTAssertEqual(model.statusMessage, Self.alreadySaved)
             XCTAssertNil(model.errorMessage)
             XCTAssertEqual(model.newObservationValue, "110")
-            XCTAssertTrue(model.observationAwaitsDecision)
+            XCTAssertNotNil(model.observationDecision)
             await model.createObservationForSelectedPatient(asNew: true)
             XCTAssertEqual(wire.statuses, [201, 201])
             var (first, second) = (try wire.content(0), try wire.content(1))
@@ -426,7 +427,7 @@ import XCTest
         XCTAssertEqual(wire.calls, ["POST", "GET", "GET"])
         XCTAssertEqual(model.observations.map(\.value), ["110"])
         XCTAssertEqual(model.statusMessage, Self.review)
-        XCTAssertTrue(model.observationAwaitsDecision)
+        XCTAssertNotNil(model.observationDecision)
     }
 
     func testAnUncertainMeasureRetypedAfterSavingAnotherWaitsUntilItIsDecided() async throws {
@@ -441,7 +442,7 @@ import XCTest
             let before = wire.statuses
             await model.createObservationForSelectedPatient()
             XCTAssertEqual(wire.statuses, before)
-            XCTAssertTrue(model.observationAwaitsDecision)
+            XCTAssertNotNil(model.observationDecision)
             await model.createObservationForSelectedPatient(asNew: true)
             XCTAssertEqual(try wire.content(2), try wire.content(0))
             if retried.count == 2 {
@@ -467,7 +468,7 @@ import XCTest
         model.newObservationValue = "112"
         await model.createObservationForSelectedPatient()
         XCTAssertEqual(wire.statuses, [201, 201])
-        XCTAssertTrue(model.observationAwaitsDecision)
+        XCTAssertNotNil(model.observationDecision)
         await model.createObservationForSelectedPatient(asNew: true)
         XCTAssertEqual(model.statusMessage, Self.saved + Self.earlier)
         for value in ["113", "110"] {
@@ -498,7 +499,7 @@ import XCTest
                 XCTAssertNil(model.errorMessage, "\(index)")
                 XCTAssertNotNil(model.selectedPatient, "\(index)")
                 XCTAssertEqual(wire.calls, ["POST"], "\(index)")
-                XCTAssertFalse(model.observationAwaitsDecision, "\(index)")
+                XCTAssertNil(model.observationDecision, "\(index)")
             }
         }
         for change in changes.prefix(3) {
@@ -506,13 +507,227 @@ import XCTest
             await model.createObservationForSelectedPatient()
             model.newObservationValue = "111"
             await model.createObservationForSelectedPatient()
-            XCTAssertTrue(model.observationAwaitsDecision)
+            XCTAssertNotNil(model.observationDecision)
             change(model)
-            XCTAssertFalse(model.observationAwaitsDecision)
+            XCTAssertNil(model.observationDecision)
             await model.createObservationForSelectedPatient()
             XCTAssertEqual(wire.statuses, [201, 201])
             XCTAssertEqual(model.statusMessage, Self.saved)
         }
+    }
+
+    func testEachOutcomeTellsItsOwnNoticeBeforeTheDecision() async throws {
+        let conflict = MeasureWire.Reply.http(409, #"{"error":"Conflict"}"#)
+        let cases: [(MeasureWire.Reply, String, PairedPatientsWorkspaceModel.ObservationDecision)] = [
+            (.server, "110", .confirmed), (.server, "111", .confirmed),
+            (.lost, "111", .uncertain), (.storedButLost, "111", .uncertain),
+            (conflict, "110", .conflict), (conflict, "111", .conflict)]
+        for (reply, value, expected) in cases {
+            let (model, wire) = try form(.server)
+            try await send(model, wire, answeredWith: reply) { await model.openAttachmentDetail(Self.document) }
+            XCTAssertNil(model.observationDecision)
+            model.newObservationValue = value
+            await model.createObservationForSelectedPatient()
+            XCTAssertEqual(model.observationDecision, expected, value)
+            XCTAssertEqual(model.statusMessage, expected == .confirmed && value == "110" ? Self.alreadySaved : Self.review)
+        }
+        XCTAssertEqual(PairedPatientsWorkspaceModel.ObservationDecision.uncertain.notice,
+                       "Un invio precedente non è stato confermato. Se la misura è già in elenco, correggila lì.")
+        XCTAssertEqual(PairedPatientsWorkspaceModel.ObservationDecision.conflict.notice,
+                       "Un invio precedente non ha aggiunto nulla: la misura potrebbe essere già registrata. Se è in elenco, correggila lì.")
+        XCTAssertEqual(PairedPatientsWorkspaceModel.ObservationDecision.confirmed.notice,
+                       "La misura inviata prima è già registrata. Per correggerla, modificala nell’elenco.")
+    }
+
+    func testAnUnconfirmedSendOutweighsAConflictAndAConfirmedOne() async throws {
+        let (model, wire) = try form(.lost)
+        await model.createObservationForSelectedPatient()
+        for (value, reply) in [("111", MeasureWire.Reply.server), ("112", .http(409, ""))] {
+            model.newObservationValue = value
+            await model.createObservationForSelectedPatient()
+            XCTAssertEqual(model.observationDecision, .uncertain)
+            try await send(model, wire, asNew: true, answeredWith: reply) { await model.openAttachmentDetail(Self.document) }
+        }
+        for (value, expected) in [("113", PairedPatientsWorkspaceModel.ObservationDecision.uncertain), ("111", .confirmed)] {
+            model.newObservationValue = value
+            await model.createObservationForSelectedPatient()
+            XCTAssertEqual(model.observationDecision, expected)
+        }
+    }
+
+    func testADocumentOpenedAfterTheOutcomeNeverHidesItNorFreesTheResend() async throws {
+        let replies: [(MeasureWire.Reply, String?)] = [
+            (.server, nil), (.storedButLost, Self.uncertain), (.http(409, ""), Self.conflict), (.http(400, #"{"error":"Valore non valido"}"#), "Valore non valido")]
+        for documentStatus in [500, 403, 404] {
+            for (reply, failure) in replies {
+                let (model, wire) = try form(reply, .server, documentStatus: documentStatus)
+                await model.createObservationForSelectedPatient()
+                let outcome = try XCTUnwrap(failure == nil ? model.statusMessage : model.errorMessage)
+                XCTAssertTrue(outcome.hasSuffix(failure ?? Self.saved))
+                let (plain, _) = try form(documentStatus: documentStatus)
+                await plain.openAttachmentDetail(Self.document)
+                let alone = try XCTUnwrap(plain.errorMessage)
+                for _ in 1...2 {
+                    await model.openAttachmentDetail(Self.document)
+                    XCTAssertEqual(model.errorMessage, outcome + " " + alone)
+                }
+                model.prepareAttachmentShareFile()
+                XCTAssertEqual(model.errorMessage, outcome + " " + alone)
+                guard case .storedButLost = reply else { continue }
+                model.newObservationValue = "111"
+                await model.createObservationForSelectedPatient()
+                XCTAssertEqual(wire.statuses, [201])
+                XCTAssertEqual(model.observationDecision, .uncertain)
+                XCTAssertNil(model.errorMessage)
+                await model.openAttachmentDetail(Self.document)
+                XCTAssertEqual(model.errorMessage, Self.review + " " + alone)
+                XCTAssertEqual(model.observationDecision, .uncertain)
+            }
+        }
+    }
+
+    func testADocumentThatOpensAfterTheOutcomeLeavesItInView() async throws {
+        for (reply, failed) in [(MeasureWire.Reply.server, false), (.storedButLost, true), (.http(409, ""), true)] {
+            let (model, _) = try form(reply)
+            await model.createObservationForSelectedPatient()
+            let (status, failure) = (model.statusMessage, model.errorMessage)
+            XCTAssertEqual(failure != nil, failed)
+            await model.openAttachmentDetail(Self.document)
+            XCTAssertNotNil(model.selectedAttachmentDetail)
+            XCTAssertEqual(model.statusMessage, status)
+            XCTAssertEqual(model.errorMessage, failure)
+            model.prepareAttachmentShareFile()
+            let outcome = try XCTUnwrap(failure ?? status)
+            XCTAssertEqual(model.errorMessage, outcome + " Condivisione non disponibile: il documento decifrato non è leggibile.")
+            await model.openAttachmentDetail(Self.document)
+            XCTAssertEqual(model.errorMessage, failure)
+        }
+    }
+
+    func testAFailedDocumentAndAFailedSendAreBothTold() async throws {
+        let (model, wire) = try form(documentStatus: 500)
+        var failure: String?
+        try await send(model, wire, answeredWith: .http(409, "")) {
+            await model.openAttachmentDetail(Self.document)
+            failure = model.errorMessage
+        }
+        XCTAssertEqual(model.errorMessage, try Self.conflict + " " + XCTUnwrap(failure))
+    }
+
+    func testADocumentErrorStandsAloneOnceTheOutcomeIsNoLongerInView() async throws {
+        let (plain, _) = try form(documentStatus: 500)
+        await plain.openAttachmentDetail(Self.document)
+        let alone = try XCTUnwrap(plain.errorMessage)
+        let changes: [(PairedPatientsWorkspaceModel) async -> Void] = [
+            { await $0.loadSelectedPatientObservations() }, { Self.connect($0, operatorId: "operator-b") },
+            { Self.connect($0, archive: "archive-b") }, { Self.connect($0, cookie: "sid=other") }]
+        for (index, change) in changes.enumerated() {
+            for reply in [MeasureWire.Reply.server, .storedButLost] {
+                let (model, _) = try form(reply, documentStatus: 500)
+                await model.createObservationForSelectedPatient()
+                await change(model)
+                await model.openAttachmentDetail(Self.document)
+                XCTAssertEqual(model.errorMessage, alone, "\(index)")
+            }
+        }
+    }
+
+    func testADecisionEndsWithTheReceiptOrWithItsContext() async throws {
+        let endings: [(PairedPatientsWorkspaceModel) async -> Void] = [
+            { await $0.createObservationForSelectedPatient(asNew: true) },
+            { $0.newObservationValue = "110"; await $0.createObservationForSelectedPatient() }] + Self.contextChanges.map { change in { change($0) } }
+        for (index, end) in endings.enumerated() {
+            let (model, wire) = try form(.lost, .server, .server)
+            await model.createObservationForSelectedPatient()
+            model.newObservationValue = "111"
+            await model.createObservationForSelectedPatient()
+            XCTAssertEqual(model.observationDecision, .uncertain, "\(index)")
+            await end(model)
+            XCTAssertNil(model.observationDecision, "\(index)")
+            let sent = wire.sent.count
+            fill(model)
+            model.newObservationValue = "111"
+            XCTAssertNil(model.observationDecision, "\(index)")
+            await model.createObservationForSelectedPatient(asNew: true)
+            XCTAssertEqual(wire.sent.count, sent, "\(index)")
+            guard model.selectedPatient?.id == "p1", index != 0 else { continue }
+            await model.createObservationForSelectedPatient()
+            XCTAssertNil(model.observationDecision, "\(index)")
+            XCTAssertEqual(wire.sent.count, sent + 1, "\(index)")
+            XCTAssertEqual(model.statusMessage, Self.saved, "\(index)")
+        }
+    }
+
+    func testReopeningTheFormAsksOnlyWhileAnEarlierSendIsInDoubt() async throws {
+        for value in ["110", "112"] {
+            let (confirmed, calm) = try form(.server, .server)
+            await confirmed.createObservationForSelectedPatient()
+            fill(confirmed)
+            confirmed.newObservationValue = value
+            await confirmed.createObservationForSelectedPatient()
+            XCTAssertEqual(calm.statuses, [201, 201])
+            XCTAssertNil(confirmed.observationDecision)
+            XCTAssertNotEqual(try calm.content(0)["id"], try calm.content(1)["id"])
+            for (reply, expected) in [(MeasureWire.Reply.storedButLost, PairedPatientsWorkspaceModel.ObservationDecision.uncertain),
+                                      (.http(409, ""), .conflict)] {
+                let (model, wire) = try form(reply, .server)
+                await model.createObservationForSelectedPatient()
+                model.newObservationValue = "111"
+                await reviewThenSaveAsNew(model)
+                XCTAssertEqual(model.statusMessage, Self.saved + Self.earlier)
+                fill(model)
+                model.newObservationValue = value
+                XCTAssertNil(model.observationDecision)
+                await model.createObservationForSelectedPatient()
+                XCTAssertEqual(model.observationDecision, expected)
+                XCTAssertEqual(wire.sent.count, 2)
+            }
+        }
+    }
+
+    private static let contextChanges: [(PairedPatientsWorkspaceModel) -> Void] = [
+        { connect($0, operatorId: "operator-b") }, { connect($0, archive: "archive-b") },
+        { connect($0, cookie: "sid=other") }, { connect($0, patientId: "p2") },
+        { $0.ambulatoryId = "scope-b"; connect($0) },
+        { let server = $0.serverURL; $0.serverURL = server + "/"; $0.serverURL = server; connect($0) }]
+
+    func testTheFormShowsTheReasonAndItsButtonSavesTheNewMeasure() async throws {
+        let replies: [(MeasureWire.Reply, PairedPatientsWorkspaceModel.ObservationDecision)] = [
+            (.server, .confirmed), (.storedButLost, .uncertain), (.http(409, ""), .conflict)]
+        for (reply, decision) in replies {
+            let (model, wire) = try form(.server)
+            XCTAssertEqual(try texts(model), [])
+            try await send(model, wire, answeredWith: reply) { await model.openAttachmentDetail(Self.document) }
+            XCTAssertEqual(try texts(model), [])
+            model.newObservationValue = "111"
+            await model.createObservationForSelectedPatient()
+            XCTAssertEqual(try texts(model).filter { $0.contains(" ") }, [decision.notice, "Salva come nuova misura"])
+            let sent = wire.sent.count
+            let press = try XCTUnwrap(parts(of: notice(in: model).body, (@MainActor () -> Void).self).first)
+            press()
+            for _ in 1...300 where model.statusMessage?.hasPrefix(Self.saved) != true || model.isWorking {
+                try await Task.sleep(nanoseconds: 10_000_000)
+            }
+            XCTAssertEqual(wire.sent.count, sent + 1)
+            XCTAssertEqual(try wire.content(sent)["value"], "111")
+            XCTAssertEqual(try texts(model), [])
+        }
+    }
+
+    private func notice(in model: PairedPatientsWorkspaceModel) throws -> ObservationDecisionNotice {
+        let sections = PairedPatientClinicalSections(model: model, checkupStatusFilter: .constant(.all), confirmsDeletingCheckup: .constant(false),
+            checkupDeletionCandidateId: .constant(nil), confirmsDeletingObservation: .constant(false), observationDeletionCandidateId: .constant(nil))
+        let notices = parts(of: sections.body, ObservationDecisionNotice.self)
+        XCTAssertEqual(notices.count, 1)
+        return try XCTUnwrap(notices.first)
+    }
+
+    private func texts(_ model: PairedPatientsWorkspaceModel) throws -> [String] { try parts(of: notice(in: model).body, String.self) }
+
+    private func parts<Part>(of value: Any, _ type: Part.Type, depth: Int = 0) -> [Part] {
+        if let part = value as? Part { return [part] }
+        guard depth < 40, !(value is PairedPatientsWorkspaceModel) else { return [] }
+        return Mirror(reflecting: value).children.flatMap { parts(of: $0.value, type, depth: depth + 1) }
     }
 
     private static let alreadySaved = "Misura già registrata. Controlla l’elenco."

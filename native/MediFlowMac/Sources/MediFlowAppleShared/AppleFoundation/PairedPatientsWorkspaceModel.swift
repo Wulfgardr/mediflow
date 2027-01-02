@@ -467,6 +467,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     private var diaryCreateRetry = PairedCreateRetry<DiaryCreateIntent, HomeBaseEntryCreatePayload>()
     private var therapyCreateRetry = PairedCreateRetry<TherapyCreateIntent, HomeBaseTherapyCreatePayload>()
     @Published private var observationDraft = ObservationDraft()
+    private var observationFeedback: ObservationFeedback?
     private var serviceCreateRetry = PairedCreateRetry<ServiceCreateIntent, HomeBaseServicePrescriptionCreatePayload>()
     private var newTherapyDrugCatalogTask: Task<Void, Never>?
     private var editTherapyDrugCatalogTask: Task<Void, Never>?
@@ -3061,6 +3062,27 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         let errorDescription: String?
     }
 
+    enum ObservationDecision {
+        case uncertain, conflict, confirmed
+
+        var notice: String {
+            switch self {
+            case .uncertain: "Un invio precedente non è stato confermato. Se la misura è già in elenco, correggila lì."
+            case .conflict: "Un invio precedente non ha aggiunto nulla: la misura potrebbe essere già registrata. Se è in elenco, correggila lì."
+            case .confirmed: "La misura inviata prima è già registrata. Per correggerla, modificala nell’elenco."
+            }
+        }
+    }
+
+    private struct ObservationFeedback {
+        let outcome: String
+        let isFailure: Bool
+        let otherError: String?
+        let context: ObservationDraftContext?
+
+        var error: String? { otherError.map { outcome + " " + $0 } ?? (isFailure ? outcome : nil) }
+    }
+
     private struct ObservationDraftContext: Equatable {
         let workspace: PatientDataRevisionKey
         let operatorID: String?
@@ -3098,10 +3120,14 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             sends.last { $0.intent == intent && $0.canBeResent }
         }
 
-        func needsDecision(_ intent: ObservationCreateIntent) -> Bool {
+        func decision(for intent: ObservationCreateIntent) -> ObservationDecision? {
             let resent = resendable(intent)?.id
-            if let resent, resent == lastSentID { return false }
-            return sends.contains { ($0.isUnresolved || $0.outcome == .confirmed) && ($0.id != resent || $0.precedesThisForm) }
+            if let resent, resent == lastSentID { return nil }
+            if isConfirmed(intent) { return .confirmed }
+            let outcomes = sends.filter { $0.id != resent || $0.precedesThisForm }.map(\.outcome)
+            if outcomes.contains(.uncertain) { return .uncertain }
+            if outcomes.contains(.conflict) { return .conflict }
+            return outcomes.contains(.confirmed) ? .confirmed : nil
         }
 
         mutating func record(_ outcome: ObservationSend.Outcome, for id: String) {
@@ -3134,10 +3160,33 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             observedAt: newObservationObservedAt, notes: newObservationNotes.trimmedOrNil)
     }
 
-    var observationAwaitsDecision: Bool {
+    var observationDecision: ObservationDecision? {
         guard let reviewed = observationDraft.reviewedIntent, observationDraft.context == observationDraftContext,
-              let patientId = selectedPatient?.id else { return false }
-        return reviewed == newObservationIntent(patientId: patientId, scope: ambulatoryId.trimmedOrNil)
+              let patientId = selectedPatient?.id,
+              reviewed == newObservationIntent(patientId: patientId, scope: ambulatoryId.trimmedOrNil) else { return nil }
+        return observationDraft.decision(for: reviewed)
+    }
+
+    private var visibleObservationFeedback: ObservationFeedback? {
+        guard let feedback = observationFeedback, feedback.context == observationDraftContext,
+              errorMessage == feedback.error, feedback.error != nil || statusMessage == feedback.outcome else { return nil }
+        return feedback
+    }
+
+    private func showObservationOutcome(_ outcome: String, isFailure: Bool, otherError: String?) {
+        let feedback = ObservationFeedback(outcome: outcome, isFailure: isFailure, otherError: otherError,
+                                           context: observationDraftContext)
+        if !isFailure { statusMessage = outcome }
+        errorMessage = feedback.error
+        observationFeedback = feedback
+    }
+
+    private func showDocumentError(_ message: String) {
+        guard let feedback = visibleObservationFeedback else {
+            errorMessage = message
+            return
+        }
+        showObservationOutcome(feedback.outcome, isFailure: feedback.isFailure, otherError: message)
     }
 
     private func observationCreateFailure(_ error: Error, send: ObservationSend) -> Error {
@@ -3894,7 +3943,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     }
 
     func createObservationForSelectedPatient(asNew: Bool = false) async {
-        guard canCreateObservation, !asNew || observationAwaitsDecision else { return }
+        guard canCreateObservation, !asNew || observationDecision != nil else { return }
         guard let patientId = selectedPatient?.id,
               let sessionCookie,
               let credentials = pairedCredentials else {
@@ -3912,7 +3961,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             let generation = self.workspaceGeneration
             self.statusMessage = nil
             self.observationDraft.reviewedIntent = nil
-            if !asNew, self.observationDraft.needsDecision(intent) {
+            if !asNew, self.observationDraft.decision(for: intent) != nil {
                 let outcome = self.observationDraft.isConfirmed(intent) ? "Misura già registrata" : "Misura non inviata"
                 do {
                     try await self.rereadObservations(patientId: patientId, credentials: credentials,
@@ -3924,7 +3973,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                 }
                 guard isCurrent() else { return }
                 self.observationDraft.reviewedIntent = intent
-                self.statusMessage = outcome + ". Controlla l’elenco."
+                self.showObservationOutcome(outcome + ". Controlla l’elenco.", isFailure: false, otherError: self.errorMessage)
                 return
             }
             let send: ObservationSend
@@ -3959,17 +4008,19 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             }
             let receipt = "Osservazione inviata al computer."
                 + (unchanged ? "" : " Le modifiche successive sono ancora nel modulo.") + earlier
-            self.statusMessage = receipt
-            self.errorMessage = self.errorMessage.map { receipt + " " + $0 }
+            self.showObservationOutcome(receipt, isFailure: false, otherError: self.errorMessage)
             do {
                 try await self.rereadObservations(patientId: patientId, credentials: credentials,
                     sessionCookie: sessionCookie, ambulatoryId: scope)
             } catch {
                 guard isCurrent() else { return }
                 if case HomeBaseClientError.httpStatus(401, _) = error { self.applyPatientLoadFailure(error) }
-                self.errorMessage = "Osservazione registrata sul computer, ma " + self.observationListFailure(error) + earlier
+                self.showObservationOutcome("Osservazione registrata sul computer, ma " + self.observationListFailure(error) + earlier,
+                    isFailure: true, otherError: self.visibleObservationFeedback?.otherError)
             }
-        }, outlivesOtherOperations: isCurrent)
+        }, outlivesOtherOperations: isCurrent, showFailure: {
+            self.showObservationOutcome($0, isFailure: true, otherError: self.errorMessage)
+        })
     }
 
     func startEditingObservation(_ observation: HomeBaseObservationSummary) {
@@ -4611,7 +4662,9 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         guard let sessionCookie, let credentials = pairedCredentials else { return }
         let request = attachmentPreviewRequest
         let scope = ambulatoryId.trimmedOrNil
+        let feedback = visibleObservationFeedback
         await runTask({
+            if let feedback { self.showObservationOutcome(feedback.outcome, isFailure: feedback.isFailure, otherError: nil) }
             let validate = self.patientReadValidator(patientId: patientId, credentials: credentials,
                 sessionCookie: sessionCookie, ambulatoryId: scope)
             try validate()
@@ -4626,7 +4679,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             guard self.attachmentPreviewRequest == request else { return }
             guard detail.patientId == patientId, detail.id == summary.id else { throw HomeBaseClientError.contract }
             self.selectedAttachmentDetail = ClinicalFieldCrypto.decryptAttachmentDetail(detail, masterKey: self.masterKey)
-        }, canApplyFailure: { self.attachmentPreviewRequest == request })
+        }, canApplyFailure: { self.attachmentPreviewRequest == request }, showFailure: showDocumentError)
     }
 
     func dismissAttachmentDetail() {
@@ -4643,7 +4696,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     func prepareAttachmentShareFile() {
         guard let detail = selectedAttachmentDetail else { return }
         guard let dataURL = detail.data, let decoded = HomeBaseAttachmentDataURL.decode(dataURL) else {
-            errorMessage = "Condivisione non disponibile: il documento decifrato non è leggibile."
+            showDocumentError("Condivisione non disponibile: il documento decifrato non è leggibile.")
             return
         }
         do {
@@ -4652,7 +4705,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                 suggestedName: Self.attachmentShareFileName(detail)
             )
         } catch {
-            errorMessage = "Preparazione del file per la condivisione non riuscita: \(error.localizedDescription)"
+            showDocumentError("Preparazione del file per la condivisione non riuscita: \(error.localizedDescription)")
         }
     }
 
@@ -6177,7 +6230,8 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     private func runTask(
         _ operation: @escaping () async throws -> Void,
         canApplyFailure: @escaping () -> Bool = { true },
-        outlivesOtherOperations: @escaping () -> Bool = { false }
+        outlivesOtherOperations: @escaping () -> Bool = { false },
+        showFailure: ((String) -> Void)? = nil
     ) async {
         let operationID = beginExclusiveOperation()
         let generation = loginGeneration
@@ -6195,9 +6249,6 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                status == 401 {
                 applyPatientLoadFailure(error) // reuse synchronous revocation and its error copy.
                 return
-            } else if case HomeBaseClientError.httpStatus(let status, _) = error,
-                      status == 403 {
-                statusMessage = "Operazione non autorizzata nello scope paired corrente."
             } else if case HomeBaseClientError.versionConflict(let payload) = error {
                 // Typed 409: surface the structured conflict so the reconciliation
                 // banner can show expected-vs-current and offer a reload.
@@ -6211,7 +6262,11 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                 return
             }
             let refusal = error as? VisitDraftRefusal
-            errorMessage = refusal?.rawValue ?? error.localizedDescription
+            let message = refusal?.rawValue ?? error.localizedDescription
+            if let showFailure { showFailure(message) } else { errorMessage = message }
+            if case HomeBaseClientError.httpStatus(403, _) = error {
+                statusMessage = "Operazione non autorizzata nello scope paired corrente."
+            }
             showingVisitDraftRefusal = refusal != nil
         }
     }
