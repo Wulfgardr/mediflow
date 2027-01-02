@@ -208,7 +208,7 @@ test('errori critici bidirezionali o conteggio non valido annullano un verdetto 
     for (const badTimeout of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
         assert.deepEqual(await denialOf(insightRouter().router.execute({ ...insight, timeoutMs: badTimeout })), ['execution_timeout', null]);
     }
-    const sparseRegistry = createCapabilityRouteRegistry({ adapters: [fakeAdapter(OLLAMA).adapter], routes: { patient_insight: undefined, ocr: OLLAMA } });
+    const sparseRegistry = createCapabilityRouteRegistry({ adapters: [fakeAdapter(OLLAMA).adapter], routes: untyped({ patient_insight: undefined, ocr: OLLAMA }) });
     assert.equal(resolveCapabilityRoute(sparseRegistry, untyped('toString')), null);
     assert.equal(resolveCapabilityRoute(sparseRegistry, 'ocr'), null);
     const clean = gatesWith(qualify('patient_insight', OLLAMA, { ...QUALIFIED, localEvidence: EVIDENCE }));
