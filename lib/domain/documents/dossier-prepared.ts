@@ -13,6 +13,7 @@ import {
     DOSSIER_FACT_TARGET, decideByPhysician, diagnosisName, dossierFactBlockers, dossierFactId, dossierServiceItems, doubtfulDiagnosis, extractDossierCandidates, isWrittenOutcome, latestAppliedOutcome, unitText,
     type DossierEvidence, type DossierFact, type DossierFactAssessment, type DossierFactKind, type DossierRecord, type DossierUnit,
 } from './dossier-import';
+import { AGENT_DOSAGE_NOT_STATED as DOSAGE_NOT_STATED, THERAPY_NOT_RECENT } from '../../agent-visit-review-labels';
 import { isRecord } from '../../is-record';
 import { classifyObservationRange, hasTwoReadings, REPORTED_FLAG_SOURCE, reportedFlag } from '../../observation-range';
 import { dictatedTherapy } from './therapy-evidence';
@@ -231,7 +232,7 @@ export function anchorPreparedQuote(text: string, units: readonly DossierUnit[],
 const words = (value: string | undefined) => preparedTokens(value ?? '').map((token) => token.text);
 const isNumber = (word: string) => /^[0-9]/u.test(word);
 const FOREIGN_DIGITS = /[^\P{N}0-9]/u;
-const DOSAGE_NOT_STATED = 'non indicata nel documento';
+const NOT_RECENT = new RegExp(`;? ?${THERAPY_NOT_RECENT}$`, 'u');
 const VERIFIED_CHECKS = new Set<string | undefined>(['verified', 'approximate']);
 const AID_CATEGORY = new Map(Object.entries({ oxygen: /ossigen/iu, repair: /riparaz/iu, replacement: /sostituz/iu, trial: /\bprova\b/iu }));
 const AID_SEPARATOR = /[;\n]|\s+e\s+|(?:(?<!\d),|,(?!\d))(?![ \t]*\d+(?:[ \t]*(?:pz|pezz[oi]|confezion[ie]))?(?:\/\w+)?[ \t]*(?:[,;\n]|e\s+|$))/iu;
@@ -394,7 +395,7 @@ function recheckPrepared(fact: DossierFact, text: string | null, units: readonly
             return { ...fact, values: { ...values, preparedCheck: 'value_missing' } };
         const context = contextAcrossPage(kind, values, heard, units, unit, start, end);
         const tokens = preparedTokens(body.slice(start, end));
-        const temporality = values.temporality?.replace(/;? ?indicata in corso dal documento, non recente$/u, '') ?? '';
+        const temporality = values.temporality?.replace(NOT_RECENT, '') ?? '';
         const fields = verifyPreparedFields(kind, { ...values, temporality }, tokens.map(token => token.text), { body, start, end, date, context });
         if (fields.negated && !fact.negated) fields.check = 'value_missing';
         if (context.doubtful && !declaresDoubt(values.certainty)) fields.check = 'value_missing';
@@ -726,7 +727,7 @@ export function preparedDossierFacts(input: PreparedFactsInput): PreparedFactsRe
                 if (!['active', 'suspended', 'completed'].includes(values.status ?? '')) values.status = 'completed';
                 if (values.status === 'active' && (!date || daysBetween(date, now) > PREPARED_ACTIVE_THERAPY_MAX_AGE_DAYS)) {
                     values.status = 'completed';
-                    derivedTemporality.push('indicata in corso dal documento, non recente');
+                    derivedTemporality.push(THERAPY_NOT_RECENT);
                 }
                 break;
             }

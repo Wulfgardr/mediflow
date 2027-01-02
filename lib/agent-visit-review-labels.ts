@@ -14,6 +14,7 @@ const DATE_FIELDS = new Set(['reportedOn', 'startDate', 'endDate', 'prescribedAt
 const ISO_DAY = /^(\d{4})-(\d{2})-(\d{2})/u;
 const HASH_FILE = /^[0-9a-f]{64}\.pdf$/iu;
 export const AGENT_DOSAGE_NOT_STATED = 'non indicata nel documento';
+export const THERAPY_NOT_RECENT = 'indicata in corso dal documento, non recente';
 const SHOWN_FIELDS: Record<string, readonly string[]> = {
     therapy: ['drugName', 'activePrinciple', 'dosage', 'status', 'reportedOn', 'reportSource', 'startDate', 'endDate'],
     service: ['serviceName', 'items', 'category', 'priority', 'clinicalQuestion', 'requestReference', 'prescribedAt'],

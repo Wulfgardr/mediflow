@@ -63,6 +63,12 @@ test('la stessa dose scritta in un’altra unità non è un conflitto', () => {
     assert.equal(perDie.conflicts[0]?.terms[0], 'ramipril');
 });
 
+test('il punto delle migliaia non riduce la dose e non inventa un contrasto', () => {
+    const terms = (older: string, newer: string) => retrieve([source('prima', '2026-01-10', `Terapia: ${older}.`), source('dopo', '2026-06-01', `Terapia: ${newer}.`)]).conflicts.flatMap(conflict => conflict.terms);
+    for (const [older, newer] of [['Metformina 1.000 mg', 'Metformina 1000 mg'], ['Metformina 1.000 mg', 'Metformina 1 g'], ['Ceftriaxone 1.000.000 ui', 'Ceftriaxone 1000000 ui']] as const) assert.deepEqual(terms(older, newer), [], older);
+    for (const [older, newer] of [['Metformina 1.000 mg', 'Metformina 1 mg'], ['Metformina 1.000 mg', 'Metformina 500 mg'], ['Digossina 0,125 mg', 'Digossina 125 mg']] as const) assert.equal(terms(older, newer).length, 1, older);
+});
+
 test('il conflitto usa anche le terapie strutturate non mostrate nel frammento', () => {
     const result = retrieve([{ ...background, claims: 'Warfarin 10 mg' }, recent]);
     assert.deepEqual(ids(result.selected).sort(), ['recente', 'vecchio']);

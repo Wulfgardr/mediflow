@@ -221,7 +221,7 @@ export async function buildPatientInsightContext(
         [attachmentSources.some(({ sources }) => !sources.length), 'Gli allegati con snapshot generico o assente non sono stati usati come fonti documentali finche non esiste testo clinico recuperabile.'],
         [omittedFor.has('budget_exceeded'), `Il contesto documentale AI e stato ridotto a ${documentLines.length} documenti per rispettare il budget configurato.`],
         [omittedFor.has('stale_background'), 'Documenti cronici o stale sullo stesso dominio di fonti piu recenti sono stati de-prioritizzati nel contesto AI.'],
-        [retrieval.selected.some(({ preservedByConflict }) => preservedByConflict), 'Documenti meno recenti in possibile contrasto con fonti piu recenti sono stati mantenuti nel contesto AI.'],
+        [retrieval.selected.some(({ sourceId }) => conflicting.has(sourceId)), 'Documenti in possibile contrasto fra loro sono stati mantenuti nel contesto AI.'],
         [conflictOverBudget, 'Documenti meno recenti in possibile contrasto con fonti piu recenti restano fuori dal contesto AI per il budget configurato.'],
         [archive.omittedCount > 0, 'Documenti AI sovrapposti sullo stesso episodio sono stati consolidati per ridurre duplicazioni nel contesto.'],
         [contaminatedNotes, 'Le note narrative della scheda sono state escluse dal contesto AI per possibili residui di output automatico.'],

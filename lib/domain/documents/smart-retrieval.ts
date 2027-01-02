@@ -1,5 +1,6 @@
 import { compareClinicalDatesDesc, parseClinicalDate } from '../../clinical-date';
 import { compactText, normalizeComparableText, truncateWithin, uniqueBy } from './document-evidence-pack';
+import { DOSE_AMOUNT, withoutThousands } from './dossier-clinical-equality';
 import { normalizeDocumentInput } from './document-input-normalization';
 
 export type EvidenceSource = Readonly<{
@@ -62,7 +63,7 @@ const NOVELTY: WeightedRules = [
 ];
 const INACTIVE = /(?<!\p{L})(?:sospes|sospend|interrott|interromp|stop(?!\p{L})|smess|conclus|risolt|guarit|remission|esclus|esclud|negat|assen|nessun|non(?!\p{L})|mai(?!\p{L})|controindicat|allergi|intolleran)/iu;
 const CLAIM_BREAK = /[;|\n]|[.](?!\d)/u;
-const DOSED_TERM = /((?:\p{L}[\p{L}-]+[.,]?(?:\s*:\s*|\s+a\s+|\s+)){1,3})(\d+(?:[.,]\d+)?)\s*(mcg|mg|ug|µg|μg|g|ml|ui|gtt|cp)(?!\p{L})(?!\/(?:ml|l|dl|kg|m2|h|min)\b)/giu;
+const DOSED_TERM = new RegExp(String.raw`((?:\p{L}[\p{L}-]+[.,]?(?:\s*:\s*|\s+a\s+|\s+)){1,3})(${DOSE_AMOUNT})\s*(mcg|mg|ug|µg|μg|g|ml|ui|gtt|cp)(?!\p{L})(?!\/(?:ml|l|dl|kg|m2|h|min)\b)`, 'giu');
 const GENERIC = new RegExp('^(?:pazient|terapi|farmac|controll[ioae]|visit|document|refert|diagnos|problem|sintes|estratt|indicaz|dimission|ricover|follow|esam(?:[ei]$|in)|cur(?:[ae]$|a[nt])|compress|capsul|'
     + 'giorn|mattin|sera(?:$|l[ei]$)|volt[ae]$|settiman|mes[ei]$|ann(?:[oi]$|ua)|dopo$|prim(?:[oaie]$|ari)|ogni$|dos[ei]$|dosagg|stabil|cronic|attiv|attual|storic|inferit|program|pianific|chiarir|definit|sospe|sospend|interr|stop|'
     + 'smess|risolt|guarit|esclu|negat|assen|nessun|continu|prosegu|mantien|assum|prend|riferi|aument|ridott|ridur|iniz|avvi|valut|rivalut|urgen|novita|rilevant|clinic|'
@@ -75,7 +76,7 @@ const termsOf = (value: string) => normalizeComparableText(value).split(' ').fil
 export const evidenceNovelty = (line: string) => Math.max(0, 80 - line.length) + weigh(NOVELTY, line);
 
 function doseKey(amount: string, unit: string): string {
-    const value = Number(amount.replace(',', '.')), factor = MILLIGRAMS[unit];
+    const value = Number(withoutThousands(amount).replace(',', '.')), factor = MILLIGRAMS[unit];
     return factor ? `${Number((value * factor).toPrecision(9))} mg` : `${value} ${unit}`;
 }
 
