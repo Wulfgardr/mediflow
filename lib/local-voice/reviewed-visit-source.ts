@@ -1,144 +1,235 @@
 import { admitsFact, fact, type CatalogContains, type VisitSegment } from '../desktop-chat/release-contract';
+import { ANY_RELATIVE, hasNegation, labelSource, therapyInformant } from '../domain/documents/clinical-context-lexicon';
+import lexicon from './spoken-visit-lexicon.json' with { type: 'json' };
 
 export type KnownDrug = Readonly<{ atc: string; names: readonly string[] }>;
 export type ReviewedVisitSource = Readonly<{ candidates: VisitSegment[]; unrepresented: boolean }>;
+export type SpeakerRole = 'clinician' | 'patient' | 'caregiver' | 'third_party' | 'unknown';
+export type SpeakerProvenance = 'clinician_declared' | 'diarized_estimated' | 'transcript_label' | 'unknown';
+export type ReporterRole = SpeakerRole;
+export type ClinicalSubject = 'patient' | 'family_member' | 'third_party' | 'unknown';
+export type PatientIdentityStatus = 'established' | 'unestablished' | 'discordant';
+export type SpokenTherapyStatus = 'active' | 'stopped' | 'refused' | 'never_taken' | 'uncertain';
+export type DoseStatus = 'absent' | 'single' | 'corrected' | 'conflict';
+export type AbstentionReason = 'negation_or_refusal' | 'third_party' | 'ambiguous_subject' | 'speaker_role_conflict'
+    | 'unresolved_dose_conflict' | 'phone_call' | 'interruption' | 'reaction_or_intolerance' | 'unrepresented';
+export type SpokenTurn = Readonly<{ turnIndex: number; speakerRole: SpeakerRole; speakerProvenance: SpeakerProvenance; text: string }>;
+export type SpokenAbstention = Readonly<{ turnIndex: number; speakerRole: SpeakerRole; reporterRole: ReporterRole }>
+    & Readonly<{ clinicalSubject: ClinicalSubject; reason: AbstentionReason; quote: string }>;
+export type ReviewedVisitAnalysis = ReviewedVisitSource
+    & Readonly<{ turns: readonly SpokenTurn[]; abstentions: readonly SpokenAbstention[] }>;
+type Doubt = AbstentionReason | 'relative';
+type Cue = keyof typeof lexicon.cues;
+type DrugPattern = Readonly<{ atc: string; pattern: RegExp }>;
+type Fact = ReturnType<typeof fact.parse>;
+type Recall = 'therapies' | 'recentTherapies' | 'recentFacts';
 
 export const MAX_VOICE_CANDIDATES = 32;
 const MAX_TEXT = 64_000;
-const NUMBER_WORDS: Record<string, number> = {
-    un: 1, uno: 1, una: 1, due: 2, tre: 3, quattro: 4, cinque: 5, sei: 6, sette: 7, otto: 8, nove: 9, dieci: 10,
-    dodici: 12, quindici: 15, venti: 20, venticinque: 25, trenta: 30, quaranta: 40, cinquanta: 50, cento: 100,
-    duecento: 200, cinquecento: 500, mille: 1000,
+const GROUP_START = /(?=[,:]|\s(?:ma|mentre|pero|invece|poi)\s)/u;
+const CLAUSE_START = /(?=[,:]|\s(?:e|ed|ma|mentre|pero|invece|poi)\s)/u;
+const SENTENCE_BREAK = /(?<=\?)|(?<!\d)[.!;]+|[.!;]+(?!\d)/u;
+const GROUPED_DIGITS = /^[1-9]\d{0,2}(?:[., ]\d{3})+(?:[.,]\d+)?$/u;
+const DOUBTED_SUBJECTS: Partial<Record<Doubt, ClinicalSubject>> = {
+    negation_or_refusal: 'patient',
+    unresolved_dose_conflict: 'patient',
+    reaction_or_intolerance: 'patient',
+    third_party: 'third_party',
+    relative: 'family_member',
 };
-const UNIT_WORDS: Record<string, 'mg' | 'g' | 'ug' | 'mL' | '[iU]'> = {
-    mg: 'mg', milligrammi: 'mg', milligrammo: 'mg', g: 'g', grammi: 'g', grammo: 'g', mcg: 'ug', ug: 'ug', 'µg': 'ug', 'μg': 'ug',
-    microgrammi: 'ug', microgrammo: 'ug', ml: 'mL', millilitri: 'mL', millilitro: 'mL', ui: '[iU]', unità: '[iU]',
-};
-const fold = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-const UNITS = Object.fromEntries(Object.entries(UNIT_WORDS).map(([word, unit]) => [fold(word), unit]));
-const AMOUNT = String.raw`(\d{1,5}(?:[.,]\d{1,3})?|${Object.keys(NUMBER_WORDS).join('|')})`;
-const DOSE = new RegExp(String.raw`(?<![\p{L}\d])${AMOUNT}\s*(${Object.keys(UNITS).join('|')})(?![\p{L}\d])`, 'gu');
-const DOSE_AFTER_NAME = /^\s*,?\s*(?:(?:da|di|a|alla dose di|al dosaggio di)\s+)?$/u;
-const CORRECTION = /^\s*,?\s*(?:(?:anzi|no|cioe|pardon|scusa|scusi|correggo|volevo dire)\s*,?\s*)+$/u;
-const STOPPED = /(?<![\p{L}])(sospes|sospend|interromp|interrott|smess|smett)/iu;
-const CLAUSE_BREAK = /[,:]|\s(?:e|ed|ma|mentre|pero|invece|poi)\s/gu;
-const COORDINATION = /^\s(?:e|ed)\s$/u;
-const CONTINUED = /(?<![\p{L}])(continu|prosegu|mantien|manten|conferm|prend|assum|rest|riman)/u;
-const REACTION = /(?<![\p{L}])(?:allergi|ipersensibil|intolleran|anafilass|reazion|avvers|effett[oi]\s+(?:collateral|indesiderat)|nause|vomit|orticari|rash|prurit|eritem|esantem|eruzion|angioedem|edem|broncospasm|tosse|diarre|non\s+(?:l[oaie]\s+)?(?:toller|sopport)|dovut|causat|provocat|indott|scatenat)/u;
-const COLLECTIVE = /(?<![\p{L}])(?:li|le|entramb[ei]|tutt[ie]|ambedue|sospes[ie]|interrott[ie]|smess[ie])(?![\p{L}])/u;
-const MEASURES: { pattern: RegExp; facts: (values: number[]) => { loinc: '8480-6' | '8462-4' | '8867-4' | '59408-5' | '8310-5' | '29463-7'; value: number; unit: 'mm[Hg]' | '/min' | '%' | 'Cel' | 'kg' }[] }[] = [
-    { pattern: /(?<![\p{L}])(?:pressione|PA)(?![\p{L}])[^\d]{0,24}?(\d{2,3})\s*(?:su|\/)\s*(\d{2,3})(?!\d)/giu,
-        facts: ([systolic, diastolic]) => [{ loinc: '8480-6', value: systolic, unit: 'mm[Hg]' }, { loinc: '8462-4', value: diastolic, unit: 'mm[Hg]' }] },
-    { pattern: /(?<![\p{L}])(?:frequenza|battiti|polso)(?![\p{L}])[^\d]{0,24}?(\d{2,3})(?![\d.,])/giu,
-        facts: ([value]) => [{ loinc: '8867-4', value, unit: '/min' }] },
-    { pattern: /(?<![\p{L}])saturazione(?![\p{L}])[^\d]{0,24}?(\d{2,3})(?![\d.,])/giu,
-        facts: ([value]) => [{ loinc: '59408-5', value, unit: '%' }] },
-    { pattern: /(?<![\p{L}])(?:temperatura|febbre)(?![\p{L}])[^\d]{0,24}?(\d{2}(?:[.,]\d)?)(?!\d)/giu,
-        facts: ([value]) => [{ loinc: '8310-5', value, unit: 'Cel' }] },
-    { pattern: /(?<![\p{L}])peso(?![\p{L}])[^\d]{0,24}?(\d{2,3}(?:[.,]\d{1,3})?)\s*(?:kg|chili|chilogrammi)(?![\p{L}])/giu,
-        facts: ([value]) => [{ loinc: '29463-7', value, unit: 'kg' }] },
+const SPEAKERS: readonly (readonly [Cue, SpeakerRole, SpeakerProvenance, Doubt?])[] = [
+    ['clinicianLabel', 'clinician', 'transcript_label'],
+    ['patientLabel', 'patient', 'transcript_label'],
+    ['caregiverLabel', 'caregiver', 'transcript_label', 'ambiguous_subject'],
+    ['thirdPartyLabel', 'third_party', 'transcript_label', 'third_party'],
+    ['diarizedLabel', 'unknown', 'diarized_estimated', 'speaker_role_conflict'],
+    ['undeclaredLabel', 'unknown', 'unknown', 'speaker_role_conflict'],
 ];
+const SENTENCE_DOUBTS: readonly (readonly [Cue, Doubt])[] = [
+    ['stranger', 'third_party'],
+    ['relative', 'relative'],
+    ['uncertain', 'unresolved_dose_conflict'],
+    ['question', 'ambiguous_subject'],
+];
+const RETRACTIONS: readonly (readonly [Cue, Doubt, Recall])[] = [
+    ['restatedDose', 'unresolved_dose_conflict', 'therapies'],
+    ['bareRefusal', 'negation_or_refusal', 'recentFacts'],
+    ['restatedValue', 'unresolved_dose_conflict', 'recentFacts'],
+    ['takenByRelative', 'relative', 'therapies'],
+    ['takenByStranger', 'third_party', 'therapies'],
+    ['neverOrNoMore', 'negation_or_refusal', 'recentTherapies'],
+    ['noLongerTaken', 'negation_or_refusal', 'therapies'],
+];
+const REPORTERS: readonly (readonly [Cue, ReporterRole])[] = [['caregiverReport', 'caregiver'], ['patientReport', 'patient']];
 
-const amount = (value: string) => NUMBER_WORDS[value.toLowerCase()] ?? Number(value.replace(',', '.'));
-const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+const fold = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const NUMBERS = new Map(Object.entries(lexicon.numbers));
+const UNITS = new Map(Object.entries(lexicon.units).flatMap(([unit, names]) => names.map(name => [fold(name), unit] as const)));
+const VOCABULARY: Readonly<Record<string, readonly string[]>> = { ...lexicon.vocabulary,
+    number: [...NUMBERS.keys()], unit: [...UNITS.keys()], italianRelative: [ANY_RELATIVE.source] };
+const alternatives = (sources: readonly string[]) => `(?:${sources.join('|')})`;
+const anyOf = (entries: readonly string[]): string =>
+    alternatives(entries.map(entry => entry.replace(/<(\w+)>/gu, (_, name: string) => {
+        if (!Object.hasOwn(VOCABULARY, name)) throw new Error(`Unknown vocabulary entry: ${name}`);
+        return anyOf(VOCABULARY[name]);
+    })));
+const CUES = new Map(Object.entries(lexicon.cues).map(([name, entries]) => [name, new RegExp(anyOf(entries), 'u')]));
+const NOT_A_DENIAL = new RegExp(anyOf(lexicon.notADenial), 'gu');
+const CLOSING = new RegExp(anyOf(lexicon.closing), 'u');
+const DOSE = new RegExp(anyOf([String.raw`(?<![\p{L}\d])(<amount>)\s*(<unit>)(?![\p{L}\d])`]), 'gu');
+const MEASURES = lexicon.measures.map(({ names, value, codes }) =>
+    ({ codes, pattern: new RegExp(String.raw`(?<![\p{L}])${anyOf(names)}(?![\p{L}])[^\d]{0,24}?${value}`, 'giu') }));
 
-function sentencesOf(text: string) {
-    return text.normalize('NFC').split(/\n+/u)
-        .map(line => line.replace(/^\s*(?:Medico|Paziente):\s*/u, ''))
-        .flatMap(line => line.split(/(?<!\d)[.!?;]+|[.!?;]+(?!\d)/u))
-        .map(sentence => sentence.trim()).filter(Boolean);
+const says = (cue: Cue, ...texts: readonly string[]) => texts.some(text => CUES.get(cue)?.test(text) === true);
+const amount = (value: string) => NUMBERS.get(value) ?? Number(value.replace(GROUPED_DIGITS, 'NaN').replace(',', '.'));
+const denies = (sentence: string) => hasNegation(sentence.trim().replace(NOT_A_DENIAL, '')) || says('denial', sentence);
+const matching = <Row extends readonly [Cue, ...unknown[]]>(rows: readonly Row[], ...texts: readonly string[]) =>
+    rows.filter(([cue]) => says(cue, ...texts));
+const referenceOf = (value: Fact) => value.kind === 'therapy' ? value.atc : value;
+
+function drugPattern(atc: string, names: readonly string[]): DrugPattern {
+    const spoken = names.map(name => fold(name.trim())).filter(name => name.length >= 3).map(name => labelSource(name));
+    const name = String.raw`(?<![\p{L}\d])${alternatives([...spoken, '(?!)'])}(?![\p{L}\d])`;
+    return { atc, pattern: new RegExp(`${name}${anyOf(['<doseLead><dose>(?:<doseCorrection><dose>)*'])}?`, 'gu') };
 }
 
-function namePattern(names: readonly string[]) {
-    const words = names.map(name => fold(name.trim())).filter(name => name.length >= 3).map(escape);
-    return words.length ? new RegExp(String.raw`(?<![\p{L}\d])(?:${words.join('|')})(?![\p{L}\d])`, 'gu') : null;
-}
-
-function dosedChain(folded: string, after: number, doses: RegExpMatchArray[]) {
-    let next = doses.findIndex(dose => dose.index! >= after);
-    if (next < 0 || !DOSE_AFTER_NAME.test(folded.slice(after, doses[next].index))) return [];
-    const chain = [next];
-    while (++next < doses.length) {
-        const previous = doses[next - 1];
-        if (!CORRECTION.test(folded.slice(previous.index! + previous[0].length, doses[next].index))) break;
-        chain.push(next);
+function turnsOf(text: string, drugs: readonly DrugPattern[]) {
+    const drugName = alternatives(['(?!)', ...drugs.map(({ pattern }) => pattern.source)]);
+    const label = anyOf(['<turnLabel>']).replace('DRUG', () => drugName);
+    const turnStart = new RegExp(String.raw`\n|(?<=[.!?;])(?!(?<=\b\p{L}\.)\p{L}\.)(?=${label})`, 'iu');
+    const opening = new RegExp(`^${label}`, 'iu');
+    const turns: Readonly<{ turn: SpokenTurn; labelDoubt: Doubt | undefined }>[] = [];
+    for (const line of text.trim().normalize('NFC').split(turnStart).filter(part => part.trim())) {
+        const said = line.replace(opening, '');
+        const unlabelled = [null, 'unknown', 'unknown', turns.at(-1)?.labelDoubt] as const;
+        const [, speakerRole, speakerProvenance, labelDoubt] =
+            matching(SPEAKERS, fold(line.slice(0, line.length - said.length)))[0] ?? unlabelled;
+        turns.push({ labelDoubt, turn: { turnIndex: turns.length, speakerRole, speakerProvenance, text: said.trim() } });
     }
-    return chain;
+    return turns;
 }
 
-function clausesOf(folded: string) {
-    const breaks = [...folded.matchAll(CLAUSE_BREAK)];
-    const starts = [0, ...breaks.map(match => match.index! + match[0].length)];
-    return starts.map((start, index) => ({ start, text: folded.slice(start, starts[index + 1] ?? folded.length),
-        coordinated: index > 0 && COORDINATION.test(breaks[index - 1][0]) }));
+function withoutReactionDrugs(sentence: string, mentionsDrug: (clause: string) => boolean) {
+    const groups = sentence.split(GROUP_START);
+    const firstReaction = groups.findIndex(group => says('reaction', group));
+    if (firstReaction < 0) return sentence;
+    const isTaken = (clause: string, index: number) => !says('reaction', groups[index])
+        && (says('continued', clause) || (index < firstReaction && says('dosed', clause)));
+    return groups.flatMap((group, index) => group.split(CLAUSE_START)
+        .map(clause => mentionsDrug(clause) && !isTaken(clause, index) ? ' altro' : clause)).join('');
 }
 
-function stoppingOf(folded: string, mentionEnds: number[], dosed: boolean) {
-    const clauses = clausesOf(folded);
-    const clauseAt = (offset: number) => clauses.findLastIndex(clause => clause.start <= offset);
-    const own = new Set(mentionEnds.map(end => clauseAt(end - 1)));
-    const stops = clauses.flatMap((clause, index) => STOPPED.test(clause.text) ? [index] : []);
-    if (!stops.length) return { status: 'active' as const, foreign: false };
-    if (stops.some(index => own.has(index))) return { status: 'stopped' as const, foreign: stops.some(index => !own.has(index)) };
-    const continued = [...own].some(index => CONTINUED.test(clauses[index].text));
-    const first = Math.min(...own);
-    const shared = stops.some(index => index < first ? !continued : !(continued || dosed) || COLLECTIVE.test(clauses[index].text));
-    return { status: shared ? null : 'active' as const, foreign: true };
+function therapyIn(spoken: string, drugs: readonly DrugPattern[]) {
+    const mentionsDrug = (clause: string) => drugs.some(({ pattern }) => clause.search(pattern) >= 0);
+    const sentence = withoutReactionDrugs(spoken, mentionsDrug);
+    const mentions = drugs.flatMap(({ atc, pattern }) =>
+        Array.from(sentence.matchAll(pattern), ([mention]) => ({ atc, doses: [...mention.matchAll(DOSE)] })));
+    const atcs = new Set(mentions.map(({ atc }) => atc));
+    const finalDoses = mentions.flatMap(({ doses }) => doses.slice(-1));
+    if (atcs.size > 1 || finalDoses.length > 1) return { therapies: [], partial: true };
+    const clauses = sentence.split(CLAUSE_START);
+    const own = clauses.filter(mentionsDrug);
+    const stops = clauses.filter(clause => says('stopped', clause));
+    const continued = own.some(clause => says('continued', clause));
+    const precedesDrug = (clause: string) => clauses.indexOf(clause) < clauses.indexOf(own[0]);
+    const sharesStop = stops.some(stop => precedesDrug(stop) ? !continued
+        : !(continued || finalDoses.length) || says('collective', stop));
+    const status = own.some(clause => stops.includes(clause)) ? 'stopped' : 'active';
+    const dosed = finalDoses.map(([, value, unit]) => ({ dose: amount(value), unit: UNITS.get(unit) })).find(({ dose }) => dose > 0);
+    const therapies = [...atcs].filter(() => status === 'stopped' || !sharesStop)
+        .map(atc => ({ kind: 'therapy', atc, status, dose: null, unit: null, ...dosed }));
+    const attachedDoses = mentions.flatMap(({ doses }) => doses).length;
+    const partial = says('reaction', spoken) || stops.some(stop => !own.includes(stop))
+        || [...sentence.matchAll(DOSE)].length > attachedDoses;
+    return { therapies, partial };
 }
 
-function therapiesIn(sentence: string, drugs: readonly KnownDrug[]) {
-    const folded = fold(sentence);
-    const doses = [...folded.matchAll(DOSE)];
-    const clauses = clausesOf(folded);
-    const reactions = new Set(clauses.flatMap((clause, index) => REACTION.test(clause.text) ? [index] : []));
-    const groups = clauses.reduce<number[]>((ids, clause, index) => [...ids, clause.coordinated ? ids[index - 1] : index], []);
-    const reactionGroups = new Set([...reactions].map(index => groups[index]));
-    const firstReaction = Math.min(...reactions);
-    const takenDespiteReaction = (end: number) => {
-        const index = clauses.findLastIndex(clause => clause.start <= end - 1);
-        return !reactionGroups.has(groups[index]) && (CONTINUED.test(clauses[index].text)
-            || (index < firstReaction && dosedChain(folded, end, doses).length > 0));
-    };
-    const mentions = drugs.flatMap(drug => [...folded.matchAll(namePattern(drug.names) ?? /(?!)/gu)]
-        .map(match => ({ atc: drug.atc, end: match.index! + match[0].length })))
-        .filter(mention => !reactions.size || takenDespiteReaction(mention.end));
-    const atcs = new Set(mentions.map(mention => mention.atc));
-    if (atcs.size !== 1) return atcs.size ? null : { facts: [], partial: reactions.size > 0 };
-    const chains = mentions.map(mention => dosedChain(folded, mention.end, doses)).filter(chain => chain.length);
-    const finals = new Set(chains.map(chain => chain.at(-1)!));
-    if (finals.size > 1) return null;
-    const attached = new Set(chains.flat());
-    const last = finals.size ? doses[[...finals][0]] : null;
-    const dose = last ? amount(last[1]) : null;
-    const valid = dose !== null && Number.isFinite(dose) && dose > 0;
-    const { status, foreign } = stoppingOf(folded, mentions.map(mention => mention.end), finals.size > 0);
-    return { partial: reactions.size > 0 || foreign || doses.some((_, index) => !attached.has(index)),
-        facts: status === null ? [] : [{ kind: 'therapy' as const, atc: [...atcs][0], status,
-            dose: valid ? dose : null, unit: valid ? UNITS[last![2]] : null }] };
-}
+const measuresIn = (quote: string, denied: boolean) => MEASURES.flatMap(({ pattern, codes }) =>
+    [...quote.split(',').filter(part => !denied || !denies(fold(part))).join(',').matchAll(pattern)].flatMap(([, ...values]) =>
+        codes.map(({ loinc, unit }, index) => ({ kind: 'measurement', loinc, value: amount(values[index]), unit }))));
 
-function measuresIn(sentence: string) {
-    return MEASURES.flatMap(({ pattern, facts }) => [...sentence.matchAll(pattern)]
-        .flatMap(match => facts(match.slice(1).map(value => Number(value.replace(',', '.'))))
-            .map(item => ({ kind: 'measurement' as const, ...item }))));
-}
-
-export function reviewedVisitSource(text: string, drugs: readonly KnownDrug[], contains: CatalogContains, dayOffset = 0): ReviewedVisitSource {
-    if (typeof text !== 'string' || !text.trim() || text.length > MAX_TEXT) return { candidates: [], unrepresented: true };
-    const candidates: VisitSegment[] = [];
-    let unrepresented = false;
-    for (const sentence of sentencesOf(text)) {
-        const therapies = therapiesIn(sentence, drugs);
-        const found = [...therapies?.facts ?? [], ...measuresIn(sentence)].flatMap(value => {
-            const parsed = fact.safeParse(value);
-            return parsed.success && admitsFact(parsed.data, 'recorded_visit', contains) ? [parsed.data] : [];
+export function analyzeReviewedVisitSource(
+    text: string, drugs: readonly KnownDrug[], contains: CatalogContains, dayOffset = 0): ReviewedVisitAnalysis {
+    if (!text?.trim() || text.length > MAX_TEXT) return { candidates: [], unrepresented: true, turns: [], abstentions: [] };
+    const known = [...new Set(drugs.map(({ atc }) => atc))]
+        .map(atc => drugPattern(atc, drugs.filter(drug => drug.atc === atc).flatMap(({ names }) => names)));
+    const turns = turnsOf(text, known);
+    const withdrawn = new Map<string | Fact, Doubt>();
+    const withdraw = (references: readonly (string | Fact)[], doubt: Doubt) =>
+        references.forEach(reference => withdrawn.set(reference, withdrawn.get(reference) ?? doubt));
+    let heard: Record<Recall, (string | Fact)[][]> = { therapies: [], recentTherapies: [], recentFacts: [] };
+    let otherPerson = false;
+    let otherNamed = false;
+    let asked = false;
+    let acknowledged = false;
+    const readings = turns.flatMap(({ labelDoubt, turn: { text: said, turnIndex, speakerRole } }) => {
+        const turnDoubt = labelDoubt ?? (says('phoneCall', fold(said)) ? 'phone_call' : undefined);
+        const asks = said.endsWith('?');
+        const acknowledges = says('acknowledgement', fold(said));
+        const keepsSubject = speakerRole === 'unknown' || asked || asks || acknowledges || (acknowledged && speakerRole === 'patient');
+        otherPerson &&= keepsSubject;
+        otherNamed &&= keepsSubject;
+        asked = asks;
+        acknowledged = acknowledges;
+        return said.split(SENTENCE_BREAK).map(part => part.trim()).filter(Boolean).map((quote) => {
+            const sentence = fold(quote).replace(/\s+/gu, ' ');
+            const returns = otherNamed && says('returnsToOtherPerson', sentence);
+            const theirs = (otherPerson || returns) && !says('patientSubject', sentence);
+            otherPerson = theirs || says('turnsToOtherPerson', sentence);
+            otherNamed ||= otherPerson;
+            const named = known.filter(({ pattern }) => sentence.search(pattern) >= 0);
+            const withoutNames = named.reduce((rest, { pattern }) => rest.replace(pattern, 'farmaco'), sentence);
+            const [, sentenceDoubt] = matching(SENTENCE_DOUBTS, sentence, withoutNames)[0] ?? [];
+            const blocked = turnDoubt ?? sentenceDoubt ?? (theirs ? 'ambiguous_subject' : undefined);
+            const denied = denies(sentence);
+            const refused = denied || says('finishedIt', withoutNames) || says('takenInThePast', withoutNames);
+            const { therapies, partial } = blocked || refused ? { therapies: [], partial: true } : therapyIn(sentence, named);
+            const facts = [...therapies, ...(blocked ? [] : measuresIn(quote, denied))]
+                .flatMap(value => fact.safeParse(value).data ?? [])
+                .filter(value => admitsFact(value, 'recorded_visit', contains));
+            for (const [, doubt, recall] of matching(RETRACTIONS, sentence.replace(CLOSING, ''))) {
+                heard[recall].slice(says('plural', sentence) ? 0 : -1).forEach(references => withdraw(references, doubt));
+            }
+            const atcs = named.map(({ atc }) => atc);
+            const disowned = refused || says('unsettled', sentence, withoutNames) || (!blocked && says('dosed', sentence));
+            if (disowned && !therapies.length && !says('otherPerson', sentence.replace(therapyInformant, ''))) {
+                withdraw(atcs, says('uncertain', sentence, withoutNames) ? 'unresolved_dose_conflict' : 'negation_or_refusal');
+            }
+            if (says('openQuestion', sentence)) heard = { ...heard, recentTherapies: [], recentFacts: [] };
+            if (atcs.length) [heard.therapies, heard.recentTherapies].forEach(list => list.push(atcs));
+            if (atcs.length || facts.length) heard.recentFacts.push([...atcs, ...facts.map(referenceOf)]);
+            const unread = says('reaction', sentence) ? 'reaction_or_intolerance' : 'unrepresented';
+            const reporterRole = matching(REPORTERS, sentence)[0]?.[1] ?? speakerRole;
+            const incomplete = refused ? 'negation_or_refusal' : unread;
+            const doubt = blocked ?? (partial || !facts.length ? incomplete : undefined);
+            return { facts, doubt, spoken: { turnIndex, speakerRole, reporterRole, quote } };
         });
-        if (therapies === null || !found.length) { unrepresented = true; continue; }
-        if (therapies.partial) unrepresented = true;
-        for (const value of found) {
-            if (candidates.length >= MAX_VOICE_CANDIDATES) { unrepresented = true; break; }
-            candidates.push({ kind: 'candidate', dayOffset, value });
-        }
+    });
+    const superseded = new Set<Fact>();
+    const therapies = readings.flatMap(({ facts }) => facts).filter(value => value.kind === 'therapy');
+    for (const { atc } of known) {
+        const stated = therapies.filter(therapy => therapy.atc === atc);
+        const dosed = stated.filter(({ dose }) => dose);
+        if (new Set(stated.map(({ status }) => status)).size > 1) withdraw([atc], 'negation_or_refusal');
+        if (new Set(dosed.map(({ dose, unit }) => `${dose} ${unit}`)).size > 1) withdraw([atc], 'unresolved_dose_conflict');
+        const kept = dosed[0] ?? stated.at(-1);
+        stated.filter(therapy => therapy !== kept).forEach(therapy => superseded.add(therapy));
     }
+    const candidates: VisitSegment[] = [];
+    const abstentions = readings.flatMap(({ facts, doubt, spoken }): SpokenAbstention[] => {
+        const kept = facts.filter(value => !superseded.has(value) && !withdrawn.has(referenceOf(value)));
+        const room = MAX_VOICE_CANDIDATES - candidates.length;
+        candidates.push(...kept.slice(0, room).map(value => ({ kind: 'candidate' as const, dayOffset, value })));
+        const withdrawal = facts.map(value => withdrawn.get(referenceOf(value))).find(Boolean);
+        const reason = withdrawal ?? doubt ?? (kept.length > room ? 'unrepresented' : undefined);
+        if (!reason) return [];
+        const clinicalSubject = DOUBTED_SUBJECTS[reason] ?? 'unknown';
+        return [{ ...spoken, reason: reason === 'relative' ? 'third_party' : reason, clinicalSubject }];
+    });
+    return { candidates, unrepresented: abstentions.length > 0, abstentions, turns: turns.map(({ turn }) => turn) };
+}
+
+export function reviewedVisitSource(...visit: Parameters<typeof analyzeReviewedVisitSource>): ReviewedVisitSource {
+    const { candidates, unrepresented } = analyzeReviewedVisitSource(...visit);
     return { candidates, unrepresented };
 }
