@@ -152,7 +152,14 @@ function verdictFor(qualifications: readonly CapabilityQualification[], capabili
     const verdict = matches.length === 1 ? matches[0]?.verdict : undefined;
     if (verdict?.status !== 'qualified') return verdict ?? UNMEASURED;
     const { measureRef, qualifiedAt, localEvidence } = verdict;
-    const proven = measureRef.trim() && Number.isFinite(Date.parse(qualifiedAt)) && (!localEvidence || localEvidence.bidirectionalCriticalCount === 0);
+    const nonBlank = (value: unknown) => typeof value === 'string' && value.trim().length > 0;
+    const evidenceValid = !localEvidence || (
+        localEvidence.bidirectionalCriticalCount === 0
+        && nonBlank(localEvidence.runtimeVersion)
+        && nonBlank(localEvidence.weightsDigest)
+        && nonBlank(localEvidence.corpusDigest)
+    );
+    const proven = nonBlank(measureRef) && Number.isFinite(Date.parse(qualifiedAt)) && evidenceValid;
     return proven ? verdict : INVALID_EVIDENCE;
 }
 
@@ -233,19 +240,22 @@ export function createCapabilityRouter({ registry, gates, readiness = createRead
             const { content } = await outcome.execute(confirmedSha256, budget);
             return { value: content, egressSha256: outcome.bodySha256 };
         };
-        const invokeLocal = async (adapter: LocalProviderAdapter, route: CapabilityRoute): Promise<Invocation> => {
+        const recheck = (expectedStatus: CapabilityQualificationVerdict['status']) => {
+            if (admit().verdict.status !== expectedStatus) throw new CapabilityDenial('model_unqualified');
+        };
+        const invokeLocal = async (adapter: LocalProviderAdapter, route: CapabilityRoute, expectedStatus: CapabilityQualificationVerdict['status']): Promise<Invocation> => {
             const unready = readinessDenial((await readiness.observe(adapter)).state);
             if (unready) throw new CapabilityDenial(unready);
             budget.throwIfAborted();
-            admit();
+            recheck(expectedStatus);
             return { value: await adapter.invoke({ capability, model: route.model, input, signal: budget }), egressSha256: null };
         };
         try {
             if (trial && dataClass !== 'synthetic_fixture') throw new CapabilityDenial('trial_data_forbidden');
             const { route, verdict } = admit();
             const adapter = registry.adapterFor(route);
-            const { value, egressSha256 } = await withinBudget(budget, () => adapter ? invokeLocal(adapter, route) : invokeCloud(route));
-            admit();
+            const { value, egressSha256 } = await withinBudget(budget, () => adapter ? invokeLocal(adapter, route, verdict.status) : invokeCloud(route));
+            recheck(verdict.status);
             const qualified = verdict.status === 'qualified';
             return Object.freeze({
                 outcome: 'completed', value, qualification: qualified ? 'qualified' : 'unqualified_trial',

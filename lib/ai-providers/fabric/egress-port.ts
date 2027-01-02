@@ -61,12 +61,14 @@ const errorCode = <T extends string>(codes: readonly T[], error: unknown, fallba
     member(codes, isRecord(error) ? error.code : undefined) ?? fallback;
 const denied = (reason: ProviderEgressDenial): CloudEgressPortOutcome => Object.freeze({ kind: 'denied', reason });
 
+const nonBlank = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
+
 export const isEgressProvider = (provider: string): boolean => member(EGRESS_PROVIDERS, provider) !== undefined;
 
 export function isCloudEgressOpen(status: ProviderEgressStatusView | null, capability: FabricCapabilityId,
     route: Readonly<{ provider: string; model: string }>): boolean {
     return Boolean(status?.declaration && member(EGRESS_CAPABILITIES, capability) && status.providers.some(row =>
-        row.provider === route.provider && row.model === route.model && row.enabled && row.clinicalMeasure));
+        row.provider === route.provider && row.model === route.model && row.enabled && nonBlank(row.clinicalMeasure)));
 }
 
 export function createFabricCloudEgressPort(gate: CloudEgressGate): FabricCloudEgressPort {
@@ -82,10 +84,13 @@ export function createFabricCloudEgressPort(gate: CloudEgressGate): FabricCloudE
         if (clinical && !isRecord(input.preparedHandle)) return denied('redaction_unproven');
         try {
             const outcome = gate.evaluateCloudEgressPort(Object.freeze({ ...input, capability, provider, payloadKind }));
+            if (!isRecord(outcome)) return denied('input_invalid');
             if (outcome.kind === 'denied') return denied(member(PROVIDER_EGRESS_DENIALS, outcome.reason) ?? 'input_invalid');
+            if (outcome.kind !== 'admitted') return denied('input_invalid');
             const { bodySha256, redactionProof } = outcome;
-            if (outcome.capability !== capability || outcome.provider !== provider || !SHA256_PATTERN.test(bodySha256)) return denied('input_invalid');
-            if (clinical && !redactionProof.promotionEvidenceRef) return denied('redaction_not_promoted');
+            if (outcome.capability !== capability || outcome.provider !== provider || !SHA256_PATTERN.test(bodySha256)
+                || !isRecord(redactionProof) || !nonBlank(redactionProof.engineId)) return denied('input_invalid');
+            if (clinical && !nonBlank(redactionProof.promotionEvidenceRef)) return denied('redaction_not_promoted');
             return Object.freeze({
                 ...outcome,
                 async execute(confirmedSha256: string, signal?: AbortSignal) {

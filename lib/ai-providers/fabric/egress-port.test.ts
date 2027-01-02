@@ -73,11 +73,17 @@ test('tutti e nove i dinieghi del canale restano tipizzati', () => {
 });
 
 test('un esito ammesso incoerente o senza promozione della redazione è negato', () => {
-    for (const overrides of [{ provider: 'anthropic' }, { capability: 'patient_insight' }, { bodySha256: 'short' }]) {
+    for (const overrides of [
+        { kind: 'other' }, { provider: 'anthropic' }, { capability: 'patient_insight' }, { bodySha256: 'short' },
+        { redactionProof: { engineId: '   ', promotionEvidenceRef: 'synthetic-promotion' } },
+    ]) {
         assert.deepEqual(portFor(() => admitted(untyped(overrides))).port.evaluate(clinical), denied('input_invalid'));
     }
+    for (const promotionEvidenceRef of [null, '   ']) {
+        const unpromoted = { redactionProof: { engineId: 'synthetic-engine', promotionEvidenceRef } };
+        assert.deepEqual(portFor(() => admitted(unpromoted)).port.evaluate(clinical), denied('redaction_not_promoted'));
+    }
     const unpromoted = { redactionProof: { engineId: 'synthetic-engine', promotionEvidenceRef: null } };
-    assert.deepEqual(portFor(() => admitted(unpromoted)).port.evaluate(clinical), denied('redaction_not_promoted'));
     const trial = portFor(() => admitted(unpromoted)).port.evaluate({
         ...clinical, payloadKind: 'synthetic_trial', preparedHandle: null, syntheticInput: 'synthetic',
     });
@@ -117,7 +123,7 @@ test('il canale è aperto solo con dichiarazione, provider acceso, stesso modell
     assert.equal(isCloudEgressOpen(OPEN, 'patient_insight', route), false);
     assert.equal(isCloudEgressOpen(OPEN, 'dossier_step_entries', { ...route, model: 'other' }), false);
     assert.equal(isCloudEgressOpen({ ...OPEN, declaration: null }, 'dossier_step_entries', route), false);
-    for (const change of [{ enabled: false }, { clinicalMeasure: null }, { provider: 'anthropic' as const }]) {
+    for (const change of [{ enabled: false }, { clinicalMeasure: null }, { clinicalMeasure: '   ' }, { provider: 'anthropic' as const }]) {
         assert.equal(isCloudEgressOpen({ ...OPEN, providers: [{ ...row, ...change }] }, 'dossier_step_entries', route), false);
     }
     const withoutMeasure = { provider: 'openai', model: MODEL, enabled: true } as const;

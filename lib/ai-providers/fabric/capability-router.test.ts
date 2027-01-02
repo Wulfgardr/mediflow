@@ -182,8 +182,78 @@ test('errori critici bidirezionali o conteggio non valido annullano un verdetto 
         const row = projectFabricCapabilityAvailability({ registry, gates, readiness, egress: null }).find(item => item.capability === 'patient_insight');
         assert.deepEqual([row?.state, row?.qualification], ['proposal_unqualified', 'hold']);
     }
+    for (const invalidEvidence of [
+        { ...EVIDENCE, runtimeVersion: '  ' },
+        { ...EVIDENCE, weightsDigest: '' },
+        { ...EVIDENCE, corpusDigest: ' ' },
+    ]) {
+        const gates = gatesWith(qualify('patient_insight', OLLAMA, { ...QUALIFIED, localEvidence: invalidEvidence }));
+        assert.deepEqual(await denialOf(insightRouter({}, gates).router.execute(insight)), ['model_unqualified', null]);
+    }
     const clean = gatesWith(qualify('patient_insight', OLLAMA, { ...QUALIFIED, localEvidence: EVIDENCE }));
     assert.equal((await insightRouter({}, clean).router.execute(insight)).outcome, 'completed');
+});
+
+test('un declassamento di qualifica durante una prova sintetica scarta il risultato invece di dichiararlo qualificato', async () => {
+    let gates = gatesWith(qualify('patient_insight', OLLAMA));
+    const { adapter } = fakeAdapter(OLLAMA, {
+        invoke: async () => {
+            gates = gatesWith(qualify('patient_insight', OLLAMA, UNQUALIFIED));
+            return 'synthetic';
+        },
+    });
+    const registry = createCapabilityRouteRegistry({ adapters: [adapter], routes: { patient_insight: OLLAMA } });
+    const router = createCapabilityRouter({ registry, gates: () => gates });
+    assert.deepEqual(await denialOf(router.execute({ ...insight, mode: 'synthetic_trial', dataClass: 'synthetic_fixture' })), ['model_unqualified', null]);
+});
+
+test('stesso percorso sintetico con inventario Ollama vuoto vs modello qualificato mock senza ripiego cloud', async () => {
+    const model = 'synthetic-qualified:latest';
+    const route: CapabilityRoute = { provider: 'ollama', venue: 'local_process', model };
+    let installedModels: readonly string[] = [];
+    let cloudCalls = 0;
+    const cloudEgress = createFabricCloudEgressPort({
+        providerEgressStatus: () => OPEN_STATUS,
+        evaluateCloudEgressPort: () => {
+            cloudCalls += 1;
+            return admitted(send);
+        },
+    });
+    const local = fakeAdapter(route, {
+        probe: async () => installedModels.includes(model) ? 'available' : 'degraded',
+    });
+    const registry = createCapabilityRouteRegistry({
+        adapters: [local.adapter],
+        cloudEgress,
+        routes: { patient_insight: route, dossier_step_entries: CLOUD },
+    });
+    const gates = gatesWith(qualify('patient_insight', route, { ...QUALIFIED, localEvidence: EVIDENCE }));
+    const readiness = createReadinessCache();
+    const router = createCapabilityRouter({ registry, gates: () => gates, readiness });
+
+    const emptyObservation = await readiness.observe(local.adapter);
+    assert.equal(emptyObservation.state, 'degraded');
+    const emptyProjection = projectFabricCapabilityAvailability({ registry, gates, readiness: [emptyObservation], egress: null });
+    assert.equal(emptyProjection.filter(row => row.class === 'deterministic').every(row => row.state === 'deterministic_available'), true);
+    const emptyInsightRow = emptyProjection.find(row => row.capability === 'patient_insight');
+    assert.deepEqual([emptyInsightRow?.state, emptyInsightRow?.denialCode], ['provider_unavailable', 'provider_degraded']);
+    assert.deepEqual(await denialOf(router.execute({ capability: 'patient_insight', dataClass: 'synthetic_fixture', input: 'synthetic' })), ['provider_degraded', null]);
+    assert.deepEqual([local.calls.models.length, cloudCalls], [0, 0]);
+
+    installedModels = [model];
+    readiness.invalidateReadiness(route);
+    const readyObservation = await readiness.observe(local.adapter);
+    assert.equal(readyObservation.state, 'available');
+    const readyProjection = projectFabricCapabilityAvailability({ registry, gates, readiness: [readyObservation], egress: null });
+    assert.equal(readyProjection.filter(row => row.class === 'deterministic').every(row => row.state === 'deterministic_available'), true);
+    const readyInsightRow = readyProjection.find(row => row.capability === 'patient_insight');
+    assert.deepEqual([readyInsightRow?.state, readyInsightRow?.denialCode], ['proposal_qualified', null]);
+    const completed = await router.execute({ capability: 'patient_insight', dataClass: 'synthetic_fixture', input: 'synthetic' });
+    assert.ok(completed.outcome === 'completed');
+    assert.deepEqual([completed.qualification, completed.receipt.egress, completed.receipt.fallbackCount, completed.provenance.egressSha256, completed.reviewRequired, completed.apply, completed.clinicalWrites], [
+        'qualified', 'none', 0, null, true, 'none', 0,
+    ]);
+    assert.deepEqual([local.calls.models, cloudCalls], [[model], 0]);
 });
 
 test('la prova sintetica ammette solo available_unqualified locale su dati sintetici', async () => {
