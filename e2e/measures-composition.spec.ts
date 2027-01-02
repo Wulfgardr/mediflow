@@ -364,7 +364,8 @@ for (const outcome of ['interrotto prima', 'risposta persa', 'versione diversa']
 }
 
 test('Misure: se la risposta si perde dopo il cambio di scheda, il registro rilegge la scheda riaperta', async ({ page }) => {
-    const [patientLastName, otherLastName] = [randomUUID(), randomUUID()].map(id => `Esempio ${id.slice(0, 8)}`);
+    const lastNameForRun = () => `Esempio ${randomUUID().slice(0, 8)}`;
+    const patientLastName = lastNameForRun(), otherLastName = lastNameForRun();
     const patientId = await fixture(page, 0, undefined, patientLastName);
     const otherId = await page.evaluate(async lastName => {
         const response = await fetch('/api/patients', {
