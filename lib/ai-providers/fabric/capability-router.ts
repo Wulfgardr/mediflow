@@ -1,3 +1,4 @@
+import { isRecord } from '../../is-record';
 import type { PairingReconnectionClass } from '../../network-pairing-lifecycle';
 import { FABRIC_CAPABILITY_DESCRIPTORS } from './catalog';
 import { FabricPolicyError, type FabricCapabilityDescriptor, type FabricCapabilityId, type FabricDataClass, type FabricVenue, type GenerativeCapabilityId } from './contract';
@@ -51,31 +52,45 @@ export type CapabilityAvailabilityState = 'deterministic_available' | 'proposal_
 
 const PROVIDER_PATTERN = /^[a-z][a-z0-9_-]{0,63}$/;
 const MAX_LATENCY_SAMPLES = 256;
+const VERDICT_STATUSES = Object.freeze(['qualified', 'available_unqualified', 'hold', 'rollback_required', 'unmeasured'] as const);
+const MODEL_DENIALS: Readonly<Record<CapabilityQualificationVerdict['status'], GateDenial | null>> = Object.freeze({
+    qualified: null, available_unqualified: 'model_unqualified', rollback_required: 'model_rollback_required', hold: 'model_unqualified', unmeasured: 'model_unqualified',
+});
 const UNMEASURED: CapabilityQualificationVerdict = Object.freeze({ status: 'unmeasured' });
 const INVALID_EVIDENCE: CapabilityQualificationVerdict = Object.freeze({ status: 'hold', blockers: Object.freeze(['qualification_evidence_invalid']) });
 const refKey = ({ provider, venue }: ProviderRef) => `${venue}/${provider}`;
 const egressOf = (venue: ProviderVenue) => venue === 'cloud' ? 'redacted_explicit_consent' as const : 'none' as const;
+const all = (...checks: readonly boolean[]) => checks.every(Boolean);
+const nonBlank = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
+const validIsoDate = (value: unknown) => typeof value === 'string' && Number.isFinite(Date.parse(value));
 
 export function createCapabilityRouteRegistry({ adapters = [], cloudEgress = null, routes = {} }: Readonly<{
     adapters?: readonly LocalProviderAdapter[]; cloudEgress?: FabricCloudEgressPort | null;
     routes?: Readonly<Partial<Record<GenerativeCapabilityId, CapabilityRoute>>>;
 }> = {}): CapabilityRouteRegistry {
     const locals = new Map(adapters.map(adapter => [refKey(adapter), adapter]));
-    const table = new Map<string, CapabilityRoute>(Object.entries(routes).map(([id, route]) => [id, Object.freeze({ ...route })]));
-    const validAdapter = ({ provider, venue }: LocalProviderAdapter) => PROVIDER_PATTERN.test(provider) && provider !== 'in_house'
-        && !isEgressProvider(provider) && ['local_process', 'home_base'].includes(venue);
-    const validRoute = ([id, route]: [string, CapabilityRoute]) => route.model.trim().length > 0
-        && Object.values(FABRIC_CAPABILITY_DESCRIPTORS).some(row => row.id === id && row.class === 'generative')
-        && (route.venue === 'cloud' ? cloudEgress !== null && isEgressProvider(route.provider) : locals.has(refKey(route)));
-    if (locals.size !== adapters.length || !adapters.every(validAdapter) || ![...table].every(validRoute)) throw new FabricPolicyError('policy_invalid');
+    const routeEntries = Object.entries(routes).filter(([, route]) => route !== undefined);
+    if (!routeEntries.every(([, route]) => isRecord(route))) throw new FabricPolicyError('policy_invalid');
+    const table = new Map<string, CapabilityRoute>(routeEntries.map(([id, route]) => [id, Object.freeze({ ...route })]));
+    const validAdapter = ({ provider, venue }: LocalProviderAdapter) => all(
+        PROVIDER_PATTERN.test(provider), provider !== 'in_house', !isEgressProvider(provider), ['local_process', 'home_base'].includes(venue));
+    const validRoute = ([id, route]: [string, CapabilityRoute]) => all(
+        nonBlank(route.model),
+        Object.values(FABRIC_CAPABILITY_DESCRIPTORS).some(row => all(row.id === id, row.class === 'generative')),
+        route.venue === 'cloud' ? all(cloudEgress !== null, isEgressProvider(route.provider)) : locals.has(refKey(route)),
+    );
+    if (!all(locals.size === adapters.length, adapters.every(validAdapter), [...table].every(validRoute))) throw new FabricPolicyError('policy_invalid');
     return Object.freeze({ routeFor: capability => table.get(capability), adapterFor: ref => locals.get(refKey(ref)), cloudEgress });
 }
 
 export function resolveCapabilityRoute(registry: CapabilityRouteRegistry, capability: FabricCapabilityId) {
-    if (FABRIC_CAPABILITY_DESCRIPTORS[capability].class === 'deterministic') return Object.freeze({
+    if (typeof capability !== 'string' || !Object.hasOwn(FABRIC_CAPABILITY_DESCRIPTORS, capability)) return null;
+    const descriptor = FABRIC_CAPABILITY_DESCRIPTORS[capability];
+    if (descriptor.class === 'deterministic') return Object.freeze({
         capability, class: 'deterministic', provider: 'in_house', venue: 'local_process', model: null, egress: 'none',
         requiresQualification: false, fallback: 'none',
     } as const);
+    if (descriptor.availabilityDisposition === 'unavailable') return null;
     const route = registry.routeFor(capability);
     return route ? Object.freeze({ capability, class: 'generative', ...route, egress: egressOf(route.venue), requiresQualification: true, fallback: 'none' } as const) : null;
 }
@@ -147,30 +162,29 @@ export function createReadinessCache({ ttlMs = 5_000, maxEntries = 16, probeTime
     });
 }
 
-function verdictFor(qualifications: readonly CapabilityQualification[], capability: FabricCapabilityId, route: CapabilityRoute): CapabilityQualificationVerdict {
-    const matches = qualifications.filter(row => row.capability === capability && refKey(row) === refKey(route) && row.model === route.model);
-    const verdict = matches.length === 1 ? matches[0]?.verdict : undefined;
-    if (verdict?.status !== 'qualified') return verdict ?? UNMEASURED;
-    const { measureRef, qualifiedAt, localEvidence } = verdict;
-    const nonBlank = (value: unknown) => typeof value === 'string' && value.trim().length > 0;
-    const evidenceValid = !localEvidence || (
-        localEvidence.bidirectionalCriticalCount === 0
-        && nonBlank(localEvidence.runtimeVersion)
-        && nonBlank(localEvidence.weightsDigest)
-        && nonBlank(localEvidence.corpusDigest)
+function validLocalEvidence(evidence: unknown): boolean {
+    if (evidence === undefined) return true;
+    return isRecord(evidence) && all(
+        evidence.bidirectionalCriticalCount === 0,
+        nonBlank(evidence.runtimeVersion),
+        nonBlank(evidence.weightsDigest),
+        nonBlank(evidence.corpusDigest),
     );
-    const proven = nonBlank(measureRef) && Number.isFinite(Date.parse(qualifiedAt)) && evidenceValid;
+}
+
+function verdictFor(qualifications: readonly CapabilityQualification[], capability: FabricCapabilityId, route: CapabilityRoute): CapabilityQualificationVerdict {
+    const matches = qualifications.filter(row => all(row.capability === capability, refKey(row) === refKey(route), row.model === route.model));
+    const verdict = matches.length === 1 ? matches[0]?.verdict : undefined;
+    if (verdict === undefined) return UNMEASURED;
+    if (!isRecord(verdict) || !VERDICT_STATUSES.some(status => status === verdict.status)) return INVALID_EVIDENCE;
+    if (verdict.status !== 'qualified') return verdict;
+    const proven = all(nonBlank(verdict.measureRef), validIsoDate(verdict.qualifiedAt), validLocalEvidence(verdict.localEvidence));
     return proven ? verdict : INVALID_EVIDENCE;
 }
 
 function modelDenial(verdict: CapabilityQualificationVerdict, trialRoute: boolean): GateDenial | null {
-    switch (verdict.status) {
-        case 'qualified': return null;
-        case 'available_unqualified': return trialRoute ? null : 'model_unqualified';
-        case 'rollback_required': return 'model_rollback_required';
-        case 'hold':
-        case 'unmeasured': return 'model_unqualified';
-    }
+    if (trialRoute && verdict.status === 'available_unqualified') return null;
+    return Object.hasOwn(MODEL_DENIALS, verdict.status) ? MODEL_DENIALS[verdict.status] : 'model_unqualified';
 }
 
 function assess(registry: CapabilityRouteRegistry, gates: CapabilityGates, descriptor: FabricCapabilityDescriptor, trial = false) {
@@ -219,11 +233,13 @@ export function createCapabilityRouter({ registry, gates, readiness = createRead
 }>) {
     const executions = createLatencyWindow();
     async function execute(request: CapabilityExecutionRequest) {
-        const { capability, dataClass, input, signal, cloud, mode = 'clinical' } = { ...request };
-        const descriptor = FABRIC_CAPABILITY_DESCRIPTORS[capability];
+        const { capability, dataClass, input, signal, cloud, mode = 'clinical', timeoutMs: requestTimeoutMs } = { ...request };
+        const descriptor = typeof capability === 'string' && Object.hasOwn(FABRIC_CAPABILITY_DESCRIPTORS, capability)
+            ? FABRIC_CAPABILITY_DESCRIPTORS[capability]
+            : undefined;
         const trial = mode === 'synthetic_trial';
         const startedAt = performance.now();
-        const budget = AbortSignal.any([AbortSignal.timeout(request.timeoutMs ?? timeoutMs), ...(signal ? [signal] : [])]);
+        let budget: AbortSignal | null = null;
         const admit = () => {
             if (!descriptor) throw new CapabilityDenial('capability_unavailable');
             const { route, verdict, access, model } = assess(registry, gates(), descriptor, trial);
@@ -231,30 +247,41 @@ export function createCapabilityRouter({ registry, gates, readiness = createRead
             if (code || !route) throw new CapabilityDenial(code ?? 'capability_unavailable');
             return { route, verdict };
         };
-        const invokeCloud = async (route: CapabilityRoute): Promise<Invocation> => {
+        const invokeCloud = async (route: CapabilityRoute, activeBudget: AbortSignal): Promise<Invocation> => {
             if (!cloud || !registry.cloudEgress || (dataClass !== 'synthetic_fixture' && cloud.payloadKind === 'synthetic_trial')) throw new CapabilityDenial('egress_denied', 'redaction_unproven');
             const { confirmedSha256, ...payload } = cloud;
             const outcome = registry.cloudEgress.evaluate({ ...payload, capability, provider: route.provider });
             if (outcome.kind === 'denied') throw new CapabilityDenial('egress_denied', outcome.reason);
             if (outcome.model !== route.model) throw new CapabilityDenial('egress_denied', 'model_unmeasured');
-            const { content } = await outcome.execute(confirmedSha256, budget);
+            const { content } = await outcome.execute(confirmedSha256, activeBudget);
             return { value: content, egressSha256: outcome.bodySha256 };
         };
         const recheck = (expectedStatus: CapabilityQualificationVerdict['status']) => {
             if (admit().verdict.status !== expectedStatus) throw new CapabilityDenial('model_unqualified');
         };
-        const invokeLocal = async (adapter: LocalProviderAdapter, route: CapabilityRoute, expectedStatus: CapabilityQualificationVerdict['status']): Promise<Invocation> => {
+        const invokeLocal = async (adapter: LocalProviderAdapter, route: CapabilityRoute, expectedStatus: CapabilityQualificationVerdict['status'], activeBudget: AbortSignal): Promise<Invocation> => {
             const unready = readinessDenial((await readiness.observe(adapter)).state);
             if (unready) throw new CapabilityDenial(unready);
-            budget.throwIfAborted();
+            activeBudget.throwIfAborted();
             recheck(expectedStatus);
-            return { value: await adapter.invoke({ capability, model: route.model, input, signal: budget }), egressSha256: null };
+            return { value: await adapter.invoke({ capability, model: route.model, input, signal: activeBudget }), egressSha256: null };
         };
         try {
+            const effectiveTimeout = requestTimeoutMs ?? timeoutMs;
+            if (!all(typeof effectiveTimeout === 'number', Number.isFinite(effectiveTimeout), effectiveTimeout > 0)) {
+                throw new CapabilityDenial('execution_timeout');
+            }
+            budget = AbortSignal.any([AbortSignal.timeout(effectiveTimeout), ...(signal ? [signal] : [])]);
             if (trial && dataClass !== 'synthetic_fixture') throw new CapabilityDenial('trial_data_forbidden');
             const { route, verdict } = admit();
-            const adapter = registry.adapterFor(route);
-            const { value, egressSha256 } = await withinBudget(budget, () => adapter ? invokeLocal(adapter, route, verdict.status) : invokeCloud(route));
+            const activeBudget = budget;
+            const run = () => {
+                if (route.venue === 'cloud') return invokeCloud(route, activeBudget);
+                const adapter = registry.adapterFor(route);
+                if (!adapter) throw new CapabilityDenial('capability_unavailable');
+                return invokeLocal(adapter, route, verdict.status, activeBudget);
+            };
+            const { value, egressSha256 } = await withinBudget(activeBudget, run);
             recheck(verdict.status);
             const qualified = verdict.status === 'qualified';
             return Object.freeze({
@@ -271,7 +298,7 @@ export function createCapabilityRouter({ registry, gates, readiness = createRead
             } as const);
         } catch (error) {
             const { code, reason } = signal?.aborted ? new CapabilityDenial('execution_aborted')
-                : budget.aborted ? new CapabilityDenial('execution_timeout')
+                : budget?.aborted ? new CapabilityDenial('execution_timeout')
                     : error instanceof CapabilityDenial ? error
                         : error instanceof ProviderEgressPortError ? new CapabilityDenial('egress_failed', error.code) : new CapabilityDenial('provider_failed');
             return Object.freeze({ outcome: 'denied', capability, denialCode: code, reason, fallback: 'none', clinicalWrites: 0 } as const);

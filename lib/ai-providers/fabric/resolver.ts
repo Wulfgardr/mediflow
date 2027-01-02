@@ -73,9 +73,11 @@ function snapshotHostResolution(resolution: LocalProviderResolution) {
     ) {
         throw new ProviderRegistryError('provider_not_local');
     }
-    try { assertLocalOllamaModelReference(receipt.model); }
-    catch { throw new ProviderRegistryError('invalid_model'); }
-    if (receipt.model.trim() !== receipt.model || snapshot.model !== receipt.model) throw new ProviderRegistryError('invalid_model');
+    try {
+        const receiptModel = receipt.model;
+        assertLocalOllamaModelReference(receiptModel);
+        if (receiptModel.trim() !== receiptModel || snapshot.model !== receiptModel) throw new ProviderRegistryError('invalid_model');
+    } catch { throw new ProviderRegistryError('invalid_model'); }
     let loopbackUrl: string;
     try { loopbackUrl = strictOllamaLoopbackBaseUrl(snapshot.baseUrl); }
     catch { throw new ProviderRegistryError('endpoint_not_local'); }

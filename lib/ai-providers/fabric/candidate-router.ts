@@ -116,9 +116,11 @@ function routeWithAdmission<R extends AnyFabricRequest>(
     const request = Object.freeze({ ...rawRequest });
     const { requestId, capability } = policy;
     const { venue: requestedVenue } = request;
-    const descriptor = FABRIC_CAPABILITY_DESCRIPTORS[capability];
-    if (typeof requestId !== 'string' || !REQUEST_ID_PATTERN.test(requestId) || typeof capability !== 'string'
-        || !VENUE_VALUES.has(requestedVenue) || !descriptor || request.descriptor !== descriptor) {
+    const validRequestId = typeof requestId === 'string' && REQUEST_ID_PATTERN.test(requestId);
+    const descriptor = typeof capability === 'string' && Object.hasOwn(FABRIC_CAPABILITY_DESCRIPTORS, capability)
+        ? FABRIC_CAPABILITY_DESCRIPTORS[capability]
+        : undefined;
+    if (![validRequestId, VENUE_VALUES.has(requestedVenue), Boolean(descriptor), isRecord(request.descriptor), request.descriptor === descriptor].every(Boolean)) {
         throw new FabricPolicyError('policy_invalid');
     }
 

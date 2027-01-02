@@ -62,13 +62,15 @@ const errorCode = <T extends string>(codes: readonly T[], error: unknown, fallba
 const denied = (reason: ProviderEgressDenial): CloudEgressPortOutcome => Object.freeze({ kind: 'denied', reason });
 
 const nonBlank = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
+const isSha256 = (value: unknown): value is string => typeof value === 'string' && SHA256_PATTERN.test(value);
+const all = (...checks: readonly boolean[]) => checks.every(Boolean);
 
 export const isEgressProvider = (provider: string): boolean => member(EGRESS_PROVIDERS, provider) !== undefined;
 
 export function isCloudEgressOpen(status: ProviderEgressStatusView | null, capability: FabricCapabilityId,
     route: Readonly<{ provider: string; model: string }>): boolean {
-    return Boolean(status?.declaration && member(EGRESS_CAPABILITIES, capability) && status.providers.some(row =>
-        row.provider === route.provider && row.model === route.model && row.enabled && nonBlank(row.clinicalMeasure)));
+    return all(Boolean(status?.declaration), member(EGRESS_CAPABILITIES, capability) !== undefined, Boolean(status?.providers.some(row =>
+        all(row.provider === route.provider, row.model === route.model, row.enabled, nonBlank(row.clinicalMeasure)))));
 }
 
 export function createFabricCloudEgressPort(gate: CloudEgressGate): FabricCloudEgressPort {
@@ -86,17 +88,23 @@ export function createFabricCloudEgressPort(gate: CloudEgressGate): FabricCloudE
             const outcome = gate.evaluateCloudEgressPort(Object.freeze({ ...input, capability, provider, payloadKind }));
             if (!isRecord(outcome)) return denied('input_invalid');
             if (outcome.kind === 'denied') return denied(member(PROVIDER_EGRESS_DENIALS, outcome.reason) ?? 'input_invalid');
-            if (outcome.kind !== 'admitted') return denied('input_invalid');
-            const { bodySha256, redactionProof } = outcome;
-            if (outcome.capability !== capability || outcome.provider !== provider || !SHA256_PATTERN.test(bodySha256)
-                || !isRecord(redactionProof) || !nonBlank(redactionProof.engineId)) return denied('input_invalid');
+            const { bodySha256, redactionProof, model } = outcome;
+            if (!all(outcome.kind === 'admitted', outcome.capability === capability, outcome.provider === provider, nonBlank(model),
+                isSha256(bodySha256), typeof outcome.execute === 'function', isRecord(redactionProof))) return denied('input_invalid');
+            if (!nonBlank(redactionProof.engineId)) return denied('input_invalid');
             if (clinical && !nonBlank(redactionProof.promotionEvidenceRef)) return denied('redaction_not_promoted');
+            if (clinical && !isCloudEgressOpen(gate.providerEgressStatus(), capability, { provider, model })) return denied('model_unmeasured');
             return Object.freeze({
                 ...outcome,
                 async execute(confirmedSha256: string, signal?: AbortSignal) {
                     if (confirmedSha256 !== bodySha256) throw new ProviderEgressPortError('egress_changed');
-                    try { return await outcome.execute(confirmedSha256, signal); }
-                    catch (error) { throw new ProviderEgressPortError(errorCode(PROVIDER_EGRESS_FAILURES, error, 'provider_failed')); }
+                    try {
+                        const response = await outcome.execute(confirmedSha256, signal);
+                        if (!isRecord(response) || !all(typeof response.content === 'string', typeof response.latencyMs === 'number', Number.isFinite(response.latencyMs))) {
+                            throw new ProviderEgressPortError('response_invalid');
+                        }
+                        return Object.freeze({ content: response.content, latencyMs: response.latencyMs });
+                    } catch (error) { throw new ProviderEgressPortError(errorCode(PROVIDER_EGRESS_FAILURES, error, 'provider_failed')); }
                 },
             });
         } catch (error) { return denied(errorCode(PROVIDER_EGRESS_DENIALS, error, 'input_invalid')); }

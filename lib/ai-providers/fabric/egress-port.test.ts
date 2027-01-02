@@ -74,11 +74,17 @@ test('tutti e nove i dinieghi del canale restano tipizzati', () => {
 
 test('un esito ammesso incoerente o senza promozione della redazione è negato', () => {
     for (const overrides of [
-        { kind: 'other' }, { provider: 'anthropic' }, { capability: 'patient_insight' }, { bodySha256: 'short' },
+        { kind: 'other' }, { provider: 'anthropic' }, { capability: 'patient_insight' }, { model: '  ' },
+        { bodySha256: 'short' }, { bodySha256: { toString: () => SHA } }, { execute: 'not-a-function' },
         { redactionProof: { engineId: '   ', promotionEvidenceRef: 'synthetic-promotion' } },
     ]) {
         assert.deepEqual(portFor(() => admitted(untyped(overrides))).port.evaluate(clinical), denied('input_invalid'));
     }
+    const closedPort = createFabricCloudEgressPort({
+        providerEgressStatus: () => ({ declaration: { legalBasis: 'synthetic' }, providers: [{ provider: 'openai', model: MODEL, enabled: true, clinicalMeasure: null }] }),
+        evaluateCloudEgressPort: () => admitted(),
+    });
+    assert.deepEqual(closedPort.evaluate(clinical), denied('model_unmeasured'));
     for (const promotionEvidenceRef of [null, '   ']) {
         const unpromoted = { redactionProof: { engineId: 'synthetic-engine', promotionEvidenceRef } };
         assert.deepEqual(portFor(() => admitted(unpromoted)).port.evaluate(clinical), denied('redaction_not_promoted'));
@@ -112,6 +118,11 @@ test('tutti e cinque i guasti di invio restano tipizzati e non espongono il test
         assert.ok(outcome.kind === 'admitted');
         await assert.rejects(outcome.execute(SHA), error => error instanceof ProviderEgressPortError
             && error.code === expected && !error.message.includes('private text') && error.cause === undefined);
+    }
+    for (const malformed of [null, {}, { content: 123, latencyMs: 1 }, { content: 'ok', latencyMs: Number.NaN }]) {
+        const outcome = portFor(() => admitted({ execute: async () => untyped(malformed) })).port.evaluate(clinical);
+        assert.ok(outcome.kind === 'admitted');
+        await assert.rejects(outcome.execute(SHA), error => error instanceof ProviderEgressPortError && error.code === 'response_invalid');
     }
 });
 

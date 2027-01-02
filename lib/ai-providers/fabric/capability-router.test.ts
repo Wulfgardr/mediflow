@@ -182,14 +182,35 @@ test('errori critici bidirezionali o conteggio non valido annullano un verdetto 
         const row = projectFabricCapabilityAvailability({ registry, gates, readiness, egress: null }).find(item => item.capability === 'patient_insight');
         assert.deepEqual([row?.state, row?.qualification], ['proposal_unqualified', 'hold']);
     }
+    for (const invalidVerdict of [{}, { status: 'ready' }, { status: undefined }, null]) {
+        const gates = gatesWith(qualify('patient_insight', OLLAMA, untyped(invalidVerdict)));
+        const { router, registry, primary } = insightRouter({}, gates);
+        assert.deepEqual(await denialOf(router.execute(insight)), ['model_unqualified', null]);
+        assert.deepEqual(await denialOf(router.execute({ ...insight, mode: 'synthetic_trial', dataClass: 'synthetic_fixture' })), ['model_unqualified', null]);
+        assert.equal(primary.calls.models.length, 0);
+        const readiness = [{ ...OLLAMA, state: 'available', observedAtMs: 0, latencyMs: 0 } as const];
+        const row = projectFabricCapabilityAvailability({ registry, gates, readiness, egress: null }).find(item => item.capability === 'patient_insight');
+        assert.deepEqual([row?.state, row?.qualification], ['proposal_unqualified', 'hold']);
+    }
     for (const invalidEvidence of [
+        null, false, 0, '',
         { ...EVIDENCE, runtimeVersion: '  ' },
         { ...EVIDENCE, weightsDigest: '' },
         { ...EVIDENCE, corpusDigest: ' ' },
     ]) {
-        const gates = gatesWith(qualify('patient_insight', OLLAMA, { ...QUALIFIED, localEvidence: invalidEvidence }));
+        const gates = gatesWith(qualify('patient_insight', OLLAMA, untyped({ ...QUALIFIED, localEvidence: invalidEvidence })));
         assert.deepEqual(await denialOf(insightRouter({}, gates).router.execute(insight)), ['model_unqualified', null]);
     }
+    for (const invalidDate of [0, 2026, null]) {
+        const gates = gatesWith(qualify('patient_insight', OLLAMA, untyped({ ...QUALIFIED, qualifiedAt: invalidDate })));
+        assert.deepEqual(await denialOf(insightRouter({}, gates).router.execute(insight)), ['model_unqualified', null]);
+    }
+    for (const badTimeout of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+        assert.deepEqual(await denialOf(insightRouter().router.execute({ ...insight, timeoutMs: badTimeout })), ['execution_timeout', null]);
+    }
+    const sparseRegistry = createCapabilityRouteRegistry({ adapters: [fakeAdapter(OLLAMA).adapter], routes: { patient_insight: undefined, ocr: OLLAMA } });
+    assert.equal(resolveCapabilityRoute(sparseRegistry, untyped('toString')), null);
+    assert.equal(resolveCapabilityRoute(sparseRegistry, 'ocr'), null);
     const clean = gatesWith(qualify('patient_insight', OLLAMA, { ...QUALIFIED, localEvidence: EVIDENCE }));
     assert.equal((await insightRouter({}, clean).router.execute(insight)).outcome, 'completed');
 });

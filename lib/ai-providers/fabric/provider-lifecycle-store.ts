@@ -48,8 +48,8 @@ function freezeRecord(value: Omit<ProviderLifecycleRecord, 'schemaVersion'>): Pr
     return Object.freeze({ schemaVersion: PROVIDER_LIFECYCLE_STORE_SCHEMA_VERSION, ...value });
 }
 function snapshotMetadata(input: Record<string, unknown>, version: unknown, minimumVersion: number) {
-    const { actorRef, receiptRef } = input;
-    const actorClass = ACTOR_CLASSES.find(item => item === input.actorClass);
+    const { actorClass: rawActorClass, actorRef, receiptRef } = input;
+    const actorClass = ACTOR_CLASSES.find(item => item === rawActorClass);
     const valid = typeof version === 'number' && Number.isSafeInteger(version) && version >= minimumVersion
         && typeof actorRef === 'string' && ACTOR_REF.test(actorRef) && typeof receiptRef === 'string' && RECEIPT_REF.test(receiptRef);
     return valid && actorClass ? { version, actorClass, actorRef, receiptRef } : null;
@@ -76,7 +76,7 @@ function snapshotLifecycle(value: unknown, provider: string, code: ProviderLifec
 }
 function snapshotCommand(value: unknown, provider: string): ProviderLifecycleStoreCommand {
     if (!isRecord(value)) throw new ProviderLifecycleStoreError('command_invalid');
-    const { kind, event: rawEvent } = value;
+    const { kind } = value;
     const metadata = snapshotMetadata(value, value.expectedVersion, 0);
     if (!metadata || !hasExactKeys(value, ['kind', 'expectedVersion', kind === 'admit' ? 'lifecycle' : 'event', 'actorClass', 'actorRef', 'receiptRef'])) {
         throw new ProviderLifecycleStoreError('command_invalid');
@@ -87,6 +87,7 @@ function snapshotCommand(value: unknown, provider: string): ProviderLifecycleSto
         if (lifecycle.status !== 'available_unqualified') throw new ProviderLifecycleStoreError('command_invalid');
         return Object.freeze({ kind, expectedVersion, lifecycle, ...actor });
     }
+    const { event: rawEvent } = value;
     const event = EVENTS.find(item => item === rawEvent);
     if (kind !== 'transition' || !event) throw new ProviderLifecycleStoreError('command_invalid');
     return Object.freeze({ kind, expectedVersion, event, ...actor });
